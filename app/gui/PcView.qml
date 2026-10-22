@@ -17,8 +17,8 @@ CenteredGridView {
     activeFocusOnTab: true
     topMargin: 20
     bottomMargin: 5
-    cellWidth: 310; cellHeight: 330;
-    objectName: qsTr("Computers")
+    cellWidth: 250; cellHeight: 264;
+    objectName: qsTr("연결할 PC")
 
     Component.onCompleted: {
         // Don't show any highlighted item until interacting with them.
@@ -96,9 +96,9 @@ CenteredGridView {
         Label {
             height: searchSpinner.height
             elide: Label.ElideRight
-            text: StreamingPreferences.enableMdns ? qsTr("Searching for compatible hosts on your local network...")
-                                                  : qsTr("Automatic PC discovery is disabled. Add your PC manually.")
-            font.pointSize: 20
+            text: StreamingPreferences.enableMdns ? qsTr("내부망에서 연결 가능한 PC를 찾고 있습니다...")
+                                                  : qsTr("PC 자동 검색이 꺼져 있습니다. PC를 직접 추가하세요.")
+            font.pointSize: 16
             verticalAlignment: Text.AlignVCenter
             wrapMode: Text.Wrap
         }
@@ -107,7 +107,7 @@ CenteredGridView {
     model: computerModel
 
     delegate: NavigableItemDelegate {
-        width: 300; height: 320;
+        width: 240; height: 254;
         grid: pcGrid
 
         property alias pcContextMenu : pcContextMenuLoader.item
@@ -117,8 +117,8 @@ CenteredGridView {
             anchors.horizontalCenter: parent.horizontalCenter
             source: "qrc:/res/desktop_windows-48px.svg"
             sourceSize {
-                width: 200
-                height: 200
+                width: 160
+                height: 160
             }
         }
 
@@ -127,12 +127,12 @@ CenteredGridView {
             id: stateIcon
             anchors.horizontalCenter: pcIcon.horizontalCenter
             anchors.verticalCenter: pcIcon.verticalCenter
-            anchors.verticalCenterOffset: !model.online ? -18 : -16
+            anchors.verticalCenterOffset: !model.online ? -14 : -13
             visible: !model.statusUnknown && (!model.online || !model.paired)
             source: !model.online ? "qrc:/res/warning_FILL1_wght300_GRAD200_opsz24.svg" : "qrc:/res/baseline-lock-24px.svg"
             sourceSize {
-                width: !model.online ? 75 : 70
-                height: !model.online ? 75 : 70
+                width: !model.online ? 60 : 56
+                height: !model.online ? 60 : 56
             }
         }
 
@@ -140,9 +140,9 @@ CenteredGridView {
             id: statusUnknownSpinner
             anchors.horizontalCenter: pcIcon.horizontalCenter
             anchors.verticalCenter: pcIcon.verticalCenter
-            anchors.verticalCenterOffset: -15
-            width: 75
-            height: 75
+            anchors.verticalCenterOffset: -12
+            width: 60
+            height: 60
             visible: model.statusUnknown
             running: visible
         }
@@ -154,7 +154,7 @@ CenteredGridView {
             width: parent.width
             anchors.top: pcIcon.bottom
             anchors.bottom: parent.bottom
-            font.pointSize: 36
+            font.pointSize: 24
             horizontalAlignment: Text.AlignHCenter
             wrapMode: Text.Wrap
             elide: Text.ElideRight
@@ -172,7 +172,7 @@ CenteredGridView {
                     enabled: false
                 }
                 NavigableMenuItem {
-                    text: qsTr("View All Apps")
+                    text: qsTr("모든 앱 보기")
                     onTriggered: {
                         var component = Qt.createComponent("AppView.qml")
                         var appView = component.createObject(stackView, {"computerIndex": index, "objectName": model.name, "showHiddenGames": true})
@@ -186,6 +186,8 @@ CenteredGridView {
                     visible: !model.online && model.wakeable
                 }
                 NavigableMenuItem {
+                    visible: false
+                    enabled: false
                     text: qsTr("Test Network")
                     onTriggered: {
                         computerModel.testConnectionForComputer(index)
@@ -285,7 +287,6 @@ CenteredGridView {
 
         // Using Setup-Guide here instead of Troubleshooting because it's likely that users
         // will arrive here by forgetting to enable GameStream or not forwarding ports.
-        helpUrl: "https://github.com/moonlight-stream/moonlight-docs/wiki/Setup-Guide"
     }
 
     NavigableMessageDialog {

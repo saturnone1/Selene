@@ -1285,6 +1285,10 @@ bool D3D11VARenderer::notifyWindowChanged(PWINDOW_STATE_CHANGE_INFO stateInfo)
         }
         SDL_AtomicUnlock(&m_OverlayLock);
 
+        // The immediate context retains the bound RTV even after the ComPtr is
+        // reset. Unbind it too, otherwise ResizeBuffers fails and forces a full
+        // decoder restart (and a visible interruption) on a workspace resize.
+        m_RenderDeviceContext->OMSetRenderTargets(0, nullptr, nullptr);
         // We must release all references to the back buffer
         m_RenderTargetView.Reset();
         m_RenderDeviceContext->Flush();

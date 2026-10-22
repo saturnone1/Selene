@@ -8,11 +8,10 @@ ToolButton {
     activeFocusOnTab: true
 
     icon.source: iconSource
-    icon.width: background.width
-    icon.height: background.height
+    icon.width: 32
+    icon.height: 32
 
-    // This determines the size of the Material highlight. We increase it
-    // from the default because we use larger than normal icons for TV readability.
+    // Keep the Material highlight aligned with the compact desktop toolbar.
     Layout.preferredHeight: parent.height
 
     Keys.onReturnPressed: {

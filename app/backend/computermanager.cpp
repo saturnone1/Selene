@@ -2,16 +2,26 @@
 #include "boxartmanager.h"
 #include "nvhttp.h"
 #include "nvpairingmanager.h"
+#include "workspace/workspacewindow.h"
 
 #include <Limelight.h>
-#include <QtEndian>
 
 #include <QThread>
 #include <QThreadPool>
 #include <QCoreApplication>
 #include <QRandomGenerator>
+#include <QWindow>
 
 #define SER_HOSTS "hosts"
+
+void ComputerManager::openWorkspace(QWindow* legacyWindow)
+{
+    if (!m_Workspace) m_Workspace = new WorkspaceWindow(this, m_Prefs, legacyWindow);
+    m_Workspace->show();
+    m_Workspace->raise();
+    m_Workspace->activateWindow();
+    if (legacyWindow) legacyWindow->hide();
+}
 #define SER_HOSTS_BACKUP "hostsbackup"
 
 class PcMonitorThread : public QThread
@@ -185,8 +195,7 @@ ComputerManager::ComputerManager(StreamingPreferences* prefs)
     }
     settings.endArray();
 
-    // Fetch latest compatibility data asynchronously
-    m_CompatFetcher.start();
+    // Closed-network builds use bundled/local compatibility data only.
 
     // Start the delayed flush thread to handle saveHosts() calls
     m_DelayedFlushThread = new DelayedFlushThread(this);
@@ -605,7 +614,7 @@ private:
                break;
            case NvPairingManager::PairState::FAILED:
                if (m_Computer->currentGameId != 0) {
-                   emit pairingCompleted(m_Computer, tr("You cannot pair while a previous session is still running on the host PC. Quit any running games or reboot the host PC, then try pairing again."));
+                   emit pairingCompleted(m_Computer, tr("호스트 PC에 실행 중인 원격 세션이 있습니다. 해당 세션을 종료하거나 호스트 PC를 다시 시작한 후 연결하세요."));
                }
                else {
                    emit pairingCompleted(m_Computer, tr("Pairing failed. Please try again."));
@@ -672,8 +681,8 @@ private:
             }
             if (e.getStatusCode() == 599) {
                 // 599 is a special code we make a custom message for
-                emit quitAppFailed(tr("The running game wasn't started by this PC. "
-                                      "You must quit the game on the host PC manually or use the device that originally started the game."));
+                emit quitAppFailed(tr("이 PC에서 시작한 앱이 아니므로 종료할 수 없습니다. "
+                                      "호스트 PC에서 직접 종료하거나 앱을 실행한 기기에서 종료하세요."));
             }
             else {
                 emit quitAppFailed(e.toQString());
@@ -888,18 +897,7 @@ private:
                 newComputer->localAddress = m_Address;
             }
 
-            // Get the WAN IP address using STUN if we're on mDNS over IPv4
-            if (QHostAddress(newComputer->localAddress.address()).protocol() == QAbstractSocket::IPv4Protocol) {
-                quint32 addr;
-                int err = LiFindExternalAddressIP4("stun.moonlight-stream.org", 3478, &addr);
-                if (err == 0) {
-                    newComputer->setRemoteAddress(QHostAddress(qFromBigEndian(addr)));
-                }
-                else {
-                    qWarning() << "STUN failed to get WAN address:" << err;
-                }
-            }
-
+            // Closed-network desktop hosts use their local/manual addresses only.
             if (!m_MdnsIpv6Address.isNull()) {
                 Q_ASSERT(QHostAddress(m_MdnsIpv6Address.address()).protocol() == QAbstractSocket::IPv6Protocol);
                 newComputer->ipv6Address = m_MdnsIpv6Address;
@@ -908,12 +906,6 @@ private:
         else {
             newComputer->manualAddress = m_Address;
         }
-
-        QHostAddress hostAddress(m_Address.address());
-        bool addressIsSiteLocalV4 =
-                hostAddress.isInSubnet(QHostAddress("10.0.0.0"), 8) ||
-                hostAddress.isInSubnet(QHostAddress("172.16.0.0"), 12) ||
-                hostAddress.isInSubnet(QHostAddress("192.168.0.0"), 16);
 
         {
             // Check if this PC already exists using opportunistic read lock
@@ -963,18 +955,7 @@ private:
                 // Drop the lock before notifying
                 m_ComputerManager->m_Lock.unlock();
 
-                // If this wasn't added via mDNS but it is a RFC 1918 IPv4 address and not a VPN,
-                // go ahead and do the STUN request now to populate an external address.
-                if (!m_Mdns && addressIsSiteLocalV4 && newComputer->getActiveAddressReachability() != NvComputer::RI_VPN) {
-                    quint32 addr;
-                    int err = LiFindExternalAddressIP4("stun.moonlight-stream.org", 3478, &addr);
-                    if (err == 0) {
-                        newComputer->setRemoteAddress(QHostAddress(qFromBigEndian(addr)));
-                    }
-                    else {
-                        qWarning() << "STUN failed to get WAN address:" << err;
-                    }
-                }
+                // Closed-network build: do not resolve a public WAN address.
 
                 // For non-mDNS clients, let them know it succeeded
                 if (!m_Mdns) {

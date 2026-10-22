@@ -71,7 +71,7 @@ NavigableDialog {
         }
 
         onHelpRequested: {
-            Qt.openUrlExternally(helpUrl)
+            // External help is unavailable in the closed-network build.
             close()
         }
     }

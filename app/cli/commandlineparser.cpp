@@ -157,6 +157,7 @@ GlobalCommandLineParser::ParseResult GlobalCommandLineParser::parse(const QStrin
         "Starts Moonlight normally if no arguments are given.\n"
         "\n"
         "Available actions:\n"
+        "  workspace       Open the multi-host workspace\n"
         "  list            List the available apps on a host\n"
         "  quit            Quit the currently running app\n"
         "  stream          Start streaming an app\n"
@@ -184,6 +185,7 @@ GlobalCommandLineParser::ParseResult GlobalCommandLineParser::parse(const QStrin
         // for "quit" or "stream" positional arguments anywhere.
         for (int i = 0; i < posArgs.size(); i++) {
             QString action = posArgs.at(i).toLower();
+            if (action == "workspace") return WorkspaceRequested;
             if (action == "quit") {
                 return QuitRequested;
             } else if (action == "stream") {
@@ -358,6 +360,7 @@ void StreamCommandLineParser::parse(const QStringList &args, StreamingPreference
     parser.addToggleOption("mouse-buttons-swap", "left and right mouse buttons swap");
     parser.addToggleOption("touchscreen-trackpad", "touchscreen in trackpad mode");
     parser.addToggleOption("game-optimization", "game optimizations");
+    parser.addToggleOption("host-display-changes", "host display resolution changes");
     parser.addToggleOption("audio-on-host", "audio on host PC");
     parser.addToggleOption("frame-pacing", "frame pacing");
     parser.addToggleOption("mute-on-focus-loss", "mute audio when Moonlight window loses focus");
@@ -460,6 +463,7 @@ void StreamCommandLineParser::parse(const QStringList &args, StreamingPreference
 
     // Resolve --game-optimization and --no-game-optimization options
     preferences->gameOptimizations = parser.getToggleOptionValue("game-optimization", preferences->gameOptimizations);
+    preferences->hostDisplayChanges = parser.getToggleOptionValue("host-display-changes", preferences->hostDisplayChanges);
 
     // Resolve --audio-on-host and --no-audio-on-host options
     preferences->playAudioOnHost = parser.getToggleOptionValue("audio-on-host", preferences->playAudioOnHost);

@@ -23,12 +23,21 @@ Item {
     }
 
     function onLaunchFailed(message) {
+        if (workspaceWorker) {
+            console.error("Workspace error: " + message)
+            Qt.quit()
+            return
+        }
         errorDialog.text = message
         errorDialog.open()
         console.error(message)
     }
 
     function onAppQuitRequired(appName) {
+        if (workspaceWorker) {
+            onLaunchFailed(qsTr("호스트에서 다른 앱이 실행 중입니다. 호스트 관리에서 확인해 주세요."))
+            return
+        }
         quitAppDialog.appName = appName
         quitAppDialog.open()
     }
@@ -75,7 +84,7 @@ Item {
 
     NavigableMessageDialog {
         id: quitAppDialog
-        text:qsTr("Are you sure you want to quit %1? Any unsaved progress will be lost.").arg(appName)
+        text:qsTr("%1을(를) 종료할까요? 저장하지 않은 작업은 사라집니다.").arg(appName)
         standardButtons: Dialog.Yes | Dialog.No
         property string appName : ""
 

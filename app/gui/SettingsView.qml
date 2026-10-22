@@ -10,7 +10,7 @@ import SystemProperties 1.0
 
 Flickable {
     id: settingsPage
-    objectName: qsTr("Settings")
+    objectName: qsTr("설정")
 
     signal languageChanged()
 
@@ -372,7 +372,7 @@ Flickable {
 
                             ColumnLayout {
                                 Label {
-                                    text: qsTr("Custom resolutions are not officially supported by GeForce Experience, so it will not set your host display resolution. You will need to set it manually while in game.") + "\n\n" +
+                                    text: qsTr("호스트에서 사용자 지정 해상도를 자동으로 적용하지 못할 수 있습니다. 이 경우 호스트의 디스플레이 설정에서 직접 변경하세요.") + "\n\n" +
                                           qsTr("Resolutions that are not supported by your client or host PC may cause streaming errors.") + "\n"
                                     wrapMode: Label.WordWrap
                                     Layout.maximumWidth: 300
@@ -867,7 +867,7 @@ Flickable {
                     ToolTip.timeout: 5000
                     ToolTip.visible: hovered
                     ToolTip.text: enabled ?
-                                      qsTr("The stream will be HDR-capable, but some games may require an HDR monitor on your host PC to enable HDR mode.")
+                                      qsTr("HDR을 사용하려면 호스트의 디스플레이와 앱이 HDR을 지원해야 합니다.")
                                     :
                                       qsTr("HDR streaming is not supported on this PC.")
                 }
@@ -946,7 +946,7 @@ Flickable {
                     ToolTip.delay: 1000
                     ToolTip.timeout: 5000
                     ToolTip.visible: hovered
-                    ToolTip.text: qsTr("You must restart any game currently in progress for this setting to take effect")
+                    ToolTip.text: qsTr("설정을 적용하려면 실행 중인 앱을 다시 시작하세요.")
                 }
 
                 CheckBox {
@@ -980,13 +980,13 @@ Flickable {
                 spacing: 5
 
                 CheckBox {
-                    id: optimizeGameSettingsCheck
+                    id: hostDisplayChangesCheck
                     width: parent.width
-                    text: qsTr("Optimize game settings for streaming")
+                    text: qsTr("연결 시 호스트 해상도 변경 허용")
                     font.pointSize:  12
-                    checked: StreamingPreferences.gameOptimizations
+                    checked: StreamingPreferences.hostDisplayChanges
                     onCheckedChanged: {
-                        StreamingPreferences.gameOptimizations = checked
+                        StreamingPreferences.hostDisplayChanges = checked
                     }
                 }
 
@@ -1003,7 +1003,7 @@ Flickable {
                     ToolTip.delay: 1000
                     ToolTip.timeout: 5000
                     ToolTip.visible: hovered
-                    ToolTip.text: qsTr("This will close the app or game you are streaming when you end your stream. You will lose any unsaved progress!")
+                    ToolTip.text: qsTr("연결을 종료하면 호스트의 앱도 종료합니다. 저장하지 않은 작업은 사라집니다.")
                 }
             }
         }
@@ -1274,8 +1274,9 @@ Flickable {
                 }
 
                 CheckBox {
-                    visible: SystemProperties.hasDiscordIntegration
-                    id: discordPresenceCheck
+                                        id: discordPresenceCheck
+                    visible: false
+                    enabled: false
                     width: parent.width
                     text: qsTr("Discord Rich Presence integration")
                     font.pointSize: 12
@@ -1332,7 +1333,7 @@ Flickable {
                     id: absoluteMouseCheck
                     hoverEnabled: true
                     width: parent.width
-                    text: qsTr("Optimize mouse for remote desktop instead of games")
+                    text: qsTr("원격 데스크톱에 맞게 마우스 사용")
                     font.pointSize:  12
                     checked: StreamingPreferences.absoluteMouseMode
                     onCheckedChanged: {
@@ -1342,7 +1343,7 @@ Flickable {
                     ToolTip.delay: 1000
                     ToolTip.timeout: 10000
                     ToolTip.visible: hovered
-                    ToolTip.text: qsTr("This enables seamless mouse control without capturing the client's mouse cursor. It is ideal for remote desktop usage but will not work in most games.") + " " +
+                    ToolTip.text: qsTr("클라이언트의 마우스 커서를 가두지 않고 원격 화면의 포인터를 조작합니다.") + " " +
                                   qsTr("You can toggle this while streaming using Ctrl+Alt+Shift+M.") + "\n\n" +
                                   qsTr("NOTE: Due to a bug in GeForce Experience, this option may not work properly if your host PC has multiple monitors.")
                 }
@@ -1467,6 +1468,8 @@ Flickable {
 
         GroupBox {
             id: gamepadSettingsGroupBox
+            visible: false
+            enabled: false
             width: (parent.width - (parent.leftPadding + parent.rightPadding))
             padding: 12
             title: "<font color=\"skyblue\">" + qsTr("Gamepad Settings") + "</font>"
@@ -1737,7 +1740,7 @@ Flickable {
                     ToolTip.timeout: 5000
                     ToolTip.visible: hovered
                     ToolTip.text: enabled ?
-                                      qsTr("Good for streaming desktop and text-heavy games, but not recommended for fast-paced games.")
+                                      qsTr("문서와 텍스트가 많은 원격 데스크톱 화면에 적합합니다.")
                                     :
                                       qsTr("YUV 4:4:4 is not supported on this PC.")
                 }
@@ -1784,6 +1787,8 @@ Flickable {
 
                 CheckBox {
                     id: detectNetworkBlocking
+                    visible: false
+                    enabled: false
                     width: parent.width
                     text: qsTr("Automatically detect blocked connections (Recommended)")
                     font.pointSize: 12

@@ -18,7 +18,7 @@ CenteredGridView {
     activeFocusOnTab: true
     topMargin: 20
     bottomMargin: 5
-    cellWidth: 230; cellHeight: 297;
+    cellWidth: 190; cellHeight: 244;
 
     function computerLost()
     {
@@ -71,7 +71,7 @@ CenteredGridView {
     model: appModel
 
     delegate: NavigableItemDelegate {
-        width: 220; height: 287;
+        width: 180; height: 234;
         grid: appGrid
 
         property alias appContextMenu: appContextMenuLoader.item
@@ -105,8 +105,8 @@ CenteredGridView {
                     isPlaceholder = false
                 }
 
-                width = 200
-                height = 267
+                width = 160
+                height = 214
             }
 
             // Display a tooltip with the full name if it's truncated
@@ -126,21 +126,21 @@ CenteredGridView {
                     // Don't steal focus from the toolbar buttons
                     focusPolicy: Qt.NoFocus
 
-                    anchors.horizontalCenterOffset: appIcon.isPlaceholder ? -47 : 0
-                    anchors.verticalCenterOffset: appIcon.isPlaceholder ? -75 : -60
+                    anchors.horizontalCenterOffset: appIcon.isPlaceholder ? -36 : 0
+                    anchors.verticalCenterOffset: appIcon.isPlaceholder ? -60 : -48
                     anchors.centerIn: parent
-                    implicitWidth: 85
-                    implicitHeight: 85
+                    implicitWidth: 64
+                    implicitHeight: 64
 
                     icon.source: "qrc:/res/play_arrow_FILL1_wght700_GRAD200_opsz48.svg"
-                    icon.width: 75
-                    icon.height: 75
+                    icon.width: 54
+                    icon.height: 54
 
                     onClicked: {
                         launchOrResumeSelectedApp(true)
                     }
 
-                    ToolTip.text: qsTr("Resume Game")
+                    ToolTip.text: qsTr("화면 연결 재개")
                     ToolTip.delay: 1000
                     ToolTip.timeout: 3000
                     ToolTip.visible: hovered
@@ -152,21 +152,21 @@ CenteredGridView {
                     // Don't steal focus from the toolbar buttons
                     focusPolicy: Qt.NoFocus
 
-                    anchors.horizontalCenterOffset: appIcon.isPlaceholder ? 47 : 0
-                    anchors.verticalCenterOffset: appIcon.isPlaceholder ? -75 : 60
+                    anchors.horizontalCenterOffset: appIcon.isPlaceholder ? 36 : 0
+                    anchors.verticalCenterOffset: appIcon.isPlaceholder ? -60 : 48
                     anchors.centerIn: parent
-                    implicitWidth: 85
-                    implicitHeight: 85
+                    implicitWidth: 64
+                    implicitHeight: 64
 
                     icon.source: "qrc:/res/stop_FILL1_wght700_GRAD200_opsz48.svg"
-                    icon.width: 75
-                    icon.height: 75
+                    icon.width: 54
+                    icon.height: 54
 
                     onClicked: {
                         doQuitGame()
                     }
 
-                    ToolTip.text: qsTr("Quit Game")
+                    ToolTip.text: qsTr("앱 종료")
                     ToolTip.delay: 1000
                     ToolTip.timeout: 3000
                     ToolTip.visible: hovered
@@ -184,7 +184,7 @@ CenteredGridView {
             // in the time in which the text loads for each game.
 
             width: appIcon.width
-            height: model.running ? 175 : appIcon.height
+            height: model.running ? 140 : appIcon.height
 
             anchors.left: appIcon.left
             anchors.right: appIcon.right
@@ -193,7 +193,7 @@ CenteredGridView {
             sourceComponent: Label {
                 id: appNameText
                 text: model.name
-                font.pointSize: 22
+                font.pointSize: 17
                 leftPadding: 20
                 rightPadding: 20
                 verticalAlignment: Text.AlignVCenter
@@ -296,11 +296,11 @@ CenteredGridView {
                 id: appContextMenu
                 initiator: appContextMenuLoader.parent
                 NavigableMenuItem {
-                    text: model.running ? qsTr("Resume Game") : qsTr("Launch Game")
+                    text: model.running ? qsTr("화면 연결 재개") : qsTr("화면 연결")
                     onTriggered: launchOrResumeSelectedApp(true)
                 }
                 NavigableMenuItem {
-                    text: qsTr("Quit Game")
+                    text: qsTr("앱 종료")
                     onTriggered: doQuitGame()
                     visible: model.running
                 }
@@ -319,11 +319,11 @@ CenteredGridView {
                 NavigableMenuItem {
                     checkable: true
                     checked: model.hidden
-                    text: qsTr("Hide Game")
+                    text: qsTr("앱 숨기기")
                     onTriggered: appModel.setAppHidden(model.index, !model.hidden)
                     enabled: model.hidden || (!model.running && !model.directLaunch)
 
-                    ToolTip.text: qsTr("Hide this game from the app grid. To access hidden games, right-click on the host and choose %1.").arg(qsTr("View All Apps"))
+                    ToolTip.text: qsTr("목록에서 이 앱을 숨깁니다. 숨긴 앱은 PC를 마우스 오른쪽 버튼으로 클릭한 뒤 %1에서 확인할 수 있습니다.").arg(qsTr("모든 앱 보기"))
                     ToolTip.delay: 1000
                     ToolTip.timeout: 5000
                     ToolTip.visible: hovered
@@ -338,8 +338,8 @@ CenteredGridView {
         visible: appGrid.count === 0
 
         Label {
-            text: qsTr("This computer doesn't seem to have any applications or some applications are hidden")
-            font.pointSize: 20
+            text: qsTr("등록된 앱이 없거나 숨겨져 있습니다. 호스트의 앱 설정을 확인하세요.")
+            font.pointSize: 16
             verticalAlignment: Text.AlignVCenter
             wrapMode: Text.Wrap
         }
@@ -351,7 +351,7 @@ CenteredGridView {
         property bool segueToStream : false
         property string nextAppName: ""
         property int nextAppIndex: 0
-        text:qsTr("Are you sure you want to quit %1? Any unsaved progress will be lost.").arg(appName)
+        text:qsTr("%1을(를) 종료할까요? 저장하지 않은 작업은 사라집니다.").arg(appName)
         standardButtons: Dialog.Yes | Dialog.No
 
         function quitApp() {

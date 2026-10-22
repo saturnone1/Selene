@@ -1,4 +1,4 @@
-QT += core quick network quickcontrols2 svg
+QT += core quick network quickcontrols2 svg widgets
 CONFIG += c++17
 
 unix:!macx {
@@ -166,6 +166,10 @@ macx {
 }
 
 SOURCES += \
+    workspace/workspacestate.cpp \
+    workspace/workspacewindow.cpp \
+    workspace/workspaceui.cpp \
+    workspace/workspaceworker.cpp \
     backend/nvaddress.cpp \
     backend/nvapp.cpp \
     cli/pair.cpp \
@@ -207,6 +211,11 @@ SOURCES += \
     wm.cpp
 
 HEADERS += \
+    workspace/workspacestate.h \
+    workspace/workspacewindow.h \
+    workspace/scrollsafecontrol.h \
+    workspace/workspaceworker.h \
+    backend/localhostguard.h \
     SDL_compat.h \
     backend/nvaddress.h \
     backend/nvapp.h \

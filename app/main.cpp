@@ -1,4 +1,5 @@
 #include <QGuiApplication>
+#include <QApplication>
 #include <QStyleHints>
 #include <QQmlApplicationEngine>
 #include <QQmlContext>
@@ -753,7 +754,7 @@ int main(int argc, char *argv[])
         SDL_SetHint("SDL_VIDEO_WAYLAND_MODE_SCALING", "aspect");
     }
 
-    QGuiApplication app(argc, argv);
+    QApplication app(argc, argv);
 
 #ifdef Q_OS_DARWIN
     // macOS defaults "Keyboard navigation" to text fields and lists only, which
@@ -985,10 +986,13 @@ int main(int argc, char *argv[])
 
     QQmlApplicationEngine engine;
     QString initialView;
+    engine.rootContext()->setContextProperty("workspaceWorker", qEnvironmentVariableIsSet("MOONLIGHT_WORKSPACE_SERVER"));
+    engine.rootContext()->setContextProperty("openWorkspaceAtStart", commandLineParserResult == GlobalCommandLineParser::WorkspaceRequested);
     bool hasGUI = true;
 
     switch (commandLineParserResult) {
     case GlobalCommandLineParser::NormalStartRequested:
+    case GlobalCommandLineParser::WorkspaceRequested:
         initialView = "qrc:/gui/PcView.qml";
         break;
     case GlobalCommandLineParser::StreamRequested:

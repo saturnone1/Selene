@@ -17,6 +17,10 @@
 #include <QTimer>
 #include <QMutex>
 #include <QWaitCondition>
+#include <QPointer>
+
+class QWindow;
+class WorkspaceWindow;
 
 class ComputerManager;
 
@@ -227,6 +231,8 @@ public:
 
     Q_INVOKABLE void addNewHostManually(QString address);
 
+    Q_INVOKABLE void openWorkspace(QWindow* legacyWindow);
+
     void addNewHost(NvAddress address, bool mdns, QString name = QString(), NvAddress mdnsIpv6Address = NvAddress());
 
     QString generatePinString();
@@ -270,6 +276,7 @@ private:
     void startPollingComputer(NvComputer* computer);
 
     StreamingPreferences* m_Prefs;
+    QPointer<WorkspaceWindow> m_Workspace;
     int m_PollingRef;
     QReadWriteLock m_Lock;
     QMap<QString, NvComputer*> m_KnownHosts;

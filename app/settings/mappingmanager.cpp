@@ -19,7 +19,7 @@ MappingManager::MappingManager()
     // Load updated mappings from the Internet once per Moonlight launch
     if (s_MappingFetcher == nullptr) {
         s_MappingFetcher = new MappingFetcher();
-        s_MappingFetcher->start();
+        // Closed-network build: never download controller mappings.
     }
 
     // First load existing saved mappings. This ensures the user's

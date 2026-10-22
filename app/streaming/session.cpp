@@ -2,6 +2,8 @@
 #include "settings/streamingpreferences.h"
 #include "streaming/streamutils.h"
 #include "backend/richpresencemanager.h"
+#include "backend/localhostguard.h"
+#include "workspace/workspaceworker.h"
 
 #include <Limelight.h>
 #include "SDL_compat.h"
@@ -572,7 +574,7 @@ Session::Session(NvComputer* computer, NvApp& app, StreamingPreferences *prefere
       m_Window(nullptr),
       m_VideoDecoder(nullptr),
       m_DecoderLock(SDL_CreateMutex()),
-      m_AudioMuted(false),
+      m_AudioMuted(qEnvironmentVariableIsSet("MOONLIGHT_WORKSPACE_SERVER")),
       m_QtWindow(nullptr),
       m_UnexpectedTermination(true), // Failure prior to streaming is unexpected
       m_InputHandler(nullptr),
@@ -598,6 +600,16 @@ Session::~Session()
 
 bool Session::initialize(QQuickWindow* qtWindow)
 {
+    // Stop before video probing, host launch requests, or input capture can create a feedback loop.
+    // This entry point is shared by GUI and command-line streaming.
+    if (LocalHostGuard::isLocalHost(m_Computer->activeAddress.address())) {
+        qWarning() << "Blocked streaming connection to this PC:" << m_Computer->activeAddress.toString();
+        emit displayLaunchError(tr("이 PC 자신에게는 접속할 수 없습니다.\n\n"
+                                   "자기 화면과 입력이 반복 전달되어 화면이 중첩되거나 조작이 불안정해질 수 있습니다.\n"
+                                   "다른 PC의 Sunshine을 선택해 주세요."));
+        return false;
+    }
+
     m_QtWindow = qtWindow;
 
 #ifdef Q_OS_DARWIN
@@ -976,9 +988,7 @@ bool Session::validateLaunch(SDL_Window* testWindow)
         return false;
     }
 
-    if (m_Preferences->absoluteMouseMode && !m_App.isAppCollectorGame) {
-        emitLaunchWarning(tr("Your selection to enable remote desktop mouse mode may cause problems in games."));
-    }
+    // Remote desktop mouse mode is expected in the closed-network desktop edition.
 
     if (m_Preferences->videoDecoderSelection == StreamingPreferences::VDS_FORCE_SOFTWARE) {
         emitLaunchWarning(tr("Your settings selection to force software decoding may cause poor streaming performance."));
@@ -1602,9 +1612,10 @@ bool Session::startConnectionAsync()
         }
     }
     else {
-        // Always send SOPS to Sunshine because we may repurpose the
-        // option to control whether the display mode is adjusted
-        enableGameOptimizations = m_Preferences->gameOptimizations;
+        // Sunshine uses SOPS to allow host display mode changes. Keep this
+        // independent of the hidden game optimization preference so desktop
+        // resolution changes remain available under the host's display policy.
+        enableGameOptimizations = m_Preferences->hostDisplayChanges;
     }
 
     QString rtspSessionUrl;
@@ -1815,10 +1826,12 @@ void Session::exec()
 
     // We always want a resizable window with High DPI enabled
     Uint32 defaultWindowFlags = SDL_WINDOW_ALLOW_HIGHDPI | SDL_WINDOW_RESIZABLE;
+    const bool inWorkspace=qEnvironmentVariableIsSet("MOONLIGHT_WORKSPACE_SERVER");
+    if (inWorkspace) defaultWindowFlags |= SDL_WINDOW_BORDERLESS | SDL_WINDOW_HIDDEN;
 
     // If we're starting in windowed mode and the Moonlight GUI is maximized or
     // minimized, match that with the streaming window.
-    if (!m_IsFullScreen && m_QtWindow != nullptr) {
+    if (!inWorkspace && !m_IsFullScreen && m_QtWindow != nullptr) {
 #if QT_VERSION >= QT_VERSION_CHECK(5, 10, 0)
         // Qt 5.10+ can propagate multiple states together
         if (m_QtWindow->windowStates() & Qt::WindowMaximized) {
@@ -1876,7 +1889,20 @@ void Session::exec()
         }
     }
 
+    WorkspaceWorker workspaceWorker(m_Window);
+    if(inWorkspace){
+#ifndef Q_OS_WIN32
+        // Initialize the renderer while hidden; the controller will show the
+        // native child only after embedding. Avoid a separate startup window.
+        SDL_Event ready{};ready.type=SDL_WINDOWEVENT;ready.window.windowID=SDL_GetWindowID(m_Window);
+        ready.window.event=SDL_WINDOWEVENT_SHOWN;SDL_PushEvent(&ready);
+#endif
+    }
     m_InputHandler->setWindow(m_Window);
+    if (workspaceWorker.enabled()) {
+        m_InputHandler->setCaptureActive(false);
+        m_AudioMuted = true;
+    }
 
     QSvgRenderer svgIconRenderer(QString(":/res/moonlight.svg"));
     QImage svgImage(ICON_SIZE, ICON_SIZE, QImage::Format_RGBA8888);
@@ -1915,7 +1941,7 @@ void Session::exec()
     // We still capture in windowed absolute mode because it doesn't
     // constrain the motion of the cursor. This allows the user to
     // easily reposition or resize the window.
-    if (m_IsFullScreen || m_Preferences->absoluteMouseMode) {
+    if (!workspaceWorker.enabled() && (m_IsFullScreen || m_Preferences->absoluteMouseMode)) {
         // HACK: For Wayland, we wait until we get the first SDL_WINDOWEVENT_ENTER
         // event where it seems to work consistently on GNOME. For other platforms,
         // especially where SDL may call SDL_RecreateWindow(), we must only capture
@@ -1995,6 +2021,10 @@ void Session::exec()
             continue;
         }
 #endif
+        if (workspaceWorker.filterInput(event, m_InputHandler)) continue;
+        if(!workspaceWorker.readyForRendering() &&
+           (event.type==SDL_WINDOWEVENT || event.type==SDL_RENDER_DEVICE_RESET ||
+            (event.type==SDL_USEREVENT && event.user.code==SDL_CODE_FRAME_READY))) continue;
         switch (event.type) {
         case SDL_QUIT:
             SDL_LogInfo(SDL_LOG_CATEGORY_APPLICATION,
@@ -2003,6 +2033,9 @@ void Session::exec()
 
         case SDL_USEREVENT:
             switch (event.user.code) {
+            case WorkspaceWorker::ControlEvent:
+                workspaceWorker.dispatch(m_InputHandler, m_AudioMuted);
+                break;
             case SDL_CODE_FRAME_READY:
                 if (m_VideoDecoder != nullptr) {
                     m_VideoDecoder->renderFrameOnMainThread();
@@ -2051,10 +2084,12 @@ void Session::exec()
                 m_InputHandler->notifyFocusLost();
                 break;
             case SDL_WINDOWEVENT_FOCUS_GAINED:
+                workspaceWorker.notifyFocus();
                 if (m_Preferences->muteOnFocusLoss) {
                     m_AudioMuted = false;
                 }
                 m_InputHandler->notifyFocusGained();
+                if (workspaceWorker.enabled() && !workspaceWorker.acceptsInput()) m_InputHandler->setCaptureActive(false);
                 break;
             case SDL_WINDOWEVENT_LEAVE:
                 m_InputHandler->notifyMouseLeave();
@@ -2230,6 +2265,9 @@ void Session::exec()
                     m_InputHandler->setCaptureActive(true);
                     needsPostDecoderCreationCapture = false;
                 }
+                // Renderers may recreate the native window. Embed only after
+                // initialization completes, and publish a replacement handle.
+                workspaceWorker.notifyWindow();
             }
 
             // Request an IDR frame to complete the reset
@@ -2308,6 +2346,7 @@ void Session::exec()
     }
 
 DispatchDeferredCleanup:
+    workspaceWorker.stop();
     // Switch back to synchronous logging mode
     StreamUtils::exitAsyncLoggingMode();
 
