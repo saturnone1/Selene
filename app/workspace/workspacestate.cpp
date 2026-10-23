@@ -7,6 +7,7 @@
 #include <QRegularExpression>
 #include <QSet>
 #include <QUuid>
+#include <functional>
 
 namespace {
 const QMap<QString, QString> labels{{"resolution", QStringLiteral("요청 해상도 (가로x세로)")},
@@ -88,6 +89,14 @@ QJsonObject WorkspaceState::create(const StreamingPreferences& p) {
             {"menuShortcut", "Ctrl+Alt+Shift+M"},
             {"audioPolicy", "selected"},
             {"connectOnOpen", false},
+            {"autoReconnect", true},
+            {"reconnectDelaySeconds", 1},
+            {"connectionTimeoutSeconds", 3},
+            {"focusFollowsMouse", false},
+            {"holdTargetWhileKeysDown", true},
+            {"systemKeys", "remote"},
+            {"hostKey", "F12"},
+            {"fullscreenShortcut", "Ctrl+Alt+Shift+F"},
             {"presets", QJsonArray{}}};
 }
 
@@ -174,6 +183,28 @@ QString WorkspaceState::validate(const QJsonObject& state) {
         if (!error.isEmpty())
             return error;
     }
+    const auto hostKey = state["hostKey"].toString("F12");
+    if (state.contains("connectionTimeoutSeconds") &&
+        (!state["connectionTimeoutSeconds"].isDouble() || state["connectionTimeoutSeconds"].toDouble() < 1 ||
+         state["connectionTimeoutSeconds"].toDouble() > 60 ||
+         state["connectionTimeoutSeconds"].toDouble() != state["connectionTimeoutSeconds"].toInt()))
+        return QStringLiteral("연결 끊김 감지 시간은 1~60초의 정수로 지정해 주세요.");
+    if (state.contains("reconnectDelaySeconds") &&
+        (!state["reconnectDelaySeconds"].isDouble() || state["reconnectDelaySeconds"].toInt() < 1 ||
+         state["reconnectDelaySeconds"].toInt() > 60))
+        return QStringLiteral("연결 복구 대기 시간은 1~60초로 지정해 주세요.");
+    if (!QRegularExpression("^F([1-9]|1[0-9]|2[0-4])$").match(hostKey).hasMatch())
+        return QStringLiteral("관리 전용 키는 F1~F24 중에서 선택해 주세요.");
+    if (!QStringList{"remote", "fullscreen", "local"}.contains(state["systemKeys"].toString("remote")))
+        return QStringLiteral("시스템 키 전달 설정이 유효하지 않습니다.");
+    const auto fullscreen = normalizedShortcut(state["fullscreenShortcut"].toString("Ctrl+Alt+Shift+F"));
+    error = shortcutError(fullscreen);
+    if (!error.isEmpty()) return error;
+    auto conflictsHost = [&hostKey](const QString& shortcut) {
+        return normalizedShortcut(shortcut).section('+', -1) == hostKey;
+    };
+    if (conflictsHost(state["menuShortcut"].toString()) || conflictsHost(fullscreen))
+        return QStringLiteral("관리 전용 키를 다른 직접 단축키에 사용할 수 없습니다.");
     const auto audio = state["audioPolicy"].toString("selected");
     if (!QStringList{"selected", "all", "muted"}.contains(audio))
         return QStringLiteral("오디오 정책이 유효하지 않습니다.");
@@ -182,7 +213,7 @@ QString WorkspaceState::validate(const QJsonObject& state) {
         return QStringLiteral("프리셋 목록 형식 또는 개수가 유효하지 않습니다.");
     QSet<QString> shortcuts, presetIds;
     shortcuts.insert(normalizedShortcut(state["menuShortcut"].toString()));
-    shortcuts.insert("Ctrl+Alt+Shift+F");
+    shortcuts.insert(fullscreen);
     for (const auto& value : presets) {
         const auto preset = value.toObject();
         if (preset["name"].toString().trimmed().isEmpty())
@@ -196,6 +227,8 @@ QString WorkspaceState::validate(const QJsonObject& state) {
         if (!error.isEmpty())
             return error;
         if (!shortcut.isEmpty()) {
+            if (conflictsHost(shortcut))
+                return QStringLiteral("프리셋 직접 단축키에 관리 전용 키를 사용할 수 없습니다.");
             if (shortcuts.contains(shortcut))
                 return QStringLiteral("프리셋 단축키가 다른 단축키와 중복됩니다.");
             shortcuts.insert(shortcut);
@@ -209,7 +242,7 @@ QString WorkspaceState::validate(const QJsonObject& state) {
         if (!error.isEmpty())
             return QStringLiteral("프리셋 %1: ").arg(preset["name"].toString()) + error;
     }
-    if (normalizedShortcut(state["menuShortcut"].toString()) == "Ctrl+Alt+Shift+F")
+    if (normalizedShortcut(state["menuShortcut"].toString()) == fullscreen)
         return QStringLiteral("관리 단축키가 전체화면 단축키와 중복됩니다.");
     return {};
 }
@@ -234,7 +267,72 @@ QString WorkspaceState::shortcutError(const QString& shortcut, bool optional) {
                            (key >= Qt::Key_F1 && key <= Qt::Key_F24);
     if (!supported || !(combined & (Qt::CTRL | Qt::ALT | Qt::META)))
         return QStringLiteral("Ctrl·Alt·Meta 중 하나와 문자, 숫자 또는 F1~F24를 조합해 주세요.");
+    if ((combined & Qt::META) || normalizedShortcut(shortcut) == "Alt+F4")
+        return QStringLiteral("Windows/Meta 키 조합과 Alt+F4는 시스템 키 전달을 위해 예약되어 있습니다.");
     return {};
+}
+
+QJsonArray WorkspaceState::panesInLayoutOrder(const QJsonObject& state) {
+    const auto visible = leafIds(state["layout"].toObject());
+    const auto panes = state["panes"].toArray();
+    QMap<QString, QJsonObject> byId;
+    for (const auto& value : panes)
+        byId.insert(value.toObject()["id"].toString(), value.toObject());
+    QJsonArray ordered;
+    for (const auto& id : visible)
+        if (byId.contains(id))
+            ordered.append(byId.value(id));
+    for (const auto& value : panes)
+        if (!visible.contains(value.toObject()["id"].toString()))
+            ordered.append(value);
+    return ordered;
+}
+
+QJsonObject WorkspaceState::swapPanePositions(const QJsonObject& state, const QString& source, const QString& target) {
+    const auto visible = leafIds(state["layout"].toObject());
+    if (source == target || !visible.contains(source) || !visible.contains(target))
+        return state;
+    std::function<QJsonObject(QJsonObject)> swap = [&](QJsonObject node) {
+        if (node.contains("pane")) {
+            const auto id = node["pane"].toString();
+            if (id == source) node["pane"] = target;
+            else if (id == target) node["pane"] = source;
+        } else {
+            QJsonArray children;
+            for (const auto& child : node["children"].toArray())
+                children.append(swap(child.toObject()));
+            node["children"] = children;
+        }
+        return node;
+    };
+    auto result = state;
+    result["layout"] = swap(state["layout"].toObject());
+    return result;
+}
+
+QJsonObject WorkspaceState::withoutHiddenPanes(QJsonObject state) {
+    const auto visible = leafIds(state["layout"].toObject());
+    if (visible.isEmpty())
+        return state;
+    QJsonArray panes;
+    for (const auto& value : state["panes"].toArray())
+        if (visible.contains(value.toObject()["id"].toString()))
+            panes.append(value);
+    state["panes"] = panes;
+    return state;
+}
+
+QJsonObject WorkspaceState::withoutPreset(QJsonObject state, const QString& presetId) {
+    if (presetId.isEmpty())
+        return state;
+    QJsonArray presets;
+    for (const auto& value : state["presets"].toArray())
+        if (value.toObject()["id"].toString() != presetId)
+            presets.append(value);
+    state["presets"] = presets;
+    if (state.value("activePreset").toString() == presetId)
+        state.remove("activePreset");
+    return state;
 }
 
 QJsonObject WorkspaceState::normalizePresets(QJsonObject state) {
@@ -285,6 +383,40 @@ QJsonObject WorkspaceState::presetState(const QJsonObject& state, const QString&
         return candidate;
     }
     return {};
+}
+
+QJsonObject WorkspaceState::independentFour(const QJsonObject& layout, bool rows, const QString& referencePane) {
+    const auto children = layout["children"].toArray();
+    const auto direction = layout["direction"].toString();
+    if (children.size() != 2 || (direction != "horizontal" && direction != "vertical")) return {};
+    for (const auto& value : children) {
+        const auto child = value.toObject();
+        const auto leaves = child["children"].toArray();
+        if (child["direction"].toString() != (direction == "horizontal" ? "vertical" : "horizontal") || leaves.size() != 2 ||
+            !leaves[0].toObject().contains("pane") || !leaves[1].toObject().contains("pane")) return {};
+    }
+    auto result = layout;
+    result.remove("grid");
+    if ((direction == "vertical") == rows) return result;
+    // Transpose the splitter tree, not pane identities. Keep each pane in its
+    // spatial corner. The selected pane's old row/column supplies the shared
+    // cross-boundary position when the two old positions differ.
+    int reference = 0;
+    if (leafIds(children[1].toObject()).contains(referencePane)) reference = 1;
+    const auto weights = [](const QJsonObject& node) {
+        const auto sizes = node["sizes"].toArray();
+        return sizes.size() == 2 ? sizes : QJsonArray{1,1};
+    };
+    QJsonArray transposed;
+    for (int i = 0; i < 2; ++i) {
+        transposed.append(QJsonObject{{"direction", rows ? "horizontal" : "vertical"}, {"sizes", weights(layout)},
+            {"children", QJsonArray{children[0].toObject()["children"].toArray()[i],
+                                     children[1].toObject()["children"].toArray()[i]}}});
+    }
+    result["direction"] = rows ? "vertical" : "horizontal";
+    result["sizes"] = weights(children[reference].toObject());
+    result["children"] = transposed;
+    return result;
 }
 
 QJsonObject WorkspaceState::replaceLeaf(const QJsonObject& layout, const QString& id, const QJsonObject& replacement) {
@@ -341,9 +473,10 @@ QStringList WorkspaceState::arguments(const QJsonObject& pane, const QJsonObject
     return args;
 }
 
-QString WorkspaceState::connectionKey(const QJsonObject& pane, const QJsonObject& defaults) {
+QString WorkspaceState::connectionKey(const QJsonObject& pane, const QJsonObject& defaults, int connectionTimeoutSeconds) {
     return QString::fromUtf8(QJsonDocument(QJsonObject{{"host", pane["host"]},
                                                        {"app", pane["app"]},
+                                                       {"connectionTimeoutSeconds", connectionTimeoutSeconds},
                                                        {"options", effective(defaults, pane["overrides"].toObject())}})
                                  .toJson(QJsonDocument::Compact));
 }

@@ -692,6 +692,12 @@ bool Session::initialize(QQuickWindow* qtWindow)
 
     m_StreamConfig.fps = m_Preferences->fps;
     m_StreamConfig.bitrate = m_Preferences->bitrateKbps;
+    if (qEnvironmentVariableIsSet("MOONLIGHT_WORKSPACE_SERVER")) {
+        bool valid = false;
+        const int timeoutMs = qEnvironmentVariableIntValue("MOONLIGHT_WORKSPACE_CONNECTION_TIMEOUT_MS", &valid);
+        m_StreamConfig.controlDisconnectTimeoutMs = qBound(1000, valid ? timeoutMs : 3000, 60000);
+        qInfo() << "Workspace control disconnect timeout (ms):" << m_StreamConfig.controlDisconnectTimeoutMs;
+    }
 
 #ifndef STEAM_LINK
     // Opt-in to all encryption features if we detect that the platform
@@ -1827,7 +1833,13 @@ void Session::exec()
     // We always want a resizable window with High DPI enabled
     Uint32 defaultWindowFlags = SDL_WINDOW_ALLOW_HIGHDPI | SDL_WINDOW_RESIZABLE;
     const bool inWorkspace=qEnvironmentVariableIsSet("MOONLIGHT_WORKSPACE_SERVER");
-    if (inWorkspace) defaultWindowFlags |= SDL_WINDOW_BORDERLESS | SDL_WINDOW_HIDDEN;
+    if (inWorkspace) {
+        defaultWindowFlags |= SDL_WINDOW_BORDERLESS | SDL_WINDOW_HIDDEN;
+        // The enclosing Qt pane owns arrangement drops. In particular, an
+        // X11 SDL child must not advertise itself as a separate Xdnd target.
+        SDL_EventState(SDL_DROPFILE, SDL_IGNORE);
+        SDL_EventState(SDL_DROPTEXT, SDL_IGNORE);
+    }
 
     // If we're starting in windowed mode and the Moonlight GUI is maximized or
     // minimized, match that with the streaming window.
@@ -2082,6 +2094,7 @@ void Session::exec()
                     m_AudioMuted = true;
                 }
                 m_InputHandler->notifyFocusLost();
+                workspaceWorker.notifyFocusLost();
                 break;
             case SDL_WINDOWEVENT_FOCUS_GAINED:
                 workspaceWorker.notifyFocus();

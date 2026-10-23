@@ -1,12 +1,17 @@
 #pragma once
 
 #include "SDL_compat.h"
+#include "workspaceinputbuffer.h"
+#include "workspacekeyboard.h"
 #include <QJsonObject>
 #include <QMutex>
 #include <QQueue>
 #include <QMap>
 #include <QSet>
 #include <QThread>
+#ifdef Q_OS_WIN32
+#include <SDL_syswm.h>
+#endif
 
 class SdlInputHandler;
 
@@ -28,6 +33,7 @@ class WorkspaceWorker : public QThread {
     bool filterInput(const SDL_Event& event, SdlInputHandler* input);
     void dispatch(SdlInputHandler* input, bool& audioMuted);
     void notifyFocus();
+    void notifyFocusLost();
     void notifyWindow();
     void stop();
 
@@ -37,16 +43,31 @@ class WorkspaceWorker : public QThread {
   private:
     void send(const QJsonObject& message);
     void enqueue(const QJsonObject& message);
+    void focusInputWindow();
+    bool ownsKeyboardFocus() const;
+    void deliverInput(SDL_Event event, SdlInputHandler* input);
+#ifdef Q_OS_WIN32
+    static LRESULT CALLBACK systemKeyHook(int code, WPARAM message, LPARAM data);
+    HHOOK m_SystemHook = nullptr;
+    QSet<DWORD> m_SystemKeysDown;
+    bool m_LeftWindows = false, m_RightWindows = false;
+    bool m_NativeLeftWindows = false, m_NativeRightWindows = false;
+#endif
     SDL_Window* m_Window;
     QString m_Server;
     QString m_Token;
     QString m_Shortcut;
-    QMap<QString, QString> m_PresetBindings;
-    QSet<SDL_Keycode> m_LocalKeys;
+    WorkspaceKeyboard<SDL_Event> m_Keyboard;
+    bool m_LockWhileHeld = true;
+    bool m_DeferredHover = false;
+    bool m_Released = false;
+    int m_SystemKeys = 0;
     quintptr m_NativeId = 0;
     QMutex m_Mutex;
     QQueue<QJsonObject> m_Outgoing;
     QQueue<QJsonObject> m_Commands;
     bool m_InputEnabled = false;
+    bool m_FocusFollowsMouse = false;
+    WorkspaceInputBuffer<SDL_Event> m_Activation;
     bool m_Embedded = false;
 };

@@ -12,6 +12,18 @@
         <file>res/settings.svg</file>
         <file>res/arrow_left.svg</file>
         <file>res/workspace-chevron.svg</file>
+        <file>res/workspace-step-up.svg</file>
+        <file>res/workspace-chevron-light.svg</file>
+        <file>res/workspace-chevron-dark.svg</file>
+        <file>res/workspace-step-up-light.svg</file>
+        <file>res/workspace-step-up-dark.svg</file>
+        <file>res/workspace-check-light.svg</file>
+        <file>res/workspace-check-dark.svg</file>
+        <file>res/fonts/Pretendard-Regular.otf</file>
+        <file>res/fonts/Pretendard-SemiBold.otf</file>
+        <file>res/fonts/LICENSE-Pretendard.txt</file>
+        <file>res/fonts/NotoSansKR.ttf</file>
+        <file>res/fonts/LICENSE-NotoSansKR.txt</file>
         <file>res/question_mark.svg</file>
         <file>res/moonlight.svg</file>
         <file>res/update.svg</file>

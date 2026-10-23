@@ -1,0 +1,13 @@
+<RCC><qresource prefix="/res">
+    <file alias="fonts/Pretendard-Regular.otf">../../app/res/fonts/Pretendard-Regular.otf</file>
+    <file alias="fonts/Pretendard-SemiBold.otf">../../app/res/fonts/Pretendard-SemiBold.otf</file>
+    <file alias="fonts/LICENSE-Pretendard.txt">../../app/res/fonts/LICENSE-Pretendard.txt</file>
+    <file alias="fonts/NotoSansKR.ttf">../../app/res/fonts/NotoSansKR.ttf</file>
+    <file alias="fonts/LICENSE-NotoSansKR.txt">../../app/res/fonts/LICENSE-NotoSansKR.txt</file>
+    <file alias="workspace-chevron-light.svg">../../app/res/workspace-chevron-light.svg</file>
+    <file alias="workspace-chevron-dark.svg">../../app/res/workspace-chevron-dark.svg</file>
+    <file alias="workspace-step-up-light.svg">../../app/res/workspace-step-up-light.svg</file>
+    <file alias="workspace-step-up-dark.svg">../../app/res/workspace-step-up-dark.svg</file>
+    <file alias="workspace-check-light.svg">../../app/res/workspace-check-light.svg</file>
+    <file alias="workspace-check-dark.svg">../../app/res/workspace-check-dark.svg</file>
+</qresource></RCC>

@@ -1,5 +1,9 @@
 #include "workspacewindow.h"
 #include "workspacestate.h"
+#include "workspacesplitter.h"
+#include "workspacepanedrag.h"
+#include "workspacereconnect.h"
+#include "workspaceinteraction.h"
 #include "backend/computermanager.h"
 #include "settings/streamingpreferences.h"
 #include "path.h"
@@ -55,8 +59,30 @@
 #include <QWindow>
 #include <functional>
 #include <stdexcept>
+#include <memory>
 
 namespace {
+// All network work stays off the UI thread. Reuse normal certificate validation,
+// host identity checks and pairing status rather than assuming an open port is ready.
+class RecoveryProbe : public QThread {
+  public:
+    explicit RecoveryProbe(const NvComputer& computer) : m_Computer(computer) {}
+    std::unique_ptr<NvComputer> ready;
+  protected:
+    void run() override {
+        try {
+            NvHTTP http(&m_Computer);
+            auto verified = std::make_unique<NvComputer>(http, http.getServerInfo(NvHTTP::NVLL_NONE, true));
+            if (verified->uuid == m_Computer.uuid && verified->pairState == NvComputer::PS_PAIRED)
+                ready = std::move(verified);
+        } catch (...) {
+            // A restarting or unreachable host is retried without launching a stream.
+        }
+    }
+  private:
+    NvComputer m_Computer;
+};
+
 class StreamSurface : public QWidget {
   public:
     StreamSurface(quintptr nativeId, const QSize& source, QWidget* parent,
@@ -135,6 +161,8 @@ class StreamSurface : public QWidget {
 } // namespace
 
 struct WorkspaceWindow::Runtime {
+    bool previewOnly = true;
+    WorkspaceReconnect reconnect;
     bool connectionPoor = false;
     bool stopping = false;
     quint64 generation = 0;
@@ -159,6 +187,7 @@ WorkspaceWindow::WorkspaceWindow(ComputerManager* manager, StreamingPreferences*
     : m_Manager(manager), m_Legacy(legacy) {
     setAttribute(Qt::WA_DeleteOnClose);
     setWindowTitle(tr("Moonlight · 작업 공간"));
+    qApp->installEventFilter(this);
     resize(1280, 800);
     m_Applied = WorkspaceState::create(*preferences);
     m_FileName = qEnvironmentVariable("MOONLIGHT_WORKSPACE_FILE");
@@ -184,9 +213,13 @@ WorkspaceWindow::WorkspaceWindow(ComputerManager* manager, StreamingPreferences*
         restoreGeometry(savedGeometry);
     if (isFullScreen())
         setImmersive(true);
-    for (auto* screen : QGuiApplication::screens())
+    for (auto* screen : QGuiApplication::screens()) {
+        qInfo() << "Workspace monitor logical size" << screen->geometry().size()
+                << "DPI scale" << screen->devicePixelRatio()
+                << "physical pixels" << screen->geometry().size() * screen->devicePixelRatio();
         connect(screen, &QScreen::availableGeometryChanged, this,
                 [this] { QTimer::singleShot(100, this, &WorkspaceWindow::fitToScreen); });
+    }
     QTimer::singleShot(0, this, &WorkspaceWindow::fitToScreen);
     auto* revealTimer = new QTimer(this);
     revealTimer->setInterval(100);
@@ -252,6 +285,11 @@ int WorkspaceWindow::paneIndex(const QString& id) const {
     return -1;
 }
 
+int WorkspaceWindow::paneNumber(const QString& id) const {
+    const int position = WorkspaceState::leafIds(m_Draft["layout"].toObject()).indexOf(id);
+    return position >= 0 ? position + 1 : paneIndex(id) + 1;
+}
+
 QJsonObject WorkspaceWindow::selectedConfig() const {
     const auto panes = m_Draft["panes"].toArray();
     const int index = paneIndex(m_Selected);
@@ -270,27 +308,51 @@ QString WorkspaceWindow::hostName(const QString& uuid) const {
 void WorkspaceWindow::ensurePane(const QString& id) {
     if (m_Runtimes.contains(id))
         return;
+    if (!m_PaneDrag) {
+        m_PaneDrag = new WorkspacePaneDrag(this);
+        m_PaneDrag->enabled = [this] { return m_Editing && !m_Closing && !m_Rebuilding && !workspaceModalBlocksInput(); };
+        m_PaneDrag->canDrop = [this](const QString& source, const QString& target) {
+            const auto visible = WorkspaceState::leafIds(m_Draft["layout"].toObject());
+            return source != target && visible.contains(source) && visible.contains(target) &&
+                   m_Runtimes.contains(source) && m_Runtimes.contains(target);
+        };
+        m_PaneDrag->describe = [this](const QString&, const QString& target) {
+            const auto pane = m_Draft["panes"].toArray().at(paneIndex(target)).toObject();
+            return pane["host"].toString().isEmpty() ? tr("빈 화면으로 이동")
+                                                    : tr("%1 화면과 위치 바꾸기").arg(hostName(pane["host"].toString()));
+        };
+        m_PaneDrag->dropped = [this](const QString& source, const QString& target) { swapPanePositions(source, target); };
+    }
     auto* runtime = new Runtime;
     runtime->id = id;
+    for (const auto& value : m_Applied["panes"].toArray())
+        if (value.toObject()["id"].toString() == id) runtime->previewOnly = false;
     runtime->frame = new QFrame(m_Parking);
     runtime->frame->setObjectName("pane");
+    runtime->frame->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Ignored);
     runtime->layout = new QVBoxLayout(runtime->frame);
     runtime->layout->setContentsMargins(3, 3, 3, 3);
     runtime->layout->setSpacing(0);
     runtime->title = new QPushButton;
     runtime->title->setObjectName("paneTitle");
+    runtime->title->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Fixed);
     runtime->layout->addWidget(runtime->title);
     runtime->status = new QLabel(tr("호스트를 선택하거나 ‘이 화면 연결’을 누르세요."));
+    runtime->status->setTextFormat(Qt::PlainText);
     runtime->status->setWordWrap(true);
     runtime->status->setAlignment(Qt::AlignCenter);
+    runtime->status->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Ignored);
     runtime->layout->addWidget(runtime->status, 1);
     runtime->details = new QLabel;
+    runtime->details->setTextFormat(Qt::PlainText);
     runtime->details->setObjectName("muted");
+    runtime->details->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Fixed);
     runtime->details->setContentsMargins(8, 5, 8, 5);
     runtime->layout->addWidget(runtime->details);
-    for (auto* widget : QList<QWidget*>{runtime->frame, runtime->status, runtime->details}) {
+    for (auto* widget : QList<QWidget*>{runtime->frame, runtime->title, runtime->status, runtime->details}) {
         widget->setProperty("workspacePane", id);
         widget->installEventFilter(this);
+        m_PaneDrag->attach(widget, id, runtime->frame, widget == runtime->title);
     }
     connect(runtime->title, &QPushButton::clicked, this, [this, id] {
         readEditor();
@@ -322,7 +384,8 @@ void WorkspaceWindow::ensurePane(const QString& id) {
                 if (line.contains("renderer") || line.contains("window event") || line.contains("SDL Error") ||
                     line.contains("Qt Critical") || line.contains("Reinit context") || line.contains("failed:") ||
                     line.contains("Connection status update:") || line.contains("FPS") ||
-                    line.contains("Frames dropped") || line.contains("Average"))
+                    line.contains("Frames dropped") || line.contains("Average") ||
+                    line.contains("Workspace keyboard focus:") || line.contains("Workspace system key capture:"))
                     qInfo().noquote() << runtime->id << line;
         }
         if (runtime->log.size() > 65536)
@@ -331,6 +394,7 @@ void WorkspaceWindow::ensurePane(const QString& id) {
     connect(
         runtime->process, QOverload<int, QProcess::ExitStatus>::of(&QProcess::finished), this,
         [this, runtime](int code, QProcess::ExitStatus) {
+            const bool intentional = runtime->stopping;
             if (runtime->socket) {
                 runtime->socket->disconnectFromServer();
                 runtime->socket.clear();
@@ -370,8 +434,15 @@ void WorkspaceWindow::ensurePane(const QString& id) {
             runtime->restart = false;
             if (restart)
                 QTimer::singleShot(0, this, [this, runtime] { startWorker(runtime); });
-            else
-                runtime->wanted = false;
+            else {
+                const auto retry = runtime->reconnect.disconnected(m_Applied["autoReconnect"].toBool(true),
+                                                                   runtime->wanted && !m_Closing, intentional);
+                if (retry) {
+                    m_PendingConnections.insert(runtime->id);
+                    runtime->status->setText(tr("연결 복구 대기 · 호스트가 준비되면 다시 연결합니다."));
+                    recoverWhenReady(runtime, retry);
+                } else runtime->wanted = false;
+            }
             refreshPaneLabels();
         });
     connect(runtime->process, &QProcess::errorOccurred, this, [this,runtime](QProcess::ProcessError error) {
@@ -384,13 +455,33 @@ void WorkspaceWindow::ensurePane(const QString& id) {
     m_Runtimes[id] = runtime;
 }
 
+void WorkspaceWindow::discardPreviewRuntimes() {
+    QSet<QString> retained;
+    for (const auto& value : m_Draft["panes"].toArray()) retained.insert(value.toObject()["id"].toString());
+    for (auto it=m_Runtimes.begin();it!=m_Runtimes.end();) {
+        auto* runtime=it.value();
+        // A never-committed preview cannot have started a worker or scheduled
+        // recovery callbacks. Keep committed/connected panes for preset reuse.
+        if (!retained.contains(it.key()) && runtime->previewOnly && !runtime->wanted &&
+            runtime->generation == 0 && !runtime->socket && runtime->process->state() == QProcess::NotRunning) {
+            m_PendingConnections.remove(it.key());
+            m_ConnectOnApply.remove(it.key());
+            runtime->process->disconnect(this);
+            delete runtime->frame;
+            delete runtime->process;
+            delete runtime;
+            it=m_Runtimes.erase(it);
+        } else ++it;
+    }
+}
+
 QWidget* WorkspaceWindow::buildNode(const QJsonObject& node) {
     if (node.contains("pane")) {
         const auto id = node["pane"].toString();
         ensurePane(id);
         return m_Runtimes[id]->frame;
     }
-    auto* split = new QSplitter(node["direction"].toString() == "vertical" ? Qt::Vertical : Qt::Horizontal);
+    auto* split = new WorkspaceSplitter(node["direction"].toString() == "vertical" ? Qt::Vertical : Qt::Horizontal);
     split->setChildrenCollapsible(false);
     for (const auto& child : node["children"].toArray())
         split->addWidget(buildNode(child.toObject()));
@@ -400,7 +491,20 @@ QWidget* WorkspaceWindow::buildNode(const QJsonObject& node) {
     if (sizes.isEmpty())
         for (int i = 0; i < split->count(); ++i)
             sizes << 1;
-    split->setSizes(sizes);
+    WorkspaceSplitter::setProportions(split, sizes);
+    const auto rows = node["children"].toArray();
+    const auto isLeafPair = [](const QJsonObject& row) {
+        const auto children = row["children"].toArray();
+        return children.size() == 2 && children[0].toObject().contains("pane") &&
+               children[1].toObject().contains("pane");
+    };
+    if (node["grid"].toBool() && split->orientation() == Qt::Vertical && rows.size() == 2 &&
+        rows[0].toObject()["direction"] == "horizontal" && rows[1].toObject()["direction"] == "horizontal" &&
+        isLeafPair(rows[0].toObject()) && isLeafPair(rows[1].toObject())) {
+        split->setProperty("workspaceGrid", true);
+        auto* first = qobject_cast<QSplitter*>(split->widget(0));
+        WorkspaceSplitter::setProportions(first, WorkspaceSplitter::proportions(first));
+    }
     connect(split, &QSplitter::splitterMoved, this, [this] {
         if (m_Rebuilding || !m_Editing)
             return;
@@ -425,14 +529,19 @@ QJsonObject WorkspaceWindow::snapshotLayout(QWidget* widget) const {
     QJsonArray children, sizes;
     for (int i = 0; i < split->count(); ++i)
         children.append(snapshotLayout(split->widget(i)));
-    for (int size : split->sizes())
+    for (int size : WorkspaceSplitter::proportions(split))
         sizes.append(size);
-    return {{"direction", split->orientation() == Qt::Vertical ? "vertical" : "horizontal"},
+    QJsonObject result{{"direction", split->orientation() == Qt::Vertical ? "vertical" : "horizontal"},
             {"children", children},
             {"sizes", sizes}};
+    if (split->property("workspaceGrid").toBool())
+        result["grid"] = true;
+    return result;
 }
 
 void WorkspaceWindow::rebuildLayout() {
+    m_SelectedBoundary.clear();
+    m_HoveredBoundary.clear();
     // Reparenting live panes mutates the old splitter tree. Never read that
     // intermediate tree back into the user's layout from synchronous signals.
     const auto desired = m_Draft["layout"].toObject();
@@ -473,12 +582,17 @@ void WorkspaceWindow::selectPane(const QString& id, bool fromRemote) {
     }
     m_Selected = id;
     for (auto* r : m_Runtimes) {
-        r->frame->setProperty("selected", r->id == id);
-        r->frame->style()->unpolish(r->frame);
-        r->frame->style()->polish(r->frame);
+        const bool selected = r->id == id;
+        if (r->frame->property("selected").toBool() != selected) {
+            r->frame->setProperty("selected", selected);
+            r->frame->style()->unpolish(r->frame);
+            r->frame->style()->polish(r->frame);
+            r->frame->update();
+        }
     }
     if (fromRemote && !m_Pinned->isChecked() && !m_Editing && !m_Transitioning)
         setImmersive(true);
+    refreshPaneLabels();
     refreshEditor();
     updateLayoutEditor();
     updateRouting();
@@ -498,7 +612,8 @@ void WorkspaceWindow::markDirty() {
 bool WorkspaceWindow::writeState(const QJsonObject& state) {
     QDir().mkpath(QFileInfo(m_FileName).absolutePath());
     QSaveFile file(m_FileName);
-    if (!file.open(QIODevice::WriteOnly) || file.write(QJsonDocument(state).toJson()) < 0 || !file.commit()) {
+    const auto data = QJsonDocument(state).toJson();
+    if (!file.open(QIODevice::WriteOnly) || file.write(data) != data.size() || !file.commit()) {
         m_Status->setText(tr("저장 실패: %1").arg(file.errorString()));
         return false;
     }
@@ -556,6 +671,8 @@ bool WorkspaceWindow::commitState(const QJsonObject& state, bool activate) {
     }
     const bool rebuild = candidate["layout"].toObject() != snapshotLayout(m_Root);
     m_Draft = m_Applied = candidate;
+    for (auto* runtime : m_Runtimes)
+        if (configs.contains(runtime->id)) runtime->previewOnly = false;
     // Offline waits from the previous preset must not reconnect after switching.
     if (activate)
         m_PendingConnections.clear();
@@ -567,6 +684,11 @@ bool WorkspaceWindow::commitState(const QJsonObject& state, bool activate) {
     }
     int reconnected = 0;
     for (auto* runtime : m_Runtimes) {
+        if (!candidate["autoReconnect"].toBool(true) && runtime->reconnect.pending()) {
+            runtime->reconnect.cancel();
+            runtime->wanted = false;
+            m_PendingConnections.remove(runtime->id);
+        }
         if (!runtime->wanted)
             continue;
         const auto pane = configs.value(runtime->id);
@@ -577,7 +699,8 @@ bool WorkspaceWindow::commitState(const QJsonObject& state, bool activate) {
             stopWorker(runtime, false);
             continue;
         }
-        const auto key = WorkspaceState::connectionKey(pane, candidate["defaults"].toObject());
+        const auto key = WorkspaceState::connectionKey(pane, candidate["defaults"].toObject(),
+                                                     candidate["connectionTimeoutSeconds"].toInt(3));
         if (runtime->activeKey != key) {
             stopWorker(runtime, !pane["host"].toString().isEmpty() && (!activate || !hidden));
             ++reconnected;
@@ -604,6 +727,7 @@ bool WorkspaceWindow::commitState(const QJsonObject& state, bool activate) {
             if (!configs[id]["host"].toString().isEmpty())
                 connectPane(id);
     updateUiState();
+    traceWorkspaceState("commit");
     return true;
 }
 
@@ -611,9 +735,10 @@ void WorkspaceWindow::showNotice(const QString& text) {
     m_Status->setText(text);
     if (!m_Toast) {
         m_Toast = new QLabel(this, Qt::Tool | Qt::FramelessWindowHint | Qt::WindowStaysOnTopHint |
-                                       Qt::WindowDoesNotAcceptFocus);
+                                       Qt::WindowDoesNotAcceptFocus | Qt::WindowTransparentForInput);
         m_Toast->setAttribute(Qt::WA_ShowWithoutActivating);
-        m_Toast->setStyleSheet("background:#243247;color:white;padding:12px 20px;border-radius:8px;");
+        m_Toast->setTextFormat(Qt::PlainText);
+        m_Toast->setObjectName("workspaceToast");
         m_Toast->setWordWrap(true);
     }
     m_Toast->setText(text);
@@ -632,8 +757,17 @@ void WorkspaceWindow::showNotice(const QString& text) {
 }
 
 void WorkspaceWindow::updateShortcuts() {
-    m_MenuShortcut->setKey(QKeySequence(m_Applied["menuShortcut"].toString()));
-    m_MenuShortcut->setAutoRepeat(false);
+    m_MenuShortcut->setEnabled(false);
+    m_Keyboard.bindings.clear();
+    m_Keyboard.presets.clear();
+    const auto hostKey = QKeySequence::fromString(m_Applied["hostKey"].toString("F12"), QKeySequence::PortableText);
+#if QT_VERSION >= QT_VERSION_CHECK(6, 0, 0)
+    m_Keyboard.hostKey = hostKey[0].key();
+#else
+    m_Keyboard.hostKey = hostKey[0];
+#endif
+    m_Keyboard.bindings["menu"] = m_Applied["menuShortcut"].toString();
+    m_Keyboard.bindings["fullscreen"] = m_Applied["fullscreenShortcut"].toString("Ctrl+Alt+Shift+F");
     for (auto* shortcut : m_PresetShortcuts) {
         shortcut->setEnabled(false);
         shortcut->deleteLater();
@@ -643,24 +777,22 @@ void WorkspaceWindow::updateShortcuts() {
     for (const auto& value : m_Applied["presets"].toArray()) {
         const auto preset = value.toObject();
         const auto id = preset["id"].toString(), key = preset["shortcut"].toString();
-        if (key.isEmpty())
-            continue;
-        auto* shortcut = new QShortcut(QKeySequence::fromString(key, QKeySequence::PortableText), this);
-        shortcut->setContext(Qt::ApplicationShortcut);
-        shortcut->setAutoRepeat(false);
-        connect(shortcut, &QShortcut::activated, this, [this, id] { activatePreset(id); });
-        m_PresetShortcuts << shortcut;
+        m_Keyboard.presets.append(id);
+        if (!key.isEmpty()) m_Keyboard.bindings["preset:" + id] = key;
         bindings.append(QJsonObject{{"id", id}, {"shortcut", key}});
     }
     if (auto* previous = m_QuickPresets->menu())
         previous->deleteLater();
     auto* menu = new QMenu(m_QuickPresets);
+    int presetNumber = 0;
     for (const auto& value : m_Applied["presets"].toArray()) {
         const auto preset = value.toObject();
         const auto id = preset["id"].toString();
         QString label = tr("%1 · %2 화면")
                             .arg(preset["name"].toString())
                             .arg(WorkspaceState::leafIds(preset["layout"].toObject()).size());
+        if (++presetNumber <= 9)
+            label += tr("  [%1 + %2]").arg(m_Applied["hostKey"].toString("F12")).arg(presetNumber);
         if (!preset["shortcut"].toString().isEmpty())
             label += "  (" + preset["shortcut"].toString() + ")";
         auto* action = menu->addAction(label);
@@ -675,11 +807,66 @@ void WorkspaceWindow::updateShortcuts() {
     });
     m_QuickPresets->setMenu(menu);
     for (auto* runtime : m_Runtimes)
-        send(runtime, {{"command", "shortcuts"}, {"menu", m_Applied["menuShortcut"]}, {"presets", bindings}});
+        send(runtime, {{"command", "shortcuts"}, {"menu", m_Applied["menuShortcut"]}, {"presets", bindings},
+                       {"hostKey", m_Applied["hostKey"].toString("F12")},
+                       {"fullscreenShortcut", m_Applied["fullscreenShortcut"].toString("Ctrl+Alt+Shift+F")}});
+}
+
+void WorkspaceWindow::keyboardAction(const QString& action, bool fromWorker) {
+    if (workspaceModalBlocksInput()) return;
+    if (action == "menu" || action == "release") {
+        showPanel();
+        m_Panel->setFocus();
+        if (action == "release") showNotice(tr("원격 키보드 제어를 해제했습니다. 화면을 다시 선택하면 복귀합니다."));
+    } else if (action == "fullscreen") toggleFullscreen();
+    else if (action.startsWith("preset:")) activatePreset(action.mid(7));
+    else if (action == "hint") {
+        QString hint = tr("%1 + M: 메뉴 · F: 전체화면 · P: 다음 키 원격 전달 · Esc: 제어 해제")
+                           .arg(m_Applied["hostKey"].toString("F12"));
+        int number = 0;
+        for (const auto& value : m_Applied["presets"].toArray()) {
+            if (++number > 9) break;
+            hint += tr("\n%1: %2").arg(number).arg(value.toObject()["name"].toString());
+        }
+        showNotice(hint);
+    } else if (action == "pass") {
+        if (!fromWorker)
+            if (auto* runtime = m_Runtimes.value(m_Selected)) send(runtime, {{"command", "pass"}});
+        showNotice(tr("관리 키를 놓은 뒤 다음 키 조합을 원격으로 보냅니다."));
+    }
+}
+
+bool WorkspaceWindow::followsMouse() const {
+    return m_Immersive && isFullScreen() && !m_Editing && m_Applied["focusFollowsMouse"].toBool();
+}
+
+void WorkspaceWindow::requestInput(Runtime* runtime, const QJsonValue& request, bool yielded, bool hover) {
+    // IPC continues to arrive inside a modal dialog's nested event loop. Do not
+    // change selection and destroy the option control that owns that dialog.
+    if (workspaceModalBlocksInput() || m_Transitioning || (hover && !followsMouse())) {
+        send(runtime, {{"command", "activate"}, {"request", request}, {"enabled", false}});
+        return;
+    }
+    const bool visible = WorkspaceState::leafIds(m_Draft["layout"].toObject()).contains(runtime->id);
+    const bool pointerHere = runtime->frame->rect().contains(runtime->frame->mapFromGlobal(QCursor::pos()));
+    const bool eligible = visible && (!hover || pointerHere);
+    auto* owner = m_Runtimes.value(m_Selected);
+    if (eligible && !m_Editing && !yielded && owner && owner != runtime && owner->socket &&
+        owner->process->state() == QProcess::Running) {
+        send(owner, {{"command", "handoff"}, {"target", runtime->id}, {"request", request}, {"hover", hover}});
+        return;
+    }
+    if (eligible) {
+        if (m_Editing) readEditor();
+        selectPane(runtime->id, !m_Editing);
+        if (qEnvironmentVariableIsSet("MOONLIGHT_WORKSPACE_TRACE"))
+            qInfo() << "Workspace input target" << runtime->id << "editing" << m_Editing;
+    } else updateRouting();
+    send(runtime, {{"command", "activate"}, {"request", request}, {"enabled", eligible && !m_Editing}});
 }
 
 void WorkspaceWindow::activatePreset(const QString& id) {
-    if (m_Closing || QApplication::activeModalWidget())
+    if (m_Closing || workspaceModalBlocksInput())
         return;
     if (m_Apply->isEnabled()) {
         showNotice(tr("미저장 변경이 있습니다. 저장 및 적용하거나 취소한 뒤 프리셋을 전환해 주세요."));
@@ -706,17 +893,22 @@ void WorkspaceWindow::activatePreset(const QString& id) {
 }
 
 void WorkspaceWindow::setEditing(bool editing) {
+    if (m_Editing != editing) {
+        m_SelectedBoundary.clear();
+        m_HoveredBoundary.clear();
+    }
+    if (m_PaneDrag)
+        m_PaneDrag->clearHighlight();
     m_Editing = editing;
     m_Edit->setText(editing ? tr("저장하고 마침") : tr("화면 배치 편집"));
     m_LayoutPanel->setVisible(editing && !m_Immersive);
     if (editing) {
         const auto visible = WorkspaceState::leafIds(m_Draft["layout"].toObject());
         if (!visible.contains(m_Selected)) {
-            m_Selected = visible.first();
-            refreshEditor();
+            selectPane(visible.first());
         }
         setImmersive(false);
-        m_Status->setText(tr("화면 선택 → 배치 조정 → 저장하고 마침 · 취소하면 원래 상태로 돌아갑니다."));
+        m_Status->setText(tr("화면 제목을 끌어 위치 교환 · 빈 화면으로 이동 · 저장하고 마침 / 변경 취소"));
     }
     m_Apply->setText(editing ? tr("저장하고 마침") : tr("저장 및 적용"));
     updateChrome();
@@ -746,7 +938,8 @@ void WorkspaceWindow::refreshPaneLabels() {
         if (!m_Runtimes.contains(id))
             continue;
         auto* r = m_Runtimes[id];
-        r->title->setText(tr("화면 %1 · %2").arg(i + 1).arg(hostName(p["host"].toString())));
+        r->title->setText(tr("화면 %1 · %2%3").arg(paneNumber(id)).arg(hostName(p["host"].toString()))
+                             .arg(id == m_Selected ? tr(" · 선택됨") : QString()));
         const auto options = WorkspaceState::effective(m_Draft["defaults"].toObject(), p["overrides"].toObject());
         r->details->setText(tr("%1 · %2 FPS · %3 Mbps")
                                 .arg(options["resolution"].toString(), options["fps"].toString(),
@@ -760,12 +953,18 @@ void WorkspaceWindow::refreshPaneLabels() {
         if (r->connectionPoor)
             r->details->setText(r->details->text() + tr(" · 수신 손실 감지"));
     }
-    const int number = paneIndex(m_Selected) + 1;
-    m_SelectionLabel->setText(m_Editing ? tr("선택: 화면 %1 · %2  —  화면을 클릭해 선택하고, 파란 경계를 끌어 크기를 "
-                                             "조정하세요. 원격 입력은 잠시 멈춥니다.")
+    const int number = paneNumber(m_Selected);
+    const auto* rootSplit = qobject_cast<QSplitter*>(m_Root);
+    const bool four = !WorkspaceState::independentFour(m_Draft["layout"].toObject(), true, m_Selected).isEmpty();
+    const auto layoutName = rootSplit && rootSplit->property("workspaceGrid").toBool() ? tr("4분할 격자") :
+        (four && rootSplit ? (rootSplit->orientation() == Qt::Vertical ? tr("자유 분할 · 행별 너비 조절") : tr("자유 분할 · 열별 높이 조절")) : tr("자유 분할"));
+    m_SelectionLabel->setText(m_Editing ? tr("%3 · 선택: 화면 %1 · %2 — 화면은 클릭해 선택, 구분선은 따로 클릭해 크기 조정 · 원격 입력 일시 중지")
                                               .arg(number)
                                               .arg(hostName(selectedConfig()["host"].toString()))
-                                        : tr("화면을 클릭해 입력 대상을 선택하세요 · %1개 화면")
+                                              .arg(layoutName)
+                                        : (m_Applied["focusFollowsMouse"].toBool()
+                                               ? tr("클릭해 화면 선택 · 관리 메뉴를 숨긴 전체화면에서는 마우스로 자동 전환 · %1개 화면")
+                                               : tr("화면을 클릭해 입력 대상을 선택하세요 · %1개 화면"))
                                               .arg(WorkspaceState::leafIds(m_Draft["layout"].toObject()).size()));
     updateLayoutEditor();
     updateUiState();
@@ -774,15 +973,19 @@ void WorkspaceWindow::refreshPaneLabels() {
 void WorkspaceWindow::cancelChanges() {
     m_ConnectOnApply.clear();
     m_FileName = m_AppliedFileName;
+    const bool rebuild = m_Applied["layout"].toObject() != snapshotLayout(m_Root);
     m_Draft = m_Applied;
-    rebuildLayout();
+    if (rebuild)
+        rebuildLayout();
     if (!WorkspaceState::leafIds(m_Draft["layout"].toObject()).contains(m_Selected))
         m_Selected = WorkspaceState::leafIds(m_Draft["layout"].toObject()).first();
-    refreshEditor();
+    selectPane(m_Selected);
     setEditing(false);
+    discardPreviewRuntimes();
     m_Apply->setEnabled(false);
     m_Status->setText(tr("적용하지 않은 변경을 취소했습니다."));
     updateUiState();
+    traceWorkspaceState("cancel");
 }
 
 void WorkspaceWindow::updateChrome() {
@@ -816,27 +1019,47 @@ void WorkspaceWindow::updateChrome() {
     m_CanvasLayout->setSpacing(m_Immersive ? 0 : 10);
     for (auto* r : m_Runtimes) {
         r->title->setVisible(!m_Immersive);
+        r->title->setCursor(m_Editing ? Qt::OpenHandCursor : Qt::ArrowCursor);
+        r->title->setToolTip(m_Editing ? tr("제목을 끌어 다른 화면에 놓으면 위치를 바꿉니다. Esc로 드래그를 취소합니다.") : QString());
         r->frame->setProperty("editing", m_Editing);
         r->details->setVisible(!m_Immersive);
         r->frame->setProperty("immersive", m_Immersive);
+        // Clear the styled frame's cached content insets as well as its paint.
+        // Otherwise its previous border can shrink the native video by a few
+        // pixels even after switching to an edge-to-edge presentation.
+        r->frame->setStyleSheet(m_Immersive ? "QFrame#pane { border:0; border-radius:0; background:black; }" : "");
         r->frame->style()->unpolish(r->frame);
         r->frame->style()->polish(r->frame);
         const int inset = m_Immersive ? 0 : 3;
         r->layout->setContentsMargins(inset, inset, inset, inset);
     }
     for (auto* split : m_Canvas->findChildren<QSplitter*>()) {
-        split->setHandleWidth(m_Immersive ? 2 : m_Editing ? 12 : 7);
-        for (int i = 1; i < split->count(); ++i)
-            split->handle(i)->setEnabled(m_Editing && !m_Immersive);
+        WorkspaceSplitter::setEditorVisible(split, m_Editing && !m_Immersive);
     }
     updateUiState();
+    if (m_Immersive && qEnvironmentVariableIsSet("MOONLIGHT_WORKSPACE_TRACE"))
+        QTimer::singleShot(200, this, [this] {
+            if (!m_Immersive)
+                return;
+            for (auto* runtime : m_Runtimes)
+                if (runtime->video && runtime->frame->isVisible()) {
+                    const auto* child = runtime->video->findChild<QWidget*>();
+                    qInfo() << "Workspace presentation pixels" << runtime->id
+                            << "pane" << runtime->frame->size() * runtime->frame->devicePixelRatioF()
+                            << "frame inset" << runtime->frame->frameWidth()
+                            << "video" << (child ? child->size() * child->devicePixelRatioF() : QSize());
+                }
+        });
 }
 
 void WorkspaceWindow::setImmersive(bool immersive) {
+    if (m_Immersive == immersive)
+        return;
     m_Immersive = immersive;
     updateChrome();
     if (!immersive)
         m_Reveal->hide();
+    updateRouting();
 }
 
 void WorkspaceWindow::toggleFullscreen() {
@@ -874,22 +1097,67 @@ void WorkspaceWindow::fitToScreen() {
 }
 
 bool WorkspaceWindow::eventFilter(QObject* object, QEvent* event) {
-    if (m_Editing && event->type() == QEvent::MouseButtonPress &&
+    if (m_Editing) {
+        if (auto* handle = qobject_cast<QSplitterHandle*>(object)) {
+            // The application-wide filter also sees splitters in dialogs.
+            // They must never become layout targets or affect saved ratios.
+            if (m_Rebuilding || m_Closing || !m_Canvas->isAncestorOf(handle) || workspaceModalBlocksInput())
+                return false;
+            if (event->type() == QEvent::Enter) {
+                m_HoveredBoundary = handle->splitter();
+                updateLayoutEditor();
+            } else if (event->type() == QEvent::Leave) {
+                if (m_HoveredBoundary == handle->splitter()) m_HoveredBoundary.clear();
+                updateLayoutEditor();
+            } else if ((event->type() == QEvent::MouseButtonPress || event->type() == QEvent::MouseButtonDblClick) &&
+                       static_cast<QMouseEvent*>(event)->button() == Qt::LeftButton) {
+                m_SelectedBoundary = handle->splitter();
+                updateLayoutEditor();
+            }
+        }
+    }
+    if (object == this && event->type() == QEvent::WindowDeactivate) m_Keyboard.reset();
+    auto* widget = qobject_cast<QWidget*>(object);
+    const bool ownWidget = widget && (widget == this || isAncestorOf(widget));
+    if (!m_ReplayingKey && ownWidget && !workspaceModalBlocksInput() &&
+        !qobject_cast<QKeySequenceEdit*>(widget) &&
+        !(widget->parentWidget() && qobject_cast<QKeySequenceEdit*>(widget->parentWidget())) &&
+        (event->type() == QEvent::KeyPress || event->type() == QEvent::KeyRelease)) {
+        auto* key = static_cast<QKeyEvent*>(event);
+        const auto copy = QSharedPointer<QKeyEvent>::create(key->type(), key->key(), key->modifiers(),
+                              key->nativeScanCode(), key->nativeVirtualKey(), key->nativeModifiers(),
+                              key->text(), key->isAutoRepeat(), key->count());
+        const auto result = m_Keyboard.process(key->key(), int(key->modifiers()),
+                                                event->type() == QEvent::KeyPress, key->isAutoRepeat(), copy,
+                                                int(key->nativeScanCode()));
+        if (!result.action.isEmpty()) keyboardAction(result.action);
+        m_ReplayingKey = true;
+        for (const auto& replay : result.remote) QCoreApplication::sendEvent(object, replay.data());
+        m_ReplayingKey = false;
+        return true;
+    }
+    if ((!m_Immersive || m_Editing) && event->type() == QEvent::MouseButtonPress &&
         static_cast<QMouseEvent*>(event)->button() == Qt::LeftButton) {
         const auto id = object->property("workspacePane").toString();
         if (!id.isEmpty()) {
+            // Let the title receive its press and acquire Qt's mouse grab.
+            // This application-wide filter runs before the pane drag filter;
+            // consuming the press here prevents drag tracking from starting.
+            if (object->property("workspaceDragHandle").toBool())
+                return false;
             readEditor();
             selectPane(id);
             return true;
         }
     }
-    if (m_Editing && event->type() == QEvent::MouseButtonDblClick) {
+    if (m_Editing && event->type() == QEvent::MouseButtonDblClick &&
+        static_cast<QMouseEvent*>(event)->button() == Qt::LeftButton) {
         if (auto* handle = qobject_cast<QSplitterHandle*>(object)) {
             auto* split = handle->splitter();
             QList<int> sizes;
             for (int i = 0; i < split->count(); ++i)
                 sizes << 1;
-            split->setSizes(sizes);
+            WorkspaceSplitter::setProportions(split, sizes);
             m_Draft["layout"] = snapshotLayout(m_Root);
             updateLayoutEditor();
             markDirty();
@@ -906,7 +1174,11 @@ void WorkspaceWindow::updateRouting() {
     const auto visible = WorkspaceState::leafIds(m_Draft["layout"].toObject());
     for (auto* runtime : m_Runtimes) {
         const bool selected = runtime->id == m_Selected && visible.contains(runtime->id);
-        send(runtime, {{"command", "input"}, {"enabled", selected && !m_Editing}});
+        send(runtime, {{"command", "input"}, {"enabled", selected && !m_Editing && !m_Transitioning},
+                       {"followMouse", followsMouse()},
+                       {"holdTarget", m_Applied["holdTargetWhileKeysDown"].toBool(true)},
+                       {"systemKeys", m_Applied["systemKeys"].toString("remote") == "remote" ||
+                                          (m_Applied["systemKeys"].toString() == "fullscreen" && isFullScreen())}});
         send(runtime,
              {{"command", "mute"},
               {"enabled", !visible.contains(runtime->id) || policy == "muted" || (policy != "all" && !selected)}});
@@ -958,7 +1230,44 @@ void WorkspaceWindow::connectPane(const QString& id) {
 void WorkspaceWindow::connectPending() {
     const auto pending = m_PendingConnections;
     for (const auto& id : pending)
-        connectPane(id);
+        if (!m_Runtimes.contains(id) || !m_Runtimes[id]->reconnect.pending()) connectPane(id);
+}
+
+void WorkspaceWindow::recoverWhenReady(Runtime* runtime, quint64 retry) {
+    if (m_Closing || !runtime->reconnect.current(retry) || !runtime->wanted ||
+        !m_Applied["autoReconnect"].toBool(true) || runtime->process->state() != QProcess::NotRunning)
+        return;
+    auto again = [this, runtime, retry] {
+        const int interval = qBound(1, m_Applied["reconnectDelaySeconds"].toInt(1), 60) * 1000;
+        QTimer::singleShot(interval, this, [this, runtime, retry] { recoverWhenReady(runtime, retry); });
+    };
+    const auto hostId = QJsonDocument::fromJson(runtime->activeKey.toUtf8()).object()["host"].toString();
+    RecoveryProbe* probe = nullptr;
+    for (auto* host : m_Manager->getComputers()) {
+        QReadLocker lock(&host->lock);
+        if (host->uuid == hostId) { probe = new RecoveryProbe(*host); break; }
+    }
+    if (!probe) { again(); return; }
+    connect(probe, &QThread::finished, this, [this, runtime, retry, probe, again, hostId] {
+        if (m_Closing || !runtime->reconnect.current(retry) || !runtime->wanted ||
+            !m_Applied["autoReconnect"].toBool(true)) return;
+        if (!probe->ready) { again(); return; }
+        for (auto* host : m_Manager->getComputers()) {
+            if (host->uuid == hostId) {
+                host->update(*probe->ready);
+                if (runtime->reconnect.consume(retry)) {
+                    m_PendingConnections.remove(runtime->id);
+                    qInfo() << "Workspace host ready; reconnecting immediately" << runtime->id;
+                    startWorker(runtime);
+                    refreshHosts();
+                }
+                return;
+            }
+        }
+        again();
+    });
+    connect(probe, &QThread::finished, probe, &QObject::deleteLater);
+    probe->start();
 }
 
 void WorkspaceWindow::startWorker(Runtime* runtime) {
@@ -1010,16 +1319,20 @@ void WorkspaceWindow::startWorker(Runtime* runtime) {
     environment.insert("MOONLIGHT_WORKSPACE_SERVER", m_Server->serverName());
     environment.insert("MOONLIGHT_WORKSPACE_TOKEN", runtime->token);
     environment.insert("MOONLIGHT_WORKSPACE_SHORTCUT", m_Applied["menuShortcut"].toString());
+    environment.insert("MOONLIGHT_WORKSPACE_CONNECTION_TIMEOUT_MS",
+                       QString::number(qBound(1, m_Applied["connectionTimeoutSeconds"].toInt(3), 60) * 1000));
     runtime->process->setProcessEnvironment(environment);
     runtime->process->setProgram(QCoreApplication::applicationFilePath());
     runtime->process->setArguments(WorkspaceState::arguments(pane, m_Applied["defaults"].toObject()));
-    runtime->activeKey = WorkspaceState::connectionKey(pane, m_Applied["defaults"].toObject());
+    runtime->activeKey = WorkspaceState::connectionKey(pane, m_Applied["defaults"].toObject(),
+                                                     m_Applied["connectionTimeoutSeconds"].toInt(3));
     runtime->status->setText(tr("%1 연결 중…").arg(hostName(pane["host"].toString())));
     runtime->process->start();
     updateUiState();
 }
 
 void WorkspaceWindow::stopWorker(Runtime* runtime, bool restart) {
+    runtime->reconnect.cancel();
     runtime->wanted = restart;
     runtime->restart = restart;
     if (runtime->process->state() == QProcess::NotRunning) {
@@ -1079,6 +1392,7 @@ void WorkspaceWindow::acceptWorker() {
 void WorkspaceWindow::handleMessage(Runtime* runtime, const QJsonObject& message) {
     const auto event = message["event"].toString();
     if (event == "window") {
+        runtime->reconnect.connected();
         const auto id = message["nativeId"].toString().toULongLong();
         if (!id) {
             runtime->failure = tr("이 표시 환경은 통합 화면을 지원하지 않습니다. Windows 또는 X11에서 실행해 주세요.");
@@ -1102,6 +1416,9 @@ void WorkspaceWindow::handleMessage(Runtime* runtime, const QJsonObject& message
                                            });
         runtime->video->setMinimumSize(80, 60);
         runtime->video->setFocusPolicy(Qt::StrongFocus);
+        m_PaneDrag->attach(runtime->video, runtime->id, runtime->frame);
+        for (auto* child : runtime->video->findChildren<QWidget*>())
+            m_PaneDrag->attach(child, runtime->id, runtime->frame);
         runtime->layout->insertWidget(2, runtime->video, 1);
         runtime->status->hide();
         runtime->video->show();
@@ -1111,17 +1428,32 @@ void WorkspaceWindow::handleMessage(Runtime* runtime, const QJsonObject& message
 #endif
         updateShortcuts();
         updateRouting();
+        traceWorkspaceState("stream-ready");
     } else if (event == "select") {
-        if (WorkspaceState::leafIds(m_Draft["layout"].toObject()).contains(runtime->id)) {
-            if (m_Editing) {
-                readEditor();
-                selectPane(runtime->id);
-            } else
-                selectPane(runtime->id, true);
+        requestInput(runtime, message["request"], false, message["hover"].toBool());
+    } else if (event == "handoff") {
+        auto* target = m_Runtimes.value(message["target"].toString());
+        if (!target) { updateRouting(); return; }
+        if (message["allowed"].toBool() && runtime->id == m_Selected)
+            requestInput(target, message["request"], true, message["hover"].toBool());
+        else {
+            send(target, {{"command", "activate"}, {"request", message["request"]}, {"enabled", false}});
+            updateRouting();
         }
-    } else if (event == "focus")
-        selectPane(runtime->id, true);
-    else if (event == "menu") {
+    } else if (event == "released") {
+        if (followsMouse()) {
+            const auto visible = WorkspaceState::leafIds(m_Draft["layout"].toObject());
+            for (auto* candidate : m_Runtimes)
+                if (visible.contains(candidate->id) && candidate->frame->rect().contains(
+                        candidate->frame->mapFromGlobal(QCursor::pos())))
+                    send(candidate, {{"command", "refocus"}});
+        }
+    } else if (event == "action") {
+        keyboardAction(message["action"].toString(), true);
+    } else if (event == "inputWarning") {
+        showNotice(tr("시스템 키 캡처를 시작하지 못했습니다. Windows 키는 로컬에서 처리될 수 있습니다."));
+    } else if (event == "menu") {
+        if (workspaceModalBlocksInput()) return;
         selectPane(runtime->id);
         showPanel();
     } else if (event == "preset") {
@@ -1137,6 +1469,49 @@ void WorkspaceWindow::send(Runtime* runtime, const QJsonObject& message) {
         runtime->socket->write(QJsonDocument(message).toJson(QJsonDocument::Compact) + '\n');
         runtime->socket->flush();
     }
+}
+
+void WorkspaceWindow::traceWorkspaceState(const QString& action) const {
+    if (!qEnvironmentVariableIsSet("MOONLIGHT_WORKSPACE_TRACE"))
+        return;
+    QJsonObject panes;
+    for (const auto& value : m_Draft["panes"].toArray())
+        panes.insert(value.toObject()["id"].toString(), value);
+    const auto settings = QJsonDocument(QJsonObject{{"defaults", m_Draft["defaults"]}, {"panes", panes}}).toJson(QJsonDocument::Compact);
+    QJsonArray runtimes;
+    for (auto* runtime : m_Runtimes) {
+        auto* host = runtime->video ? runtime->video->findChild<QWidget*>() : nullptr;
+        runtimes.append(QJsonObject{{"pane", runtime->id}, {"pid", QString::number(runtime->process->processId())},
+            {"nativeHost", host ? QString::number(quintptr(host->effectiveWinId())) : QString()},
+            {"connection", QString::fromLatin1(QCryptographicHash::hash(runtime->activeKey.toUtf8(), QCryptographicHash::Sha256).toHex())}});
+    }
+    qInfo().noquote() << "Workspace verification" << QJsonDocument(QJsonObject{
+        {"action", action}, {"layout", m_Draft["layout"]},
+        {"settings", QString::fromLatin1(QCryptographicHash::hash(settings, QCryptographicHash::Sha256).toHex())},
+        {"runtimes", runtimes}}).toJson(QJsonDocument::Compact);
+}
+
+void WorkspaceWindow::swapPanePositions(const QString& source, const QString& target) {
+    if (!m_Editing || m_Closing || m_Rebuilding || workspaceModalBlocksInput() || !m_Runtimes.contains(source) ||
+        !m_Runtimes.contains(target))
+        return;
+    readEditor();
+    m_Draft["layout"] = snapshotLayout(m_Root);
+    const auto candidate = WorkspaceState::swapPanePositions(m_Draft, source, target);
+    if (candidate == m_Draft)
+        return;
+    m_Rebuilding = true;
+    const bool moved = WorkspaceSplitter::swapPaneWidgets(m_Runtimes[source]->frame, m_Runtimes[target]->frame);
+    m_Rebuilding = false;
+    if (!moved)
+        return;
+    // Pane IDs, runtime objects and connection keys are deliberately unchanged.
+    // Only the leaf references move, so applying this edit cannot restart a stream.
+    m_Draft = candidate;
+    selectPane(source);
+    markDirty();
+    m_Status->setText(tr("위치를 바꿨습니다. 연결과 화면별 설정은 유지합니다. 저장하고 마침 / 변경 취소"));
+    traceWorkspaceState("drag-swap");
 }
 
 void WorkspaceWindow::splitSelected(Qt::Orientation orientation) {
@@ -1159,9 +1534,26 @@ void WorkspaceWindow::splitSelected(Qt::Orientation orientation) {
     markDirty();
 }
 
+void WorkspaceWindow::independentFour(bool rows) {
+    if (!m_Editing || m_Rebuilding || workspaceModalBlocksInput()) return;
+    readEditor();
+    const auto layout = WorkspaceState::independentFour(snapshotLayout(m_Root), rows, m_Selected);
+    if (layout.isEmpty()) return;
+    m_Draft["layout"] = layout;
+    rebuildLayout();
+    selectPane(m_Selected);
+    m_SelectedBoundary = qobject_cast<QSplitter*>(m_Runtimes[m_Selected]->frame->parentWidget());
+    updateLayoutEditor();
+    markDirty();
+    m_Status->setText(rows ? tr("이제 위·아래 행의 너비를 따로 조절할 수 있습니다. 각 행의 세로 구분선을 끌어보세요. 저장하고 마침 / 변경 취소") :
+                            tr("이제 왼쪽·오른쪽 열의 높이를 따로 조절할 수 있습니다. 각 열의 가로 구분선을 끌어보세요. 저장하고 마침 / 변경 취소"));
+    traceWorkspaceState("independent-four");
+}
+
 void WorkspaceWindow::chooseTemplate(const QString& kind) {
     readEditor();
-    auto panes = m_Draft["panes"].toArray();
+    m_Draft["layout"] = snapshotLayout(m_Root);
+    auto panes = WorkspaceState::panesInLayoutOrder(m_Draft);
     const int count = kind == "quad" ? 4 : kind == "main" ? 3 : kind == "two" ? 2 : 1;
     while (panes.size() < count)
         panes.append(WorkspaceState::pane());
@@ -1176,6 +1568,7 @@ void WorkspaceWindow::chooseTemplate(const QString& kind) {
                                                                {"children", QJsonArray{leaf(1), leaf(2)}}}}}};
     if (kind == "quad")
         layout = {{"direction", "vertical"},
+                  {"grid", true},
                   {"children",
                    QJsonArray{QJsonObject{{"direction", "horizontal"}, {"children", QJsonArray{leaf(0), leaf(1)}}},
                               QJsonObject{{"direction", "horizontal"}, {"children", QJsonArray{leaf(2), leaf(3)}}}}}};
@@ -1202,6 +1595,24 @@ void WorkspaceWindow::savePreset() {
     m_Draft["presets"] = presets;
     refreshEditor();
     markDirty();
+}
+
+void WorkspaceWindow::deletePreset() {
+    const auto id = m_Presets->currentData().toString();
+    if (id.isEmpty()) {
+        showNotice(tr("삭제할 프리셋을 선택해 주세요."));
+        return;
+    }
+    if (QMessageBox::question(this, tr("프리셋 삭제"),
+                              tr("‘%1’ 프리셋과 지정된 단축키를 삭제할까요?\n현재 화면 배치와 연결은 유지합니다.\n저장 및 적용하면 삭제가 확정됩니다.")
+                                  .arg(m_Presets->currentText()),
+                              QMessageBox::Yes | QMessageBox::No, QMessageBox::No) != QMessageBox::Yes)
+        return;
+    readEditor();
+    m_Draft = WorkspaceState::withoutPreset(m_Draft, id);
+    refreshEditor();
+    markDirty();
+    m_Status->setText(tr("프리셋 삭제를 준비했습니다. 저장 및 적용하면 확정되고, 변경 취소로 되돌릴 수 있습니다."));
 }
 
 void WorkspaceWindow::loadPreset() {
@@ -1238,8 +1649,8 @@ void WorkspaceWindow::closeEvent(QCloseEvent* event) {
 }
 
 QSplitter* WorkspaceWindow::selectedSplitter() const {
-    const auto* runtime = m_Runtimes.value(m_Selected);
-    return runtime ? qobject_cast<QSplitter*>(runtime->frame->parentWidget()) : nullptr;
+    return m_Editing && m_SelectedBoundary && m_Canvas->isAncestorOf(m_SelectedBoundary.data())
+        ? m_SelectedBoundary.data() : nullptr;
 }
 
 void WorkspaceWindow::connectVisible() {
@@ -1280,6 +1691,29 @@ void WorkspaceWindow::hideSelected() {
     markDirty();
 }
 
+void WorkspaceWindow::clearHiddenPanes() {
+    readEditor();
+    m_Draft["layout"] = snapshotLayout(m_Root);
+    const auto candidate = WorkspaceState::withoutHiddenPanes(m_Draft);
+    const int removed = m_Draft["panes"].toArray().size() - candidate["panes"].toArray().size();
+    if (!removed) {
+        showNotice(tr("정리할 숨긴 화면이 없습니다."));
+        return;
+    }
+    if (QMessageBox::question(this, tr("숨긴 화면 정리"),
+                              tr("숨긴 화면 %1개의 화면별 설정을 제거할까요?\n현재 보이는 화면, 프리셋, 호스트와 페어링은 유지합니다.\n저장하면 숨긴 화면의 연결도 해제됩니다.").arg(removed),
+                              QMessageBox::Yes | QMessageBox::No, QMessageBox::No) != QMessageBox::Yes)
+        return;
+    m_Draft = candidate;
+    const auto visible = WorkspaceState::leafIds(m_Draft["layout"].toObject());
+    m_ConnectOnApply.intersect(QSet<QString>(visible.begin(), visible.end()));
+    if (!visible.contains(m_Selected))
+        m_Selected = visible.first();
+    selectPane(m_Selected);
+    markDirty();
+    m_Status->setText(tr("숨긴 화면 %1개를 정리했습니다. 저장하면 확정되고, 변경 취소로 되돌릴 수 있습니다.").arg(removed));
+}
+
 void WorkspaceWindow::restorePane(const QString& id) {
     if (paneIndex(id) < 0)
         return;
@@ -1300,31 +1734,55 @@ void WorkspaceWindow::restorePane(const QString& id) {
 void WorkspaceWindow::updateLayoutEditor() {
     if (!m_HiddenPanes)
         return;
+    const bool four = !WorkspaceState::independentFour(m_Draft["layout"].toObject(), true, m_Selected).isEmpty();
+    for (const auto* name : {"independentRows", "independentColumns"})
+        if (auto* action = m_LayoutPanel->findChild<QPushButton*>(name)) action->setEnabled(four);
     auto* selected = selectedSplitter();
     const QSignalBlocker blocker(m_Ratio);
     m_Ratio->setEnabled(selected && selected->count() == 2);
     auto* equal = m_LayoutTools->findChild<QPushButton*>("balanceLayout");
     if (equal)
-        equal->setEnabled(selected != nullptr);
+        equal->setEnabled(qobject_cast<QSplitter*>(m_Root) != nullptr);
     if (selected && selected->count() == 2) {
         const auto sizes = selected->sizes();
         const int total = sizes[0] + sizes[1];
         const int ratio = total > 0 ? qRound(sizes[0] * 100.0 / total) : 50;
-        m_Ratio->setValue(qBound(10, ratio, 90));
+        m_Ratio->setValue(qBound(m_Ratio->minimum(), ratio, m_Ratio->maximum()));
         m_RatioLabel->setText(tr("%1 : %2").arg(ratio).arg(100 - ratio));
         m_RatioLabel->setToolTip(selected->orientation() == Qt::Horizontal ? tr("왼쪽 : 오른쪽") : tr("위 : 아래"));
     } else
-        m_RatioLabel->setText(tr("분할 없음"));
+        m_RatioLabel->setText(tr("미선택"));
+    if (m_BoundaryLabel) {
+        auto* parent = selected ? qobject_cast<QSplitter*>(selected->parentWidget()) : nullptr;
+        const bool linked = parent && parent->property("workspaceGrid").toBool();
+        const bool whole = selected == m_Root;
+        m_BoundaryLabel->setText(!selected ? tr("구분선을 선택하세요") :
+            (selected->orientation() == Qt::Horizontal ? (linked ? tr("세로선 · 위아래 함께") :
+                                                          (whole ? tr("세로선 · 전체 높이") : tr("세로 구분선"))) :
+                                                        (linked ? tr("가로선 · 좌우 함께") :
+                                                          (whole ? tr("가로선 · 전체 너비") : tr("가로 구분선")))));
+    }
     for (auto* split : m_Canvas->findChildren<QSplitter*>()) {
-        const bool scope = m_Editing && split == selected;
+        const bool scope = m_Editing && WorkspaceSplitter::sameBoundary(split, selected);
+        if (split->property("layoutEditing").toBool() != m_Editing) {
+            split->setProperty("layoutEditing", m_Editing);
+            split->style()->unpolish(split);
+            split->style()->polish(split);
+        }
         if (split->property("editScope").toBool() != scope) {
             split->setProperty("editScope", scope);
             split->style()->unpolish(split);
             split->style()->polish(split);
         }
+        const bool hovered = m_Editing && WorkspaceSplitter::sameBoundary(split, m_HoveredBoundary.data());
+        if (split->property("boundaryHovered").toBool() != hovered) {
+            split->setProperty("boundaryHovered", hovered);
+            split->style()->unpolish(split);
+            split->style()->polish(split);
+        }
         for (int i = 1; i < split->count(); ++i) {
             auto* handle = split->handle(i);
-            const bool active = m_Editing && split == selected;
+            const bool active = scope;
             if (handle->property("editScope").toBool() != active) {
                 handle->setProperty("editScope", active);
                 handle->style()->unpolish(handle);
@@ -1336,18 +1794,24 @@ void WorkspaceWindow::updateLayoutEditor() {
     const auto visible = WorkspaceState::leafIds(m_Draft["layout"].toObject());
     if (auto* hide = m_LayoutTools->findChild<QPushButton*>("hideLayoutPane"))
         hide->setEnabled(visible.size() > 1 && visible.contains(m_Selected));
-    QString signature;
-    int hidden = 0;
+    QJsonArray hiddenEntries;
+    int hidden = 0, panePosition = 0;
     for (const auto& value : m_Draft["panes"].toArray()) {
+        ++panePosition;
         const auto pane = value.toObject();
         if (visible.contains(pane["id"].toString()))
             continue;
         ++hidden;
-        signature += pane["id"].toString() + pane["host"].toString();
+        // The cached menu also displays the model position and host name.
+        // Preset/import reordering and host renaming must invalidate it too.
+        hiddenEntries.append(QJsonObject{{"id", pane["id"]}, {"host", pane["host"]},
+                                         {"position", panePosition},
+                                         {"name", hostName(pane["host"].toString())}});
     }
+    const auto signature = QJsonDocument(hiddenEntries).toJson(QJsonDocument::Compact);
     m_HiddenPanes->setText(hidden ? tr("숨긴 화면 %1개 ▾").arg(hidden) : tr("숨긴 화면 없음"));
     m_HiddenPanes->setEnabled(hidden > 0);
-    if (m_HiddenPanes->property("signature").toString() != signature || !m_HiddenPanes->menu()) {
+    if (m_HiddenPanes->property("signature").toByteArray() != signature || !m_HiddenPanes->menu()) {
         m_HiddenPanes->setProperty("signature", signature);
         if (auto* previous = m_HiddenPanes->menu())
             previous->deleteLater();
@@ -1362,6 +1826,11 @@ void WorkspaceWindow::updateLayoutEditor() {
             auto* action =
                 menu->addAction(tr("화면 %1 · %2 다시 넣기").arg(number).arg(hostName(pane["host"].toString())));
             connect(action, &QAction::triggered, this, [this, id] { restorePane(id); });
+        }
+        if (hidden) {
+            menu->addSeparator();
+            auto* clear = menu->addAction(tr("숨긴 화면 모두 정리…"));
+            connect(clear, &QAction::triggered, this, [this] { clearHiddenPanes(); });
         }
         m_HiddenPanes->setMenu(menu);
     }
@@ -1430,7 +1899,7 @@ void WorkspaceWindow::updateUiState() {
                     : hasTarget                              ? tr("연결 안 됨")
                                                              : tr("호스트를 선택하세요");
     const int tab = m_Tabs->currentIndex();
-    m_SelectedHeading->setText(tab == 0   ? tr("화면 %1").arg(paneIndex(m_Selected) + 1)
+    m_SelectedHeading->setText(tab == 0   ? tr("화면 %1").arg(paneNumber(m_Selected))
                                : tab == 1 ? tr("공통 설정")
                                           : tr("프리셋"));
     m_SelectedStatus->setText(tab == 0   ? tr("%1 · %2").arg(hostName(pane["host"].toString()), phase)
@@ -1443,7 +1912,7 @@ void WorkspaceWindow::updateUiState() {
     m_DisconnectSelected->setText(pending && !active ? tr("대기 취소") : tr("연결 해제"));
     m_DisconnectSelected->setEnabled(active || pending);
     auto* item = m_HostList->currentItem();
-    const QString destination = tr("화면 %1").arg(paneIndex(m_Selected) + 1);
+    const QString destination = tr("화면 %1").arg(paneNumber(m_Selected));
     m_HostAction->setText(m_Editing || dirty ? tr("%1에 지정").arg(destination) : tr("%1에 연결").arg(destination));
     m_HostAction->setEnabled(item != nullptr);
     const bool needPair = item && item->data(Qt::UserRole + 1).toBool() && !item->data(Qt::UserRole + 2).toBool();

@@ -8,6 +8,9 @@
 #include <QtGlobal>
 #include <QDir>
 #include <QGuiApplication>
+#ifdef Q_OS_WIN32
+#include <SDL_syswm.h>
+#endif
 
 SdlInputHandler::SdlInputHandler(StreamingPreferences& prefs, int streamWidth, int streamHeight)
     : m_MultiController(prefs.multiController),
@@ -283,6 +286,7 @@ void SdlInputHandler::notifyFocusLost()
     // Raise all keys that are currently pressed. If we don't do this, certain keys
     // used in shortcuts that cause focus loss (such as Alt+Tab) may get stuck down.
     raiseAllKeys();
+    raiseAllMouseButtons();
 }
 
 void SdlInputHandler::notifyFocusGained()
@@ -317,10 +321,24 @@ void SdlInputHandler::updateKeyboardGrabState()
 #if SDL_VERSION_ATLEAST(2, 0, 15)
     // On SDL 2.0.15+, we can get keyboard-only grab on Win32, X11, and Wayland.
     // SDL 2.0.18 adds keyboard grab on macOS (if built with non-AppStore APIs).
-    SDL_SetWindowKeyboardGrab(m_Window, shouldGrab ? SDL_TRUE : SDL_FALSE);
+    // SDL2 tests the foreground HWND against its own top-level window. A
+    // workspace worker is a foreign native child instead; its scoped native
+    // hook uses the real focused child and the controller's foreground root.
+#ifdef Q_OS_WIN32
+    const bool nativeWorkspace = qEnvironmentVariableIsSet("MOONLIGHT_WORKSPACE_SERVER");
+#else
+    const bool nativeWorkspace = false;
+#endif
+    SDL_SetWindowKeyboardGrab(m_Window, shouldGrab && !nativeWorkspace ? SDL_TRUE : SDL_FALSE);
 #endif
 
     m_KeyboardCaptureActive = shouldGrab;
+}
+
+void SdlInputHandler::setWorkspaceSystemKeysMode(int mode)
+{
+    m_CaptureSystemKeysMode = mode ? StreamingPreferences::CSK_ALWAYS : StreamingPreferences::CSK_OFF;
+    updateKeyboardGrabState();
 }
 
 bool SdlInputHandler::isSystemKeyCaptureActive()
@@ -332,6 +350,15 @@ bool SdlInputHandler::isSystemKeyCaptureActive()
     if (m_Window == nullptr) {
         return false;
     }
+#ifdef Q_OS_WIN32
+    if (qEnvironmentVariableIsSet("MOONLIGHT_WORKSPACE_SERVER")) {
+        SDL_SysWMinfo info{};
+        SDL_VERSION(&info.version);
+        return m_KeyboardCaptureActive && SDL_GetWindowWMInfo(m_Window, &info) &&
+               GetFocus() == info.info.win.window &&
+               GetAncestor(info.info.win.window, GA_ROOT) == GetForegroundWindow();
+    }
+#endif
 
     // NB: We used to check SDL_WINDOW_KEYBOARD_GRABBED here, but this isn't
     // always set when capture "fails" on SDL3, even though the user may have
@@ -352,6 +379,8 @@ bool SdlInputHandler::isSystemKeyCaptureActive()
 
 void SdlInputHandler::setCaptureActive(bool active)
 {
+    if (!active)
+        raiseAllMouseButtons();
     if (active) {
         // If we're in relative mode, try to activate SDL's relative mouse mode
         if (m_AbsoluteMouseMode || SDL_SetRelativeMouseMode(SDL_TRUE) < 0) {

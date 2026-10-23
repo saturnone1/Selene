@@ -5,6 +5,9 @@
 #include <QMap>
 #include <QPointer>
 #include <QSet>
+#include <QKeyEvent>
+#include <QSharedPointer>
+#include "workspacekeyboard.h"
 
 class ComputerManager;
 class StreamingPreferences;
@@ -26,11 +29,14 @@ class QTabWidget;
 class QToolBar;
 class QDialog;
 class QSlider;
+class QSpinBox;
 class QSplitter;
 class QToolButton;
+class WorkspacePaneDrag;
 
 class WorkspaceWindow : public QMainWindow {
     Q_OBJECT
+    friend class WorkspaceWindowTests;
   public:
     WorkspaceWindow(ComputerManager* manager, StreamingPreferences* preferences, QWindow* legacy);
     ~WorkspaceWindow() override;
@@ -42,10 +48,13 @@ class WorkspaceWindow : public QMainWindow {
   private:
     struct Runtime;
     void buildUi();
+    void applyAppearance();
+    void fitPanels();
     void rebuildLayout();
     QWidget* buildNode(const QJsonObject& node);
     QJsonObject snapshotLayout(QWidget* widget) const;
     void ensurePane(const QString& id);
+    void discardPreviewRuntimes();
     void selectPane(const QString& id, bool fromRemote = false);
     void refreshEditor();
     void readEditor();
@@ -56,6 +65,9 @@ class WorkspaceWindow : public QMainWindow {
     bool commitState(const QJsonObject& state, bool activate = false);
     void activatePreset(const QString& id);
     void updateShortcuts();
+    void keyboardAction(const QString& action, bool fromWorker = false);
+    bool followsMouse() const;
+    void requestInput(Runtime* runtime, const QJsonValue& request, bool yielded = false, bool hover = false);
     void refreshPresetEditor();
     void updateUiState();
     void showHostMenu(const QPoint& point);
@@ -75,23 +87,33 @@ class WorkspaceWindow : public QMainWindow {
     void connectPane(const QString& id);
     void connectVisible();
     QSplitter* selectedSplitter() const;
+    QPointer<QSplitter> m_SelectedBoundary;
+    QPointer<QSplitter> m_HoveredBoundary;
+    QLabel* m_BoundaryLabel = nullptr;
     void connectPending();
+    void recoverWhenReady(Runtime* runtime, quint64 retry);
     void startWorker(Runtime* runtime);
     void stopWorker(Runtime* runtime, bool restart);
     void acceptWorker();
     void handleMessage(Runtime* runtime, const QJsonObject& message);
     void send(Runtime* runtime, const QJsonObject& message);
     void splitSelected(Qt::Orientation orientation);
+    void swapPanePositions(const QString& source, const QString& target);
+    void traceWorkspaceState(const QString& action) const;
     void hideSelected();
+    void clearHiddenPanes();
     void restorePane(const QString& id);
     void updateLayoutEditor();
     void chooseTemplate(const QString& kind);
+    void independentFour(bool rows);
     void savePreset();
+    void deletePreset();
     void loadPreset();
     bool writeState(const QJsonObject& state);
     bool loadState(const QString& fileName);
     QJsonObject selectedConfig() const;
     int paneIndex(const QString& id) const;
+    int paneNumber(const QString& id) const;
     QString hostName(const QString& uuid) const;
 
     ComputerManager* m_Manager;
@@ -115,8 +137,9 @@ class WorkspaceWindow : public QMainWindow {
     QWidget* m_Canvas;
     QWidget* m_Root = nullptr;
     QWidget* m_Parking;
+    WorkspacePaneDrag* m_PaneDrag = nullptr;
     QVBoxLayout* m_CanvasLayout;
-    QDockWidget* m_Panel;
+    QDockWidget* m_Panel = nullptr;
     QDockWidget* m_LayoutPanel;
     QComboBox* m_PaneSelector;
     QComboBox* m_HostSelector;
@@ -126,8 +149,21 @@ class WorkspaceWindow : public QMainWindow {
     QMap<QString, QWidget*> m_OptionEditors;
     QCheckBox* m_Pinned;
     QCheckBox* m_AutoConnect;
+    QCheckBox* m_AutoReconnect;
+    QSpinBox* m_ReconnectDelay;
+    QSpinBox* m_ConnectionTimeout;
+    QCheckBox* m_FocusFollowsMouse;
+    QCheckBox* m_HoldTarget;
+    QComboBox* m_SystemKeys;
+    QComboBox* m_HostKey;
+    QKeySequenceEdit* m_FullscreenKey;
+    WorkspaceKeyboard<QSharedPointer<QKeyEvent>> m_Keyboard;
+    bool m_ReplayingKey = false;
     QCheckBox* m_KeepConnections;
     QComboBox* m_AudioPolicy;
+    QComboBox* m_ThemeChoice = nullptr;
+    QComboBox* m_FontChoice = nullptr;
+    QSpinBox* m_UiFontSize = nullptr;
     QComboBox* m_Presets;
     QKeySequenceEdit* m_KeyEdit;
     QKeySequenceEdit* m_PresetKey;
@@ -149,7 +185,7 @@ class WorkspaceWindow : public QMainWindow {
     QLabel* m_Status;
     QLocalServer* m_Server;
     QToolBar* m_Bar;
-    QWidget* m_HostsPanel;
+    QWidget* m_HostsPanel = nullptr;
     QListWidget* m_HostList;
     QTabWidget* m_Tabs;
     QWidget* m_Footer;

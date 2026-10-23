@@ -578,6 +578,16 @@ bool D3D11VARenderer::initialize(PDECODER_PARAMETERS params)
 
     // Use the current window size as the swapchain size
     SDL_GetWindowSize(params->window, (int*)&swapChainDesc.Width, (int*)&swapChainDesc.Height);
+    m_WorkspaceSurface = SDL_getenv("MOONLIGHT_WORKSPACE_SERVER") != nullptr;
+    if (m_WorkspaceSurface) {
+        // The workspace preserves source aspect ratio around this child.
+        // DXGI_SCALING_STRETCH presents this stable surface to its client area.
+        // Repeated ResizeBuffers on child-window edits can crash AMD drivers.
+        swapChainDesc.Width = params->width;
+        swapChainDesc.Height = params->height;
+        SDL_LogInfo(SDL_LOG_CATEGORY_APPLICATION,
+                    "Workspace fixed render surface: %dx%d", params->width, params->height);
+    }
 
     m_DisplayWidth = swapChainDesc.Width;
     m_DisplayHeight = swapChainDesc.Height;
@@ -1258,6 +1268,10 @@ bool D3D11VARenderer::notifyWindowChanged(PWINDOW_STATE_CHANGE_INFO stateInfo)
     }
 
     if (stateInfo->stateChangeFlags & WINDOW_STATE_CHANGE_SIZE) {
+        if (m_WorkspaceSurface) {
+            stateInfo->stateChangeFlags &= ~WINDOW_STATE_CHANGE_SIZE;
+            return stateInfo->stateChangeFlags == 0;
+        }
         // Resize our swapchain and reconstruct size-dependent resources
 
         DXGI_SWAP_CHAIN_DESC1 swapchainDesc;

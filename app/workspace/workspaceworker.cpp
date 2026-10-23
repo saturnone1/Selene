@@ -7,6 +7,31 @@
 #include <QLocalSocket>
 #include <QMutexLocker>
 #include <SDL_syswm.h>
+#include <QKeySequence>
+
+namespace {
+#ifdef Q_OS_WIN32
+thread_local WorkspaceWorker* nativeInputWorker = nullptr;
+#endif
+int qtKey(SDL_Keycode key) {
+    if (key >= SDLK_a && key <= SDLK_z) return Qt::Key_A + key - SDLK_a;
+    if (key >= SDLK_0 && key <= SDLK_9) return Qt::Key_0 + key - SDLK_0;
+    if (key >= SDLK_F1 && key <= SDLK_F12) return Qt::Key_F1 + key - SDLK_F1;
+    if (key >= SDLK_F13 && key <= SDLK_F24) return Qt::Key_F13 + key - SDLK_F13;
+    switch (key) {
+    case SDLK_LCTRL: case SDLK_RCTRL: return Qt::Key_Control;
+    case SDLK_LALT: case SDLK_RALT: return Qt::Key_Alt;
+    case SDLK_LSHIFT: case SDLK_RSHIFT: return Qt::Key_Shift;
+    case SDLK_LGUI: case SDLK_RGUI: return Qt::Key_Meta;
+    case SDLK_ESCAPE: return Qt::Key_Escape;
+    default: return int(key);
+    }
+}
+int qtMods(Uint16 mods) {
+    return ((mods & KMOD_CTRL) ? Qt::CTRL : 0) | ((mods & KMOD_ALT) ? Qt::ALT : 0) |
+           ((mods & KMOD_SHIFT) ? Qt::SHIFT : 0) | ((mods & KMOD_GUI) ? Qt::META : 0);
+}
+}
 #ifndef Q_OS_WIN32
 #include <unistd.h>
 #endif
@@ -17,6 +42,11 @@ WorkspaceWorker::WorkspaceWorker(SDL_Window* window)
       m_Shortcut(qEnvironmentVariable("MOONLIGHT_WORKSPACE_SHORTCUT")) {
     if (!enabled())
         return;
+#ifdef Q_OS_WIN32
+    nativeInputWorker = this;
+    m_SystemHook = SetWindowsHookEx(WH_KEYBOARD_LL, systemKeyHook, GetModuleHandle(nullptr), 0);
+    if (!m_SystemHook) send({{"event", "inputWarning"}});
+#endif
     start();
 #ifdef Q_OS_WIN32
     // A DXGI swapchain must be created for its final child HWND. Reparenting
@@ -47,7 +77,64 @@ void WorkspaceWorker::notifyWindow() {
     }
 }
 
-WorkspaceWorker::~WorkspaceWorker() { stop(); }
+WorkspaceWorker::~WorkspaceWorker() {
+#ifdef Q_OS_WIN32
+    if (m_SystemHook) UnhookWindowsHookEx(m_SystemHook);
+    if (nativeInputWorker == this) nativeInputWorker = nullptr;
+#endif
+    stop();
+}
+
+#ifdef Q_OS_WIN32
+LRESULT CALLBACK WorkspaceWorker::systemKeyHook(int code, WPARAM message, LPARAM data) {
+    auto* worker = nativeInputWorker;
+    if (code != HC_ACTION || !worker) return CallNextHookEx(nullptr, code, message, data);
+    const auto* key = reinterpret_cast<const KBDLLHOOKSTRUCT*>(data);
+    const bool down = message == WM_KEYDOWN || message == WM_SYSKEYDOWN;
+    const bool up = message == WM_KEYUP || message == WM_SYSKEYUP;
+    if (!down && !up) return CallNextHookEx(nullptr, code, message, data);
+    const bool captured = worker->m_SystemKeysDown.contains(key->vkCode);
+    if (up && !captured) return CallNextHookEx(nullptr, code, message, data);
+    const auto child = reinterpret_cast<HWND>(worker->m_NativeId);
+    const bool active = worker->m_SystemKeys && worker->m_InputEnabled && worker->ownsKeyboardFocus() &&
+                        GetAncestor(child, GA_ROOT) == GetForegroundWindow();
+    const bool alt = (key->flags & LLKHF_ALTDOWN) || (GetAsyncKeyState(VK_MENU) & 0x8000);
+    const bool control = (GetAsyncKeyState(VK_CONTROL) & 0x8000) != 0;
+    SDL_Keycode symbol = SDLK_UNKNOWN;
+    int logical = 0;
+    switch (key->vkCode) {
+    case VK_LWIN: symbol = SDLK_LGUI; logical = Qt::Key_Meta; break;
+    case VK_RWIN: symbol = SDLK_RGUI; logical = Qt::Key_Meta; break;
+    case VK_TAB: symbol = SDLK_TAB; logical = Qt::Key_Tab; break;
+    case VK_ESCAPE: symbol = SDLK_ESCAPE; logical = Qt::Key_Escape; break;
+    case VK_F4: symbol = SDLK_F4; logical = Qt::Key_F4; break;
+    }
+    if ((!active || !workspaceSystemKey(logical, alt, control)) && !captured)
+        return CallNextHookEx(nullptr, code, message, data);
+    if (down) worker->m_SystemKeysDown.insert(key->vkCode);
+    else worker->m_SystemKeysDown.remove(key->vkCode);
+    if (key->vkCode == VK_LWIN) worker->m_NativeLeftWindows = down;
+    if (key->vkCode == VK_RWIN) worker->m_NativeRightWindows = down;
+    if (active && symbol != SDLK_UNKNOWN) {
+        SDL_Event event{};
+        event.type = down ? SDL_KEYDOWN : SDL_KEYUP;
+        event.key.windowID = SDL_GetWindowID(worker->m_Window);
+        event.key.state = down ? SDL_PRESSED : SDL_RELEASED;
+        event.key.repeat = down && captured;
+        event.key.keysym.sym = symbol;
+        event.key.keysym.scancode = SDL_GetScancodeFromKey(symbol);
+        event.key.keysym.mod = SDL_GetModState();
+        if (alt) event.key.keysym.mod |= KMOD_LALT;
+        if (control) event.key.keysym.mod |= KMOD_LCTRL;
+        if (worker->m_NativeLeftWindows) event.key.keysym.mod |= KMOD_LGUI;
+        if (worker->m_NativeRightWindows) event.key.keysym.mod |= KMOD_RGUI;
+        SDL_PushEvent(&event);
+    }
+    // Consume both halves, including release after capture/focus was removed,
+    // so an orphan Windows-key release cannot open the local Start menu.
+    return 1;
+}
+#endif
 
 void WorkspaceWorker::stop() {
     requestInterruption();
@@ -132,20 +219,85 @@ void WorkspaceWorker::dispatch(SdlInputHandler* input, bool& audioMuted) {
             event.type = SDL_QUIT;
             SDL_PushEvent(&event);
         } else if (command == "input") {
+            if (message.contains("followMouse"))
+                m_FocusFollowsMouse = message["followMouse"].toBool();
             m_InputEnabled = message["enabled"].toBool();
-            if (!m_InputEnabled)
+            m_LockWhileHeld = message["holdTarget"].toBool(true);
+            m_SystemKeys = message["systemKeys"].toBool();
+            input->setWorkspaceSystemKeysMode(m_SystemKeys);
+            if (!m_InputEnabled) {
                 input->raiseAllKeys();
+                m_Keyboard.reset();
+#ifdef Q_OS_WIN32
+                m_LeftWindows = m_RightWindows = false;
+                m_NativeLeftWindows = m_NativeRightWindows = false;
+#endif
+            }
             input->setCaptureActive(m_InputEnabled && readyForRendering());
+        } else if (command == "activate") {
+            const bool allowed = message["enabled"].toBool() && readyForRendering();
+            const auto events = m_Activation.confirm(message["request"].toString().toULongLong(), allowed);
+            if (events) {
+                m_InputEnabled = allowed;
+                input->setCaptureActive(allowed);
+                if (!allowed)
+                    input->raiseAllKeys();
+                if (allowed) {
+                    // Do not pull focus back after the user has already moved
+                    // to another pane or to the controller's settings.
+                    if (SDL_GetMouseFocus() == m_Window)
+                        focusInputWindow();
+                    if (qEnvironmentVariableIsSet("MOONLIGHT_WORKSPACE_TRACE"))
+                        SDL_LogInfo(SDL_LOG_CATEGORY_APPLICATION, "Workspace system key capture: %s",
+                                    input->isSystemKeyCaptureActive() ? "active" : "inactive");
+                    for (const auto& event : *events) {
+                        if (event.type == SDL_KEYDOWN || event.type == SDL_KEYUP)
+                            filterInput(event, input);
+                        else
+                            deliverInput(event, input);
+                    }
+                    if (!ownsKeyboardFocus())
+                        input->raiseAllKeys();
+                }
+            }
+        } else if (command == "handoff") {
+            const bool allowed = !m_LockWhileHeld || !m_Keyboard.held();
+            m_DeferredHover = !allowed;
+            if (allowed) {
+                m_InputEnabled = false;
+                input->raiseAllKeys();
+                input->setCaptureActive(false);
+            }
+            send({{"event", "handoff"}, {"target", message["target"]},
+                  {"request", message["request"]}, {"allowed", allowed}, {"hover", message["hover"]}});
+        } else if (command == "refocus" && !m_Released) {
+            if (!m_Activation.pending()) {
+                const auto request = m_Activation.begin();
+                send({{"event", "select"}, {"request", QString::number(request)}, {"hover", true}});
+            }
+        } else if (command == "pass") {
+            m_Keyboard.passNext();
         } else if (command == "mute") {
             audioMuted = message["enabled"].toBool();
         } else if (command == "shortcut") {
             m_Shortcut = message["value"].toString();
         } else if (command == "shortcuts") {
             m_Shortcut = message["menu"].toString();
-            m_PresetBindings.clear();
+            m_Keyboard.bindings.clear();
+            m_Keyboard.presets.clear();
+            const auto host = QKeySequence::fromString(message["hostKey"].toString("F12"), QKeySequence::PortableText);
+#if QT_VERSION >= QT_VERSION_CHECK(6, 0, 0)
+            m_Keyboard.hostKey = host.isEmpty() ? Qt::Key_F12 : host[0].key();
+#else
+            m_Keyboard.hostKey = host.isEmpty() ? Qt::Key_F12 : host[0];
+#endif
+            m_Keyboard.bindings["menu"] = m_Shortcut;
+            m_Keyboard.bindings["fullscreen"] = message["fullscreenShortcut"].toString("Ctrl+Alt+Shift+F");
             for (const auto& value : message["presets"].toArray()) {
                 const auto preset = value.toObject();
-                m_PresetBindings[preset["id"].toString()] = preset["shortcut"].toString();
+                m_Keyboard.presets.append(preset["id"].toString());
+                if (!preset["shortcut"].toString().isEmpty())
+                    m_Keyboard.bindings["preset:" + preset["id"].toString()] = preset["shortcut"].toString();
             }
         } else if (command == "embed") {
 #ifdef Q_OS_WIN32
@@ -193,51 +345,140 @@ void WorkspaceWorker::notifyFocus() {
         send({{"event", "focus"}});
 }
 
+void WorkspaceWorker::notifyFocusLost() {
+    if (!enabled()) return;
+    m_Keyboard.reset();
+#ifdef Q_OS_WIN32
+    m_LeftWindows = m_RightWindows = false;
+    m_NativeLeftWindows = m_NativeRightWindows = false;
+#endif
+    m_Activation.cancel();
+    if (m_DeferredHover) { m_DeferredHover = false; send({{"event", "released"}}); }
+}
+
+void WorkspaceWorker::focusInputWindow() {
+    if (!readyForRendering())
+        return;
+#ifdef Q_OS_WIN32
+    const auto child = reinterpret_cast<HWND>(m_NativeId);
+    POINT pointer{};
+    GetCursorPos(&pointer);
+    const auto underPointer = WindowFromPoint(pointer);
+    if (IsWindow(child) && (underPointer == child || IsChild(child, underPointer)) &&
+        GetAncestor(child, GA_ROOT) == GetForegroundWindow())
+        SetFocus(child); // Called on the native window's owning SDL thread.
+#else
+    SDL_SetWindowInputFocus(m_Window);
+#endif
+    if (qEnvironmentVariableIsSet("MOONLIGHT_WORKSPACE_TRACE"))
+        SDL_LogInfo(SDL_LOG_CATEGORY_APPLICATION, "Workspace keyboard focus: %s",
+                    ownsKeyboardFocus() ? "acquired" : "not acquired");
+}
+
+bool WorkspaceWorker::ownsKeyboardFocus() const {
+#ifdef Q_OS_WIN32
+    return GetFocus() == reinterpret_cast<HWND>(m_NativeId);
+#else
+    return SDL_GetKeyboardFocus() == m_Window;
+#endif
+}
+
+void WorkspaceWorker::deliverInput(SDL_Event event, SdlInputHandler* input) {
+    switch (event.type) {
+    case SDL_KEYDOWN:
+    case SDL_KEYUP:
+        input->handleKeyEvent(&event.key);
+        break;
+    case SDL_MOUSEMOTION:
+        input->handleMouseMotionEvent(&event.motion);
+        break;
+    case SDL_MOUSEBUTTONDOWN:
+    case SDL_MOUSEBUTTONUP:
+        if (event.type == SDL_MOUSEBUTTONDOWN)
+            for (const auto& key : m_Keyboard.flush()) deliverInput(key, input);
+        // A pane's first click must reach the same position as its pointer,
+        // even if earlier motion was filtered while this pane was inactive.
+        {
+            SDL_MouseMotionEvent motion{};
+            motion.type = SDL_MOUSEMOTION;
+            motion.which = event.button.which;
+            motion.x = event.button.x;
+            motion.y = event.button.y;
+            input->handleMouseMotionEvent(&motion);
+        }
+        input->handleMouseButtonEvent(&event.button);
+        break;
+    case SDL_MOUSEWHEEL:
+        input->handleMouseWheelEvent(&event.wheel);
+        break;
+    default:
+        break;
+    }
+}
+
 bool WorkspaceWorker::filterInput(const SDL_Event& event, SdlInputHandler* input) {
     if (!enabled())
         return false;
     // Foreign window containers don't consistently produce SDL focus events.
     // A click must activate even a pane whose input is currently disabled.
-    if (event.type == SDL_MOUSEBUTTONDOWN)
-        send({{"event", "select"}});
-    if ((event.type == SDL_KEYDOWN || event.type == SDL_KEYUP) && m_LocalKeys.contains(event.key.keysym.sym)) {
-        if (event.type == SDL_KEYUP)
-            m_LocalKeys.remove(event.key.keysym.sym);
-        return true;
+    if (event.type == SDL_WINDOWEVENT && event.window.event == SDL_WINDOWEVENT_LEAVE)
+        m_Released = false;
+    const bool hoverActivation = !m_Released && m_FocusFollowsMouse && event.type == SDL_MOUSEMOTION &&
+                                 (!m_InputEnabled || !ownsKeyboardFocus());
+    if ((event.type == SDL_MOUSEBUTTONDOWN || hoverActivation) && !m_Activation.pending()) {
+        const auto request = m_Activation.begin();
+        m_Released = false;
+        send({{"event", "select"}, {"request", QString::number(request)}, {"hover", event.type != SDL_MOUSEBUTTONDOWN}});
     }
-    if (event.type == SDL_KEYDOWN && !event.key.repeat) {
-        const auto matches = [&event](const QString& sequence) {
-            if (sequence.isEmpty())
-                return false;
-            const auto parts = sequence.toUpper().split('+');
-            const auto mods = event.key.keysym.mod;
-            return parts.last() == QString::fromUtf8(SDL_GetKeyName(event.key.keysym.sym)).toUpper() &&
-                   parts.contains("CTRL") == bool(mods & KMOD_CTRL) && parts.contains("ALT") == bool(mods & KMOD_ALT) &&
-                   parts.contains("SHIFT") == bool(mods & KMOD_SHIFT) &&
-                   parts.contains("META") == bool(mods & KMOD_GUI);
-        };
-        QJsonObject action;
-        if (matches(m_Shortcut))
-            action = {{"event", "menu"}};
-        else if (matches("Ctrl+Alt+Shift+F"))
-            action = {{"event", "fullscreen"}};
-        else
-            for (auto it = m_PresetBindings.cbegin(); it != m_PresetBindings.cend(); ++it)
-                if (matches(it.value())) {
-                    action = {{"event", "preset"}, {"id", it.key()}};
-                    break;
-                }
-        if (!action.isEmpty()) {
+    if (m_Activation.pending()) {
+        switch (event.type) {
+        case SDL_MOUSEBUTTONDOWN:
+        case SDL_MOUSEBUTTONUP:
+        case SDL_MOUSEMOTION:
+        case SDL_MOUSEWHEEL:
+        case SDL_KEYDOWN:
+        case SDL_KEYUP:
+            if (!m_Activation.append(event)) {
+                m_InputEnabled = false;
+                input->raiseAllKeys();
+                input->setCaptureActive(false);
+            }
+            return true;
+        default:
+            break;
+        }
+    }
+    if (event.type == SDL_KEYDOWN || event.type == SDL_KEYUP) {
+        if (!m_InputEnabled) return true;
+        SDL_Event keyEvent = event;
+#ifdef Q_OS_WIN32
+        if (keyEvent.key.keysym.sym == SDLK_LGUI) m_LeftWindows = keyEvent.type == SDL_KEYDOWN;
+        if (keyEvent.key.keysym.sym == SDLK_RGUI) m_RightWindows = keyEvent.type == SDL_KEYDOWN;
+        if (m_LeftWindows) keyEvent.key.keysym.mod |= KMOD_LGUI;
+        if (m_RightWindows) keyEvent.key.keysym.mod |= KMOD_RGUI;
+#endif
+        const auto result = m_Keyboard.process(qtKey(keyEvent.key.keysym.sym), qtMods(keyEvent.key.keysym.mod),
+                                               keyEvent.type == SDL_KEYDOWN, keyEvent.key.repeat, keyEvent,
+                                               int(keyEvent.key.keysym.scancode));
+        if (!result.action.isEmpty()) {
             input->raiseAllKeys();
-            m_LocalKeys.insert(event.key.keysym.sym);
-            if (action["event"] == "menu") {
+            if (result.action == "release" || result.action == "menu") {
+                m_Released = true;
                 input->setCaptureActive(false);
                 m_InputEnabled = false;
             }
-            send(action);
-            return true;
+            if (result.action == "pass") m_Keyboard.passNext();
+            send({{"event", "action"}, {"action", result.action}});
         }
+        for (const auto& key : result.remote) deliverInput(key, input);
+        if (m_DeferredHover && !m_Keyboard.held()) {
+            m_DeferredHover = false;
+            send({{"event", "released"}});
+        }
+        return true;
     }
+    if (m_InputEnabled && (event.type == SDL_MOUSEBUTTONDOWN || event.type == SDL_MOUSEWHEEL))
+        for (const auto& key : m_Keyboard.flush()) deliverInput(key, input);
     if (m_InputEnabled)
         return false;
     switch (event.type) {

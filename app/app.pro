@@ -213,7 +213,17 @@ SOURCES += \
 HEADERS += \
     workspace/workspacestate.h \
     workspace/workspacewindow.h \
+    workspace/workspaceappearance.h \
+    workspace/workspacecontrols.h \
+    workspace/workspaceresponsive.h \
     workspace/scrollsafecontrol.h \
+    workspace/workspacesplitter.h \
+    workspace/workspacepanedrag.h \
+    workspace/workspaceinputbuffer.h \
+    workspace/workspacekeyboard.h \
+    workspace/workspaceinteraction.h \
+    streaming/input/mousebuttons.h \
+    workspace/workspacereconnect.h \
     workspace/workspaceworker.h \
     backend/localhostguard.h \
     SDL_compat.h \

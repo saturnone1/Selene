@@ -4,6 +4,7 @@
 #include "backend/computermanager.h"
 
 #include "SDL_compat.h"
+#include "mousebuttons.h"
 
 struct GamepadState {
     SDL_GameController* controller;
@@ -133,6 +134,7 @@ public:
     int getAttachedGamepadMask();
 
     void raiseAllKeys();
+    void raiseAllMouseButtons();
 
     void notifyMouseLeave();
 
@@ -149,6 +151,7 @@ public:
     bool isMouseInVideoRegion(int mouseX, int mouseY, int windowWidth = -1, int windowHeight = -1);
 
     void updateKeyboardGrabState();
+    void setWorkspaceSystemKeysMode(int mode);
 
     void updatePointerRegionLock();
 
@@ -156,6 +159,7 @@ public:
     QString getUnmappedGamepads();
 
 private:
+    MouseButtonState m_MouseButtonsDown;
     enum KeyCombo {
         KeyComboQuit,
         KeyComboUngrabInput,
