@@ -9,6 +9,7 @@
 #include <QMap>
 #include <QSet>
 #include <QThread>
+#include <QSize>
 #ifdef Q_OS_WIN32
 #include <SDL_syswm.h>
 #endif
@@ -17,9 +18,10 @@ class SdlInputHandler;
 
 // IPC stays off the SDL/Qt main thread. Video never passes through this channel.
 class WorkspaceWorker : public QThread {
+    friend class WorkspaceWindowTests;
   public:
     static constexpr int ControlEvent = 210;
-    explicit WorkspaceWorker(SDL_Window* window);
+    explicit WorkspaceWorker(SDL_Window* window, const QSize& videoSize = {});
     ~WorkspaceWorker() override;
     bool enabled() const { return !m_Server.isEmpty(); }
     bool acceptsInput() const { return m_InputEnabled; }
@@ -43,6 +45,7 @@ class WorkspaceWorker : public QThread {
   private:
     void send(const QJsonObject& message);
     void enqueue(const QJsonObject& message);
+    void flushOutgoing(class QLocalSocket* socket);
     void focusInputWindow();
     bool ownsKeyboardFocus() const;
     void deliverInput(SDL_Event event, SdlInputHandler* input);
@@ -54,6 +57,7 @@ class WorkspaceWorker : public QThread {
     bool m_NativeLeftWindows = false, m_NativeRightWindows = false;
 #endif
     SDL_Window* m_Window;
+    QSize m_VideoSize;
     QString m_Server;
     QString m_Token;
     QString m_Shortcut;
@@ -64,6 +68,7 @@ class WorkspaceWorker : public QThread {
     int m_SystemKeys = 0;
     quintptr m_NativeId = 0;
     QMutex m_Mutex;
+    QObject* m_IpcDispatcher = nullptr; // Protected by m_Mutex; lives on run()'s event loop.
     QQueue<QJsonObject> m_Outgoing;
     QQueue<QJsonObject> m_Commands;
     bool m_InputEnabled = false;

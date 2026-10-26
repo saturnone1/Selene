@@ -12,6 +12,7 @@ void ComputerModel::initialize(ComputerManager* computerManager)
             this, &ComputerModel::handleComputerStateChanged);
     connect(m_ComputerManager, &ComputerManager::pairingCompleted,
             this, &ComputerModel::handlePairingCompleted);
+    connect(m_ComputerManager,&ComputerManager::hostsChanged,this,[this]{handleComputerStateChanged(nullptr);});
 
     m_Computers = m_ComputerManager->getComputers();
 }
@@ -138,15 +139,7 @@ void ComputerModel::deleteComputer(int computerIndex)
 {
     Q_ASSERT(computerIndex < m_Computers.count());
 
-    beginRemoveRows(QModelIndex(), computerIndex, computerIndex);
-
-    // m_Computer[computerIndex] will be deleted by this call
     m_ComputerManager->deleteHost(m_Computers[computerIndex]);
-
-    // Remove the now invalid item
-    m_Computers.removeAt(computerIndex);
-
-    endRemoveRows();
 }
 
 class DeferredWakeHostTask : public QRunnable
@@ -238,6 +231,7 @@ void ComputerModel::handleComputerStateChanged(NvComputer* computer)
     else {
         // Let the view know that this specific computer changed
         int index = m_Computers.indexOf(computer);
+        if(index<0) return;
         emit dataChanged(createIndex(index, 0), createIndex(index, 0));
     }
 }

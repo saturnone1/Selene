@@ -135,6 +135,11 @@ inline QString styleSheet(bool dark, const QFont& font) {
         QListWidget::item { padding:13px 10px; margin:4px 0; border:1px solid %5; border-radius:6px; }
         QListWidget::item:hover { background:%6; border-color:%10; }
         QListWidget::item:selected { background:%8; color:%3; border:1px solid %7; }
+        QTableWidget { background:%2; color:%3; alternate-background-color:%6; gridline-color:%5; border:1px solid %10; selection-background-color:%8; selection-color:%3; }
+        QTableWidget::item { padding:8px; }
+        QTableWidget::item:selected { background:%8; color:%3; }
+        QHeaderView::section { background:%6; color:%3; border:0; border-right:1px solid %5; border-bottom:1px solid %5; padding:8px; font-weight:600; }
+        QTableCornerButton::section { background:%6; border:1px solid %5; }
         QFrame#pane { background:%2; border:1px solid %10; padding:2px; border-radius:7px; }
         QFrame#pane[selected=true] { border:3px solid %18; padding:0; }
         QFrame#pane[dropTarget=true] { border:3px solid %19; padding:0; background:%8; }

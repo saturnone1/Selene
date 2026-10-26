@@ -598,4 +598,6 @@ macx {
 }
 
 VERSION = "$$cat(version.txt)"
+SOURCES += $$PWD/backend/computerdiscovery.cpp
+SOURCES += $$PWD/workspace/workspacehosts.cpp
 DEFINES += VERSION_STR=\\\"$$cat(version.txt)\\\"

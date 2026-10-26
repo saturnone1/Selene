@@ -1,4 +1,5 @@
 #include "workspacewindow.h"
+#include <QTemporaryDir>
 #include "workspacestate.h"
 #include "workspacesplitter.h"
 #include "workspacepanedrag.h"
@@ -85,9 +86,10 @@ class RecoveryProbe : public QThread {
 
 class StreamSurface : public QWidget {
   public:
-    StreamSurface(quintptr nativeId, const QSize& source, QWidget* parent,
+    StreamSurface(quintptr nativeId, const QSize& videoSize, QWidget* parent,
                   const std::function<void(quintptr, const QSize&)>& embed)
-        : QWidget(parent), m_Source(source), m_Embed(embed) {
+        : QWidget(parent), m_Source(videoSize), m_Embed(embed) {
+        setObjectName("streamSurface");
         setStyleSheet("background: black;");
 #ifdef Q_OS_WIN32
         Q_UNUSED(nativeId);
@@ -101,16 +103,17 @@ class StreamSurface : public QWidget {
         m_Child = QWidget::createWindowContainer(window, this);
 #endif
         m_Child->setFocusPolicy(Qt::StrongFocus);
+        m_Child->setObjectName("streamNativeHost");
         setFocusProxy(m_Child);
     }
 
   protected:
     void resizeEvent(QResizeEvent* event) override {
         QWidget::resizeEvent(event);
-        QSize target = size();
-        if (m_Source.isValid())
-            target = m_Source.scaled(size(), Qt::KeepAspectRatio);
-        m_Child->setGeometry(QRect(QPoint((width() - target.width()) / 2, (height() - target.height()) / 2), target));
+        // Use negotiated video dimensions, never the requested resolution.
+        // This also preserves the fixed DXGI surface's aspect without resizing it.
+        const auto target=m_Source.isValid()?m_Source.scaled(size(),Qt::KeepAspectRatio):size();
+        m_Child->setGeometry(QRect(QPoint((width()-target.width())/2,(height()-target.height())/2),target));
         synchronize();
     }
     void showEvent(QShowEvent* event) override {
@@ -151,8 +154,8 @@ class StreamSurface : public QWidget {
         });
 #endif
     }
-    QSize m_Source;
     QWidget* m_Child = nullptr;
+    QSize m_Source;
     std::function<void(quintptr, const QSize&)> m_Embed;
     bool m_Scheduled = false;
     quintptr m_LastParent = 0;
@@ -161,6 +164,7 @@ class StreamSurface : public QWidget {
 } // namespace
 
 struct WorkspaceWindow::Runtime {
+    std::unique_ptr<QTemporaryDir> hostSnapshot;
     bool previewOnly = true;
     WorkspaceReconnect reconnect;
     bool connectionPoor = false;
@@ -240,8 +244,19 @@ WorkspaceWindow::WorkspaceWindow(ComputerManager* manager, StreamingPreferences*
     });
     revealTimer->start();
     m_Manager->startPolling();
-    connect(m_Manager, &ComputerManager::computerStateChanged, this, [this] {
+    connect(m_Manager,&ComputerManager::hostsChanged,this,[this]{refreshHosts();connectPending();});
+    connect(m_Manager,&ComputerManager::hostPersistenceError,this,[this](const QString& error){showNotice(error);});
+    connect(m_Manager,&ComputerManager::hostUnregistered,this,[this](const QString& uuid){
+        disconnectHost(uuid);
+        if(m_PairHost==uuid) {if(m_PairDialog)m_PairDialog->close();m_PairHost.clear();}
         refreshHosts();
+        m_Status->setText(tr("호스트 등록을 해제했습니다. 온라인 호스트는 네트워크 발견 목록에서 다시 등록할 수 있습니다."));
+    });
+    connect(m_Manager, &ComputerManager::computerStateChanged, this, [this] {
+        if(!m_HostRefreshScheduled) {
+            m_HostRefreshScheduled=true;
+            QTimer::singleShot(0,this,[this]{m_HostRefreshScheduled=false;refreshHosts();});
+        }
         connectPending();
     });
     rebuildLayout();
@@ -443,7 +458,7 @@ void WorkspaceWindow::ensurePane(const QString& id) {
                     recoverWhenReady(runtime, retry);
                 } else runtime->wanted = false;
             }
-            refreshPaneLabels();
+            refreshPaneLabels();refreshHosts();
         });
     connect(runtime->process, &QProcess::errorOccurred, this, [this,runtime](QProcess::ProcessError error) {
         if (error == QProcess::FailedToStart) {
@@ -1185,6 +1200,24 @@ void WorkspaceWindow::updateRouting() {
     }
 }
 
+QSet<QString> WorkspaceWindow::activeHostIds() const {
+    QSet<QString> ids;
+    for(auto* runtime:m_Runtimes) if(runtime->process->state()!=QProcess::NotRunning && !runtime->stopping)
+        ids.insert(QJsonDocument::fromJson(runtime->activeKey.toUtf8()).object()["host"].toString());
+    return ids;
+}
+
+void WorkspaceWindow::disconnectHost(const QString& uuid) {
+    for(auto* runtime:m_Runtimes) {
+        for(const auto& value:m_Applied["panes"].toArray())
+            if(value.toObject()["id"].toString()==runtime->id && value.toObject()["host"].toString()==uuid)
+                m_PendingConnections.remove(runtime->id);
+        if(QJsonDocument::fromJson(runtime->activeKey.toUtf8()).object()["host"].toString()==uuid)
+            stopWorker(runtime,false);
+    }
+    refreshHosts();updateUiState();
+}
+
 void WorkspaceWindow::connectPane(const QString& id) {
     // Persist/apply is explicit: connecting does not consume an uncommitted target edit.
     const auto panes = m_Applied["panes"].toArray();
@@ -1208,12 +1241,19 @@ void WorkspaceWindow::connectPane(const QString& id) {
     }
     bool ready = false;
     bool online = false;
+    bool registered = false;
     for (auto* host : m_Manager->getComputers()) {
         QReadLocker lock(&host->lock);
         if (host->uuid == pane["host"].toString()) {
+            registered=host->registered;
             online = host->state == NvComputer::CS_ONLINE;
             ready = host->state == NvComputer::CS_ONLINE && host->pairState == NvComputer::PS_PAIRED;
         }
+    }
+    if(!registered) {
+        m_PendingConnections.remove(id);
+        runtime->status->setText(tr("등록되지 않은 호스트입니다. 네트워크 발견 목록에서 선택해 등록해 주세요."));
+        return;
     }
     if (!ready) {
         m_PendingConnections.insert(id);
@@ -1298,10 +1338,13 @@ void WorkspaceWindow::startWorker(Runtime* runtime) {
             }
         }
     bool paired = false;
+    NvComputer* selectedHost=nullptr;
     for (auto* host : m_Manager->getComputers()) {
         QReadLocker lock(&host->lock);
-        if (host->uuid == pane["host"].toString())
-            paired = host->pairState == NvComputer::PS_PAIRED && host->state == NvComputer::CS_ONLINE;
+        if (host->uuid == pane["host"].toString()) {
+            selectedHost=host;
+            paired = host->registered && host->pairState == NvComputer::PS_PAIRED && host->state == NvComputer::CS_ONLINE;
+        }
     }
     if (!paired) {
         m_PendingConnections.insert(runtime->id);
@@ -1316,6 +1359,23 @@ void WorkspaceWindow::startWorker(Runtime* runtime) {
     runtime->connectionPoor = false;
     runtime->failure.clear();
     auto environment = QProcessEnvironment::systemEnvironment();
+    // Pass the verified target directly; registration persistence is async and
+    // a just-started worker must not read an older shared host list.
+    runtime->hostSnapshot=std::make_unique<QTemporaryDir>();
+    if(!runtime->hostSnapshot->isValid()) {
+        runtime->wanted=false;runtime->status->setText(tr("연결 대상 정보를 준비하지 못했습니다."));return;
+    }
+    const auto hostSnapshotFile=runtime->hostSnapshot->filePath("host.ini");
+    {
+        QSettings snapshot(hostSnapshotFile,QSettings::IniFormat);
+        snapshot.beginWriteArray("hosts",1);snapshot.setArrayIndex(0);
+        selectedHost->serialize(snapshot,true);
+        snapshot.endArray();snapshot.sync();
+        if(snapshot.status()!=QSettings::NoError) {
+            runtime->wanted=false;runtime->status->setText(tr("연결 대상 정보를 저장하지 못했습니다."));return;
+        }
+    }
+    environment.insert("MOONLIGHT_WORKSPACE_HOST_FILE",hostSnapshotFile);
     environment.insert("MOONLIGHT_WORKSPACE_SERVER", m_Server->serverName());
     environment.insert("MOONLIGHT_WORKSPACE_TOKEN", runtime->token);
     environment.insert("MOONLIGHT_WORKSPACE_SHORTCUT", m_Applied["menuShortcut"].toString());
@@ -1327,8 +1387,9 @@ void WorkspaceWindow::startWorker(Runtime* runtime) {
     runtime->activeKey = WorkspaceState::connectionKey(pane, m_Applied["defaults"].toObject(),
                                                      m_Applied["connectionTimeoutSeconds"].toInt(3));
     runtime->status->setText(tr("%1 연결 중…").arg(hostName(pane["host"].toString())));
+    qInfo()<<"Workspace connection target"<<runtime->id<<"server UUID"<<pane["host"].toString();
     runtime->process->start();
-    updateUiState();
+    refreshHosts();updateUiState();
 }
 
 void WorkspaceWindow::stopWorker(Runtime* runtime, bool restart) {
@@ -1344,7 +1405,7 @@ void WorkspaceWindow::stopWorker(Runtime* runtime, bool restart) {
         return;
     runtime->stopping = true;
     const auto generation = runtime->generation;
-    QTimer::singleShot(5000, runtime->process, [runtime, generation] {
+    QTimer::singleShot(qBound(100,QSettings().value("workspace/processStopTimeoutMs",5000).toInt(),60000), runtime->process, [runtime, generation] {
         if (runtime->generation == generation && runtime->stopping && runtime->process->state() != QProcess::NotRunning)
             runtime->process->kill();
     });
@@ -1404,10 +1465,7 @@ void WorkspaceWindow::handleMessage(Runtime* runtime, const QJsonObject& message
             delete runtime->video;
             runtime->video = nullptr;
         }
-        const auto options = QJsonDocument::fromJson(runtime->activeKey.toUtf8()).object()["options"].toObject();
-        const auto resolution = options["resolution"].toString().split('x');
-        const QSize source = resolution.size() == 2 ? QSize(resolution[0].toInt(), resolution[1].toInt()) : QSize();
-        runtime->video = new StreamSurface(static_cast<quintptr>(id), source, runtime->frame,
+        runtime->video = new StreamSurface(static_cast<quintptr>(id),QSize(message["videoWidth"].toInt(),message["videoHeight"].toInt()), runtime->frame,
                                            [this, runtime](quintptr parent, const QSize& size) {
                                                send(runtime, {{"command", "embed"},
                                                               {"parentId", QString::number(parent)},
@@ -1429,6 +1487,7 @@ void WorkspaceWindow::handleMessage(Runtime* runtime, const QJsonObject& message
         updateShortcuts();
         updateRouting();
         traceWorkspaceState("stream-ready");
+        refreshHosts();
     } else if (event == "select") {
         requestInput(runtime, message["request"], false, message["hover"].toBool());
     } else if (event == "handoff") {
@@ -1911,9 +1970,11 @@ void WorkspaceWindow::updateUiState() {
         m_ConnectSelected->setText(tr("변경 적용 후 연결"));
     m_DisconnectSelected->setText(pending && !active ? tr("대기 취소") : tr("연결 해제"));
     m_DisconnectSelected->setEnabled(active || pending);
-    auto* item = m_HostList->currentItem();
+    auto* item = selectedHostItem();
     const QString destination = tr("화면 %1").arg(paneNumber(m_Selected));
     m_HostAction->setText(m_Editing || dirty ? tr("%1에 지정").arg(destination) : tr("%1에 연결").arg(destination));
+    if(item && !item->data(Qt::UserRole+3).toBool() && !m_Editing && !dirty)
+        m_HostAction->setText(tr("등록하고 %1에 연결").arg(destination));
     m_HostAction->setEnabled(item != nullptr);
     const bool needPair = item && item->data(Qt::UserRole + 1).toBool() && !item->data(Qt::UserRole + 2).toBool();
     m_PairAction->setVisible(!m_Editing && needPair);

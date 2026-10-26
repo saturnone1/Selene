@@ -106,6 +106,16 @@ for different architectures, which handle building deps and extra linking for yo
         * This build will lack windowed mode, Discord/Help links, and other features that don't make sense on an embedded device.
         * For platforms with poor GPU performance, add `"CONFIG+=gpuslow"` to prefer direct KMSDRM rendering over GL/Vulkan renderers. Direct KMSDRM rendering can use dedicated YUV/RGB conversion and scaling hardware rather than slower GPU shaders for these operations.
 
+## Workspace discovery and connection timing
+
+The workspace's **호스트 관리 → 검색·연결 고급 시간 설정** controls address
+resolution timeout and additional retries, transient host-readiness retry delay,
+and streaming-process stop grace. Changes apply to new operations and are stored
+in the normal portable/user settings. Discovery frequency is configured separately
+beside **자동 네트워크 검색**. A grace period is a maximum wait: processes that
+exit earlier do not wait for the remainder. Client recovery timing remains in
+workspace common settings under **연결 복구 시간**.
+
 ## Contribute
 1. Fork us
 2. Write code

@@ -51,8 +51,9 @@ bool ComputerSeeker::matchComputer(NvComputer *computer) const
 {
     QString value = m_ComputerName.toLower();
 
-    if (computer->name.toLower() == value || computer->uuid.toLower() == value) {
-        return true;
+    {
+        QReadLocker lock(&computer->lock);
+        if (computer->name.toLower() == value || computer->uuid.toLower() == value) return true;
     }
 
     const auto uniqueAddresses = computer->uniqueAddresses();
@@ -79,6 +80,7 @@ NvComputer* ComputerSeeker::findMatchingComputer() const
 
 bool ComputerSeeker::isOnline(NvComputer *computer) const
 {
+    QReadLocker lock(&computer->lock);
     return computer->state == NvComputer::CS_ONLINE;
 }
 

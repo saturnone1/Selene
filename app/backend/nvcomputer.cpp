@@ -26,6 +26,7 @@
 NvComputer::NvComputer(QSettings& settings)
 {
     this->name = settings.value(SER_NAME).toString();
+    this->reportedName = settings.value("reportedname", this->name).toString();
     this->uuid = settings.value(SER_UUID).toString();
     this->hasCustomName = settings.value(SER_CUSTOMNAME).toBool();
     this->macAddress = settings.value(SER_MAC).toByteArray();
@@ -79,6 +80,7 @@ void NvComputer::serialize(QSettings& settings, bool serializeApps) const
     QReadLocker lock(&this->lock);
 
     settings.setValue(SER_NAME, name);
+    settings.setValue("reportedname", reportedName);
     settings.setValue(SER_CUSTOMNAME, hasCustomName);
     settings.setValue(SER_UUID, uuid);
     settings.setValue(SER_MAC, macAddress);
@@ -108,6 +110,8 @@ void NvComputer::serialize(QSettings& settings, bool serializeApps) const
 bool NvComputer::isEqualSerialized(const NvComputer &that) const
 {
     return this->name == that.name &&
+           this->registered == that.registered &&
+           this->reportedName == that.reportedName &&
            this->hasCustomName == that.hasCustomName &&
            this->uuid == that.uuid &&
            this->macAddress == that.macAddress &&
@@ -138,6 +142,7 @@ NvComputer::NvComputer(NvHTTP& http, QString serverInfo)
     }
 
     this->uuid = NvHTTP::getXmlString(serverInfo, "uniqueid");
+    this->reportedName = this->name;
     QString newMacString = NvHTTP::getXmlString(serverInfo, "mac");
     if (newMacString != "00:00:00:00:00:00") {
         QStringList macOctets = newMacString.split(':');
@@ -551,6 +556,7 @@ bool NvComputer::update(const NvComputer& that)
         // Only overwrite the name if it's not custom
         ASSIGN_IF_CHANGED(name);
     }
+    ASSIGN_IF_CHANGED_AND_NONEMPTY(reportedName);
     ASSIGN_IF_CHANGED_AND_NONEMPTY(macAddress);
     ASSIGN_IF_CHANGED_AND_NONNULL(localAddress);
     ASSIGN_IF_CHANGED_AND_NONNULL(remoteAddress);

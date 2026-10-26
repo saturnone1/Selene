@@ -1901,7 +1901,7 @@ void Session::exec()
         }
     }
 
-    WorkspaceWorker workspaceWorker(m_Window);
+    WorkspaceWorker workspaceWorker(m_Window,QSize(m_ActiveVideoWidth,m_ActiveVideoHeight));
     if(inWorkspace){
 #ifndef Q_OS_WIN32
         // Initialize the renderer while hidden; the controller will show the

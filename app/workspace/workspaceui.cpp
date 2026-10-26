@@ -187,18 +187,43 @@ void WorkspaceWindow::buildUi() {
     m_HostTitle = new QLabel(tr("연결 대상"));
     m_HostTitle->setObjectName("section");
     hosts->addWidget(m_HostTitle);
-    hosts->addWidget(note(tr("내부망의 Sunshine 호스트")));
+    m_HostSearch=new QLineEdit;
+    m_HostSearch->setObjectName("hostSearch");m_HostSearch->setPlaceholderText(tr("이름·별칭·IP 검색"));
+    m_HostSearch->setClearButtonEnabled(true);hosts->addWidget(m_HostSearch);
+    m_HostFilter=new WorkspaceComboBox;
+    for(const auto& item:QList<QPair<QString,QString>>{{tr("전체"),"all"},{tr("즐겨찾기"),"favorites"},{tr("연결 가능"),"available"},{tr("연결 중"),"connected"},{tr("PIN 인증 필요"),"unpaired"},{tr("오프라인"),"offline"}})
+        m_HostFilter->addItem(item.first,item.second);
+    hosts->addWidget(m_HostFilter);
+    hosts->addWidget(note(tr("등록된 호스트")));
+    connect(m_HostSearch,&QLineEdit::textChanged,this,[this]{refreshHosts();});
+    connect(m_HostFilter,QOverload<int>::of(&QComboBox::currentIndexChanged),this,[this]{refreshHosts();});
     m_HostList = new QListWidget;
     m_HostList->setAccessibleName(tr("등록된 Sunshine 호스트"));
     hosts->addWidget(m_HostList, 1);
+    m_DiscoveryHeading=note(tr("네트워크에서 발견"));hosts->addWidget(m_DiscoveryHeading);
+    m_DiscoveredHostList=new QListWidget;
+    m_DiscoveredHostList->setObjectName("discoveredHosts");
+    m_DiscoveredHostList->setAccessibleName(tr("네트워크에서 발견한 미등록 호스트"));
+    m_DiscoveredHostList->setMaximumHeight(fontMetrics().height()*7);
+    hosts->addWidget(m_DiscoveredHostList);
+    auto* discoveryActions=new QHBoxLayout;
+    hosts->addLayout(discoveryActions);
+    button(tr("지금 검색"),discoveryActions,[this]{m_Manager->refreshDiscovery();m_Status->setText(StreamingPreferences::get()->enableMdns ? tr("네트워크에서 호스트를 검색합니다. 응답한 호스트가 발견 목록에 표시됩니다.") : tr("자동 검색이 꺼져 있습니다. 호스트 관리에서 켜 주세요."));})->setObjectName("scanHosts");
+    button(tr("관리"),discoveryActions,[this]{showHostManager();})->setObjectName("hostManager");
+    connect(m_DiscoveredHostList,&QListWidget::itemDoubleClicked,this,[this]{connectSelectedHost();});
+    connect(m_DiscoveredHostList,&QListWidget::currentItemChanged,this,[this](QListWidgetItem* item){if(item){QSignalBlocker block(m_HostList);m_HostList->setCurrentRow(-1);}updateUiState();});
+    connect(m_HostList,&QListWidget::currentItemChanged,this,[this](QListWidgetItem* item){if(item){QSignalBlocker block(m_DiscoveredHostList);m_DiscoveredHostList->setCurrentRow(-1);}});
+    m_DiscoveredHostList->setContextMenuPolicy(Qt::CustomContextMenu);
+    connect(m_DiscoveredHostList,&QListWidget::customContextMenuRequested,this,[this](const QPoint& point){showHostMenu(point,m_DiscoveredHostList);});
     m_HostAction = button(tr("선택 화면에 연결"), hosts, [this] { connectSelectedHost(); });
     m_HostAction->setObjectName("primary");
     button(tr("＋ 호스트 추가"), hosts, [this] { addHost(); })->setProperty("hideWhenEditing", true);
     m_PairAction = button(tr("PIN으로 인증"), hosts, [this] { pairSelectedHost(); });
     m_PairAction->setProperty("hideWhenEditing", true);
     auto* manageHost = button(tr("호스트 관리 ▾"), hosts, [this] {
-        if (auto* item = m_HostList->currentItem())
-            showHostMenu(m_HostList->visualItemRect(item).center());
+        if(auto* item=selectedHostItem()) {
+            auto* list=item->listWidget();showHostMenu(list->visualItemRect(item).center(),list);
+        }
     });
     manageHost->setObjectName("manageHost");
     manageHost->setProperty("hideWhenEditing", true);
@@ -688,7 +713,7 @@ void WorkspaceWindow::buildUi() {
     });
     connect(m_HostList, &QListWidget::itemDoubleClicked, this, [this] { connectSelectedHost(); });
     m_HostList->setContextMenuPolicy(Qt::CustomContextMenu);
-    connect(m_HostList, &QListWidget::customContextMenuRequested, this, &WorkspaceWindow::showHostMenu);
+    connect(m_HostList, &QListWidget::customContextMenuRequested, this, [this](const QPoint& point){showHostMenu(point);});
     connect(m_HostList, &QListWidget::currentItemChanged, this, [this] { updateUiState(); });
     connect(m_Manager, &ComputerManager::computerAddCompleted, this, [this](QVariant success, QVariant) {
         m_Status->setText(success.toBool() ? tr("호스트를 추가했습니다. 목록에서 선택해 페어링하세요.")
@@ -705,54 +730,6 @@ void WorkspaceWindow::buildUi() {
         refreshHosts();
         connectPending();
     });
-}
-
-void WorkspaceWindow::refreshHosts() {
-    if (!m_HostSelector || m_Updating)
-        return;
-    const auto selected = m_HostSelector->currentData().toString();
-    const auto listed =
-        m_HostList->currentItem() ? m_HostList->currentItem()->data(Qt::UserRole).toString() : QString();
-    QJsonArray hosts;
-    for (auto* host : m_Manager->getComputers()) {
-        QReadLocker lock(&host->lock);
-        hosts.append(QJsonObject{{"id", host->uuid}, {"name", host->name},
-                                 {"online", host->state == NvComputer::CS_ONLINE},
-                                 {"paired", host->pairState == NvComputer::PS_PAIRED}});
-    }
-    if (m_HostList->property("hostSnapshot").isValid() &&
-        m_HostList->property("hostSnapshot").value<QJsonArray>() == hosts) {
-        refreshPaneLabels();
-        return;
-    }
-    const int scroll = m_HostList->verticalScrollBar()->value();
-    const QSignalBlocker hostSignals(m_HostSelector), listSignals(m_HostList);
-    m_Updating = true;
-    m_HostSelector->clear();
-    m_HostSelector->addItem(tr("대상을 선택하세요"), "");
-    m_HostList->clear();
-    for (const auto& value : hosts) {
-        const auto host = value.toObject();
-        const auto name = host["name"].toString(), uuid = host["id"].toString();
-        const bool online = host["online"].toBool(), paired = host["paired"].toBool();
-        m_HostSelector->addItem(name, uuid);
-        auto* item = new QListWidgetItem(
-            name + "\n" + (online ? (paired ? tr("● 연결 가능") : tr("● PIN 인증 필요")) : tr("○ 오프라인")),
-            m_HostList);
-        item->setData(Qt::UserRole, uuid);
-        item->setData(Qt::UserRole + 1, online);
-        item->setData(Qt::UserRole + 2, paired);
-        item->setToolTip(name);
-        if (uuid == listed)
-            m_HostList->setCurrentItem(item);
-    }
-    if (!selected.isEmpty() && m_HostSelector->findData(selected) < 0)
-        m_HostSelector->addItem(tr("등록 대상 확인 필요"), selected);
-    m_HostSelector->setCurrentIndex(qMax(0, m_HostSelector->findData(selected)));
-    m_HostList->verticalScrollBar()->setValue(scroll);
-    m_HostList->setProperty("hostSnapshot", QVariant::fromValue(hosts));
-    m_Updating = false;
-    refreshPaneLabels();
 }
 
 void WorkspaceWindow::refreshApps() {
@@ -920,13 +897,17 @@ void WorkspaceWindow::addHost() {
 }
 
 void WorkspaceWindow::connectSelectedHost() {
-    auto* item = m_HostList->currentItem();
+    auto* item = selectedHostItem();
     if (!item) {
         m_Status->setText(tr("왼쪽 목록에서 연결할 호스트를 선택하세요."));
         return;
     }
+    connectHost(item->data(Qt::UserRole).toString());
+}
+
+void WorkspaceWindow::connectHost(const QString& uuid) {
     const bool hadChanges = m_Apply->isEnabled();
-    const auto uuid = item->data(Qt::UserRole).toString();
+    m_Manager->registerHost(uuid);
     m_HostSelector->setCurrentIndex(m_HostSelector->findData(uuid));
     readEditor();
     refreshApps();
@@ -949,29 +930,35 @@ void WorkspaceWindow::connectSelectedHost() {
                 pair = host->state == NvComputer::CS_ONLINE && host->pairState != NvComputer::PS_PAIRED;
             }
             if (pair)
-                pairSelectedHost();
+                pairHost(uuid);
             break;
         }
 }
 
 void WorkspaceWindow::pairSelectedHost() {
-    auto* item = m_HostList->currentItem();
+    auto* item = selectedHostItem();
     if (!item) {
         m_Status->setText(tr("페어링할 호스트를 먼저 선택하세요."));
         return;
     }
+    pairHost(item->data(Qt::UserRole).toString());
+}
+
+void WorkspaceWindow::pairHost(const QString& uuid) {
+    m_Manager->registerHost(uuid);
     if (m_PairDialog) {
         m_PairDialog->raise();
         return;
     }
-    const auto uuid = item->data(Qt::UserRole).toString();
     for (auto* host : m_Manager->getComputers())
         if (host->uuid == uuid) {
             bool online, paired;
+            QString targetLabel;
             {
                 QReadLocker lock(&host->lock);
                 online = host->state == NvComputer::CS_ONLINE;
                 paired = host->pairState == NvComputer::PS_PAIRED;
+                targetLabel=host->name+" · "+host->activeAddress.toString();
             }
             if (!online) {
                 m_Status->setText(tr("호스트가 오프라인입니다. Sunshine 실행 상태를 확인하세요."));
@@ -987,7 +974,7 @@ void WorkspaceWindow::pairSelectedHost() {
             dialog->setWindowTitle(tr("Sunshine 페어링"));
             dialog->setMinimumWidth(360);
             auto* box = new QVBoxLayout(dialog);
-            box->addWidget(new QLabel(tr("호스트의 Sunshine 관리 화면에 이 PIN을 입력하세요.")));
+            box->addWidget(note(tr("%1\n이 호스트의 Sunshine 관리 화면에 PIN을 입력하세요.").arg(targetLabel)));
             auto* code = new QLabel(pin);
             code->setAlignment(Qt::AlignCenter);
             code->setStyleSheet("font-size:36px;font-weight:600;padding:18px;letter-spacing:6px;");
@@ -1015,20 +1002,23 @@ void WorkspaceWindow::refreshPresetEditor() {
             : QKeySequence());
 }
 
-void WorkspaceWindow::showHostMenu(const QPoint& point) {
-    auto* item = m_HostList->itemAt(point);
+void WorkspaceWindow::showHostMenu(const QPoint& point, QListWidget* list) {
+    if(!list) list=m_HostList;
+    auto* item = list->itemAt(point);
     if (!item)
         return;
-    m_HostList->setCurrentItem(item);
+    list->setCurrentItem(item);
     const auto uuid = item->data(Qt::UserRole).toString();
     QMenu menu(this);
     auto* connectAction = menu.addAction(tr("선택 화면에 연결"));
     auto* pair = menu.addAction(tr("PIN으로 페어링"));
-    auto* rename = menu.addAction(tr("이름 변경"));
+    auto* rename = menu.addAction(tr("별칭 변경"));
+    auto* favorite=menu.addAction(tr("즐겨찾기 전환"));
+    auto* disconnectAction=menu.addAction(tr("연결 해제"));
     auto* wake = menu.addAction(tr("PC 깨우기"));
     menu.addSeparator();
     auto* forget = menu.addAction(tr("호스트 등록 해제"));
-    auto* chosen = menu.exec(m_HostList->viewport()->mapToGlobal(point));
+    auto* chosen = menu.exec(list->viewport()->mapToGlobal(point));
     if (chosen == connectAction) {
         connectSelectedHost();
         return;
@@ -1037,6 +1027,9 @@ void WorkspaceWindow::showHostMenu(const QPoint& point) {
         pairSelectedHost();
         return;
     }
+    if(chosen==favorite) {toggleHostFavorite(uuid);return;}
+    if(chosen==disconnectAction) {disconnectHost(uuid);return;}
+    if(chosen==forget) {unregisterHost(uuid);return;}
     for (auto* host : m_Manager->getComputers())
         if (host->uuid == uuid) {
             if (chosen == rename) {
@@ -1053,10 +1046,7 @@ void WorkspaceWindow::showHostMenu(const QPoint& point) {
             } else if (chosen == wake) {
                 QReadLocker lock(&host->lock);
                 host->wake();
-            } else if (chosen == forget &&
-                       QMessageBox::question(this, tr("호스트 등록 해제"),
-                                             tr("이 클라이언트의 호스트 목록에서 제거할까요?")) == QMessageBox::Yes)
-                m_Manager->deleteHost(host);
+            }
             break;
         }
     refreshHosts();

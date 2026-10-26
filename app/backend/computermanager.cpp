@@ -11,6 +11,7 @@
 #include <QCoreApplication>
 #include <QRandomGenerator>
 #include <QWindow>
+#include <memory>
 
 #define SER_HOSTS "hosts"
 
@@ -175,7 +176,17 @@ ComputerManager::ComputerManager(StreamingPreferences* prefs)
       m_CompatFetcher(nullptr),
       m_NeedsDelayedFlush(false)
 {
-    QSettings settings;
+    const auto hostFile=qEnvironmentVariable("MOONLIGHT_WORKSPACE_HOST_FILE");
+    auto hostSettings=hostFile.isEmpty()?std::make_unique<QSettings>():std::make_unique<QSettings>(hostFile,QSettings::IniFormat);
+    QSettings& settings=*hostSettings;
+    if(!hostFile.isEmpty()) m_Prefs->enableMdns=false;
+    const int trustCount = settings.beginReadArray("hosttrust");
+    for (int i=0;i<trustCount;++i) {
+        settings.setArrayIndex(i);
+        const auto certificate = QSslCertificate(settings.value("certificate").toByteArray());
+        if (!certificate.isNull()) m_TrustedCertificates[settings.value("uuid").toString()] = certificate;
+    }
+    settings.endArray();
 
     // If there's a hosts backup copy, we must have failed to commit
     // a previous update before exiting. Restore the backup now.
@@ -191,6 +202,7 @@ ComputerManager::ComputerManager(StreamingPreferences* prefs)
         settings.setArrayIndex(i);
         NvComputer* computer = new NvComputer(settings);
         m_KnownHosts[computer->uuid] = computer;
+        if (!computer->serverCert.isNull()) m_TrustedCertificates[computer->uuid] = computer->serverCert;
         m_LastSerializedHosts[computer->uuid] = *computer;
     }
     settings.endArray();
@@ -257,6 +269,8 @@ ComputerManager::~ComputerManager()
 
 void DelayedFlushThread::run() {
     for (;;) {
+        QHash<QString,NvComputer> snapshot;
+        QHash<QString,QSslCertificate> trust;
         // Wait for a delayed flush request or an interruption
         {
             QMutexLocker locker(&m_ComputerManager->m_DelayedFlushMutex);
@@ -277,26 +291,38 @@ void DelayedFlushThread::run() {
 
             // Update the last serialized hosts map under the delayed flush mutex
             m_ComputerManager->m_LastSerializedHosts.clear();
+            QReadLocker hostsLock(&m_ComputerManager->m_Lock);
             for (const NvComputer* computer : std::as_const(m_ComputerManager->m_KnownHosts)) {
                 // Copy the current state of the NvComputer to allow us to check later if we need
                 // to serialize it again when attribute updates occur.
                 QReadLocker computerLock(&computer->lock);
                 m_ComputerManager->m_LastSerializedHosts[computer->uuid] = *computer;
             }
+            snapshot=m_ComputerManager->m_LastSerializedHosts;
+            trust=m_ComputerManager->m_TrustedCertificates;
         }
 
         // Perform the flush
         {
             QSettings settings;
+            for (const auto& computer : snapshot)
+                if(!computer.serverCert.isNull()) trust[computer.uuid]=computer.serverCert;
+            settings.remove("hosttrust");
+            settings.beginWriteArray("hosttrust");
+            int trustIndex=0;
+            for (auto it=trust.cbegin();it!=trust.cend();++it) {
+                settings.setArrayIndex(trustIndex++);
+                settings.setValue("uuid",it.key());settings.setValue("certificate",it.value().toPem());
+            }
+            settings.endArray();
 
             // First, write to the backup location
             settings.beginWriteArray(SER_HOSTS_BACKUP);
             {
-                QReadLocker lock(&m_ComputerManager->m_Lock);
                 int i = 0;
-                for (const NvComputer* computer : std::as_const(m_ComputerManager->m_KnownHosts)) {
-                    settings.setArrayIndex(i++);
-                    computer->serialize(settings, false);
+                for (const auto& computer : snapshot) {
+                    if(!computer.registered) continue;
+                    settings.setArrayIndex(i++);computer.serialize(settings,false);
                 }
             }
             settings.endArray();
@@ -305,23 +331,28 @@ void DelayedFlushThread::run() {
             settings.remove(SER_HOSTS);
             settings.beginWriteArray(SER_HOSTS);
             {
-                QReadLocker lock(&m_ComputerManager->m_Lock);
                 int i = 0;
-                for (const NvComputer* computer : std::as_const(m_ComputerManager->m_KnownHosts)) {
-                    settings.setArrayIndex(i++);
-                    computer->serialize(settings, true);
+                for (const auto& computer : snapshot) {
+                    if(!computer.registered) continue;
+                    settings.setArrayIndex(i++);computer.serialize(settings,true);
                 }
             }
             settings.endArray();
 
             // Finally, delete the backup copy
             settings.remove(SER_HOSTS_BACKUP);
+            settings.sync();
+            if (settings.status()!=QSettings::NoError)
+                emit m_ComputerManager->hostPersistenceError(QObject::tr("호스트 목록을 저장하지 못했습니다. 저장 위치와 권한을 확인하세요."));
         }
     }
 }
 
 void ComputerManager::saveHosts()
 {
+    // Embedded stream workers share the client's identity, but the controller
+    // alone owns host registration. A worker must not resurrect removed rows.
+    if (qEnvironmentVariableIsSet("MOONLIGHT_WORKSPACE_SERVER")) return;
     Q_ASSERT(m_DelayedFlushThread != nullptr && m_DelayedFlushThread->isRunning());
 
     // Punt to a worker thread because QSettings on macOS can take ages (> 500 ms)
@@ -375,20 +406,7 @@ void ComputerManager::startPolling()
         return;
     }
 
-    if (m_Prefs->enableMdns) {
-        // Start an MDNS query for GameStream hosts
-        m_MdnsServer.reset(new QMdnsEngine::Server());
-        m_MdnsBrowser = new QMdnsEngine::Browser(m_MdnsServer.data(), "_nvstream._tcp.local.");
-        connect(m_MdnsBrowser, &QMdnsEngine::Browser::serviceAdded,
-                this, [this](const QMdnsEngine::Service& service) {
-            qInfo() << "Discovered mDNS host:" << service.hostname();
-
-            MdnsPendingComputer* pendingComputer = new MdnsPendingComputer(m_MdnsServer, service);
-            connect(pendingComputer, &MdnsPendingComputer::resolvedHost,
-                    this, &ComputerManager::handleMdnsServiceResolved);
-            m_PendingResolution.append(pendingComputer);
-        });
-    }
+    if (m_Prefs->enableMdns) startDiscovery();
     else {
         qWarning() << "mDNS is disabled by user preference";
     }
@@ -397,7 +415,7 @@ void ComputerManager::startPolling()
     QMapIterator<QString, NvComputer*> i(m_KnownHosts);
     while (i.hasNext()) {
         i.next();
-        startPollingComputer(i.value());
+        if (i.value()->registered || !i.value()->discoveryServices.isEmpty()) startPollingComputer(i.value());
     }
 }
 
@@ -441,9 +459,8 @@ void ComputerManager::handleMdnsServiceResolved(MdnsPendingComputer* computer,
             // it's not currently reachable.
             addNewHost(NvAddress(address, computer->port()),
                        true, computer->hostname(),
-                       NvAddress(v6Global, computer->port()));
+                       NvAddress(v6Global, computer->port()), computer->serviceId());
             added = true;
-            break;
         }
     }
 
@@ -457,7 +474,7 @@ void ComputerManager::handleMdnsServiceResolved(MdnsPendingComputer* computer,
                         address.isInSubnet(QHostAddress("fc00::"), 7)) {
                     addNewHost(NvAddress(address, computer->port()),
                                true, computer->hostname(),
-                               NvAddress(v6Global, computer->port()));
+                               NvAddress(v6Global, computer->port()), computer->serviceId());
                     break;
                 }
             }
@@ -473,7 +490,7 @@ void ComputerManager::saveHost(NvComputer *computer)
     // If no serializable properties changed, don't bother saving hosts
     QMutexLocker lock(&m_DelayedFlushMutex);
     QReadLocker computerLock(&computer->lock);
-    if (!m_LastSerializedHosts.value(computer->uuid).isEqualSerialized(*computer)) {
+    if (!m_LastSerializedHosts.contains(computer->uuid) || !m_LastSerializedHosts.value(computer->uuid).isEqualSerialized(*computer)) {
         // Queue a request for a delayed flush to QSettings outside of the lock
         computerLock.unlock();
         lock.unlock();
@@ -483,6 +500,7 @@ void ComputerManager::saveHost(NvComputer *computer)
 
 void ComputerManager::handleComputerStateChanged(NvComputer* computer)
 {
+    {QReadLocker lock(&m_Lock);if(!computer || !m_KnownHosts.values().contains(computer) || (!computer->registered && computer->discoveryServices.isEmpty())) return;}
     emit computerStateChanged(computer);
 
     if (computer->pendingQuit && computer->currentGameId == 0) {
@@ -499,62 +517,23 @@ QVector<NvComputer*> ComputerManager::getComputers()
     QReadLocker lock(&m_Lock);
 
     // Return a sorted host list
-    auto hosts = QVector<NvComputer*>::fromList(m_KnownHosts.values());
-    std::stable_sort(hosts.begin(), hosts.end(), [](const NvComputer* host1, const NvComputer* host2) {
-        return host1->name.toLower() < host2->name.toLower();
-    });
-    return hosts;
-}
-
-class DeferredHostDeletionTask : public QRunnable
-{
-public:
-    DeferredHostDeletionTask(ComputerManager* cm, NvComputer* computer)
-        : m_Computer(computer),
-          m_ComputerManager(cm) {}
-
-    void run()
-    {
-        ComputerPollingEntry* pollingEntry;
-
-        // Only do the minimum amount of work while holding the writer lock.
-        // We must release it before calling saveHosts().
-        {
-            QWriteLocker lock(&m_ComputerManager->m_Lock);
-
-            pollingEntry = m_ComputerManager->m_PollEntries.take(m_Computer->uuid);
-
-            m_ComputerManager->m_KnownHosts.remove(m_Computer->uuid);
-        }
-
-        // Persist the new host list with this computer deleted
-        m_ComputerManager->saveHosts();
-
-        // Delete the polling entry first. This will stop all polling threads too.
-        delete pollingEntry;
-
-        // Delete cached box art
-        BoxArtManager::deleteBoxArt(m_Computer);
-
-        // Finally, delete the computer itself. This must be done
-        // last because the polling thread might be using it.
-        delete m_Computer;
+    QList<QPair<QString,NvComputer*>> names;
+    for(auto* host:m_KnownHosts) {
+        QReadLocker hostLock(&host->lock);
+        if(host->registered || !host->discoveryServices.isEmpty()) names.append({host->name.toCaseFolded(),host});
     }
-
-private:
-    NvComputer* m_Computer;
-    ComputerManager* m_ComputerManager;
-};
-
-void ComputerManager::deleteHost(NvComputer* computer)
-{
-    // Punt to a worker thread to avoid stalling the
-    // UI while waiting for the polling thread to die
-    QThreadPool::globalInstance()->start(new DeferredHostDeletionTask(this, computer));
+    lock.unlock();
+    std::stable_sort(names.begin(), names.end(), [](const auto& first,const auto& second) {
+        return first.first < second.first;
+    });
+    QVector<NvComputer*> hosts;hosts.reserve(names.size());
+    for(const auto& entry:names) hosts.append(entry.second);
+    return hosts;
 }
 
 void ComputerManager::renameHost(NvComputer* computer, QString name)
 {
+    registerHost(computer->uuid);
     {
         QWriteLocker lock(&computer->lock);
 
@@ -644,6 +623,7 @@ private:
 
 void ComputerManager::pairHost(NvComputer* computer, QString pin)
 {
+    registerHost(computer->uuid);
     // Punt to a worker thread to avoid stalling the
     // UI while waiting for pairing to complete
     PendingPairingTask* pairing = new PendingPairingTask(this, computer, pin);
@@ -733,6 +713,9 @@ void ComputerManager::stopPollingAsync()
     for (ComputerPollingEntry* entry : std::as_const(m_PollEntries)) {
         entry->interrupt();
     }
+    clearDiscoveryStateLocked();
+    lock.unlock();
+    emit hostsChanged();
 }
 
 void ComputerManager::addNewHostManually(QString address)
@@ -756,14 +739,18 @@ class PendingAddTask : public QObject, public QRunnable
     Q_OBJECT
 
 public:
-    PendingAddTask(ComputerManager* computerManager, QString name, NvAddress address, NvAddress mdnsIpv6Address, bool mdns)
+    PendingAddTask(ComputerManager* computerManager, QString name, NvAddress address, NvAddress mdnsIpv6Address, bool mdns, QString serviceId)
         : m_ComputerManager(computerManager),
           m_Name(name),
           m_Address(address),
           m_MdnsIpv6Address(mdnsIpv6Address),
           m_Mdns(mdns),
+          m_ServiceId(serviceId),
           m_AboutToQuit(false)
     {
+        {QReadLocker lock(&computerManager->m_Lock);
+         m_RegistrationVersion=computerManager->m_RegistrationRevision;
+         m_DiscoveryVersion=computerManager->m_DiscoveryVersions.value(serviceId);}
         connect(this, &PendingAddTask::computerAddCompleted,
                 computerManager, &ComputerManager::computerAddCompleted);
         connect(this, &PendingAddTask::computerStateChanged,
@@ -801,8 +788,9 @@ private:
                 serverInfo = http.getServerInfo(NvHTTP::NVLL_VERBOSE);
             } catch (const QtNetworkReplyException& e) {
                 if (e.getError() == QNetworkReply::ServiceUnavailableError) {
-                    qWarning() << "Retrying request in 5 seconds after ServiceUnavailableError";
-                    QThread::sleep(5);
+                    const auto delay=qBound(0,QSettings().value("workspace/discoveryRetryMs",5000).toInt(),60000);
+                    qWarning() << "Retrying request after ServiceUnavailableError in"<<delay<<"ms";
+                    QThread::msleep(delay);
                     serverInfo = http.getServerInfo(NvHTTP::NVLL_VERBOSE);
                     qInfo() << "Retry successful";
                 }
@@ -871,20 +859,32 @@ private:
             QReadLocker lock(&m_ComputerManager->m_Lock);
             existingComputer = m_ComputerManager->m_KnownHosts.value(newComputer->uuid);
             if (existingComputer != nullptr) {
+                QReadLocker hostLock(&existingComputer->lock);
                 http.setServerCert(existingComputer->serverCert);
             }
         }
 
+        if(!existingComputer) {
+            QReadLocker lock(&m_ComputerManager->m_Lock);
+            http.setServerCert(m_ComputerManager->m_TrustedCertificates.value(newComputer->uuid));
+        }
         // Fetch serverinfo again over HTTPS with the pinned cert
-        if (existingComputer != nullptr) {
+        if (existingComputer != nullptr || !http.serverCert().isNull()) {
             Q_ASSERT(http.httpsPort() != 0);
             serverInfo = fetchServerInfo(http);
             if (serverInfo.isEmpty()) {
+                delete newComputer;
                 return;
             }
 
             // Update the polled computer with the HTTPS information
             NvComputer httpsComputer(http, serverInfo);
+            if(httpsComputer.uuid != newComputer->uuid) {
+                qWarning()<<"Host identity mismatch at"<<m_Address.toString();delete newComputer;
+                if(!m_Mdns) emit computerAddCompleted(false,false);
+                return;
+            }
+            newComputer->serverCert=http.serverCert();
             newComputer->update(httpsComputer);
         }
 
@@ -908,27 +908,28 @@ private:
         }
 
         {
-            // Check if this PC already exists using opportunistic read lock
-            m_ComputerManager->m_Lock.lockForRead();
-            NvComputer* existingComputer = m_ComputerManager->m_KnownHosts.value(newComputer->uuid);
-
-            // If it doesn't already exist, convert to a write lock in preparation for updating.
-            //
-            // NB: ComputerManager's lock protects the host map itself, not the elements inside.
-            // Those are protected by their individual locks. Since we only mutate the map itself
-            // when the PC doesn't exist, we need the lock in write-mode for that case only.
-            if (existingComputer == nullptr) {
+            m_ComputerManager->m_Lock.lockForWrite();
+            if((m_Mdns && (!m_ComputerManager->m_DiscoveryServices.contains(m_ServiceId) ||
+                          m_ComputerManager->m_DiscoveryVersions.value(m_ServiceId)!=m_DiscoveryVersion)) ||
+               (!m_Mdns && m_ComputerManager->m_UnregisteredVersions.value(newComputer->uuid)>m_RegistrationVersion)) {
                 m_ComputerManager->m_Lock.unlock();
-                m_ComputerManager->m_Lock.lockForWrite();
-
-                // Since we had to unlock to lock for write, someone could have raced and added
-                // this PC before us. We have to check again whether it already exists.
-                existingComputer = m_ComputerManager->m_KnownHosts.value(newComputer->uuid);
+                delete newComputer;
+                if (!m_Mdns) emit computerAddCompleted(false, false);
+                return;
             }
+            NvComputer* existingComputer=m_ComputerManager->m_KnownHosts.value(newComputer->uuid);
 
             if (existingComputer != nullptr) {
                 // Fold it into the existing PC
                 bool changed = existingComputer->update(*newComputer);
+                {
+                    QWriteLocker hostLock(&existingComputer->lock);
+                    if(!m_Mdns && !existingComputer->registered) {existingComputer->registered=true;changed=true;}
+                    if(m_Mdns && !existingComputer->discoveryServices.contains(m_ServiceId)) {
+                        existingComputer->discoveryServices.insert(m_ServiceId);changed=true;
+                    }
+                }
+                m_ComputerManager->startPollingComputer(existingComputer);
                 delete newComputer;
 
                 // Drop the lock before notifying
@@ -946,6 +947,8 @@ private:
                 }
             }
             else {
+                newComputer->registered=!m_Mdns;
+                if(m_Mdns) newComputer->discoveryServices.insert(m_ServiceId);
                 // Store this in our active sets
                 m_ComputerManager->m_KnownHosts[newComputer->uuid] = newComputer;
 
@@ -973,14 +976,17 @@ private:
     NvAddress m_Address;
     NvAddress m_MdnsIpv6Address;
     bool m_Mdns;
+    QString m_ServiceId;
+    quint64 m_RegistrationVersion = 0;
+    quint64 m_DiscoveryVersion = 0;
     bool m_AboutToQuit;
 };
 
-void ComputerManager::addNewHost(NvAddress address, bool mdns, QString name, NvAddress mdnsIpv6Address)
+void ComputerManager::addNewHost(NvAddress address, bool mdns, QString name, NvAddress mdnsIpv6Address, QString serviceId)
 {
     // Punt to a worker thread to avoid stalling the
     // UI while waiting for serverinfo query to complete
-    PendingAddTask* addTask = new PendingAddTask(this, name, address, mdnsIpv6Address, mdns);
+    PendingAddTask* addTask = new PendingAddTask(this, name, address, mdnsIpv6Address, mdns, serviceId);
     QThreadPool::globalInstance()->start(addTask);
 }
 

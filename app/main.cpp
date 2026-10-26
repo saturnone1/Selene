@@ -45,6 +45,7 @@
 #include "cli/startstream.h"
 #include "cli/pair.h"
 #include "cli/commandlineparser.h"
+#include "workspace/workspacestreamlauncher.h"
 #include "path.h"
 #include "utils.h"
 #include "gui/computermodel.h"
@@ -984,11 +985,16 @@ int main(int argc, char *argv[])
         qputenv("QT_QUICK_CONTROLS_MATERIAL_PRIMARY", "#3F51B5");
     }
 
-    QQmlApplicationEngine engine;
+    const bool embeddedStream=commandLineParserResult==GlobalCommandLineParser::StreamRequested && qEnvironmentVariableIsSet("MOONLIGHT_WORKSPACE_SERVER");
+    std::unique_ptr<WorkspaceStreamLauncher> workspaceStream;
+    std::unique_ptr<QQmlApplicationEngine> engine;
+    if(!embeddedStream) engine=std::make_unique<QQmlApplicationEngine>();
     QString initialView;
-    engine.rootContext()->setContextProperty("workspaceWorker", qEnvironmentVariableIsSet("MOONLIGHT_WORKSPACE_SERVER"));
-    engine.rootContext()->setContextProperty("openWorkspaceAtStart", commandLineParserResult == GlobalCommandLineParser::WorkspaceRequested);
-    bool hasGUI = true;
+    if(engine) {
+        engine->rootContext()->setContextProperty("workspaceWorker", qEnvironmentVariableIsSet("MOONLIGHT_WORKSPACE_SERVER"));
+        engine->rootContext()->setContextProperty("openWorkspaceAtStart", commandLineParserResult == GlobalCommandLineParser::WorkspaceRequested);
+    }
+    bool hasGUI = !embeddedStream;
 
     switch (commandLineParserResult) {
     case GlobalCommandLineParser::NormalStartRequested:
@@ -1003,8 +1009,13 @@ int main(int argc, char *argv[])
             streamParser.parse(app.arguments(), preferences);
             QString host    = streamParser.getHost();
             QString appName = streamParser.getAppName();
+            if(embeddedStream) {
+                app.setQuitOnLastWindowClosed(false);
+                workspaceStream=std::make_unique<WorkspaceStreamLauncher>(host,appName,preferences,&app);
+                break;
+            }
             auto launcher   = new CliStartStream::Launcher(host, appName, preferences, &app);
-            engine.rootContext()->setContextProperty("launcher", launcher);
+            engine->rootContext()->setContextProperty("launcher", launcher);
             break;
         }
     case GlobalCommandLineParser::QuitRequested:
@@ -1013,7 +1024,7 @@ int main(int argc, char *argv[])
             QuitCommandLineParser quitParser;
             quitParser.parse(app.arguments());
             auto launcher = new CliQuitStream::Launcher(quitParser.getHost(), &app);
-            engine.rootContext()->setContextProperty("launcher", launcher);
+            engine->rootContext()->setContextProperty("launcher", launcher);
             break;
         }
     case GlobalCommandLineParser::PairRequested:
@@ -1022,7 +1033,7 @@ int main(int argc, char *argv[])
             PairCommandLineParser pairParser;
             pairParser.parse(app.arguments());
             auto launcher = new CliPair::Launcher(pairParser.getHost(), pairParser.getPredefinedPin(), &app);
-            engine.rootContext()->setContextProperty("launcher", launcher);
+            engine->rootContext()->setContextProperty("launcher", launcher);
             break;
         }
     case GlobalCommandLineParser::ListRequested:
@@ -1037,12 +1048,12 @@ int main(int argc, char *argv[])
     }
 
     if (hasGUI) {
-        engine.rootContext()->setContextProperty("initialView", initialView);
-        engine.rootContext()->setContextProperty("runConfigChecks", commandLineParserResult == GlobalCommandLineParser::NormalStartRequested);
+        engine->rootContext()->setContextProperty("initialView", initialView);
+        engine->rootContext()->setContextProperty("runConfigChecks", commandLineParserResult == GlobalCommandLineParser::NormalStartRequested);
 
         // Load the main.qml file
-        engine.load(QUrl(QStringLiteral("qrc:/gui/main.qml")));
-        if (engine.rootObjects().isEmpty())
+        engine->load(QUrl(QStringLiteral("qrc:/gui/main.qml")));
+        if (engine->rootObjects().isEmpty())
             return -1;
     }
 

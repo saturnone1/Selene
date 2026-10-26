@@ -1,4 +1,5 @@
 #pragma once
+#include <QSet>
 
 #include "nvhttp.h"
 #include "nvaddress.h"
@@ -108,6 +109,9 @@ public:
     NvAddress manualAddress;
     QByteArray macAddress;
     QString name;
+    QString reportedName;
+    bool registered = true;
+    QSet<QString> discoveryServices;
     bool hasCustomName;
     QString uuid;
     QSslCertificate serverCert;

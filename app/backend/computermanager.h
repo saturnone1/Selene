@@ -49,10 +49,13 @@ public:
     explicit MdnsPendingComputer(const QSharedPointer<QMdnsEngine::Server> server,
                                  const QMdnsEngine::Service& service)
         : m_Hostname(service.hostname()),
+          m_ServiceId(service.name() + '.' + service.type()),
           m_Port(service.port()),
           m_ServerWeak(server),
           m_Resolver(nullptr)
     {
+        m_ResolveTimeoutMs=qBound(200,QSettings().value("workspace/discoveryTimeoutMs",2000).toInt(),30000);
+        m_Retries=qBound(0,QSettings().value("workspace/discoveryRetries",10).toInt(),30);
         // Start resolving
         resolve();
     }
@@ -71,6 +74,7 @@ public:
     {
         return m_Port;
     }
+    QString serviceId() const { return QString::fromUtf8(m_ServiceId); }
 
 private slots:
     void handleResolvedTimeout()
@@ -84,6 +88,7 @@ private slots:
             else {
                 qWarning() << "Giving up on resolving" << hostname() << "after repeated failures";
                 cleanup();
+                emit resolutionFailed(this);
             }
         }
         else {
@@ -99,6 +104,7 @@ private slots:
 
 signals:
     void resolvedHost(MdnsPendingComputer*,QVector<QHostAddress>&);
+    void resolutionFailed(MdnsPendingComputer*);
 
 private:
     void cleanup()
@@ -126,16 +132,18 @@ private:
         m_Resolver = new QMdnsEngine::Resolver(m_Server.data(), m_Hostname);
         connect(m_Resolver, &QMdnsEngine::Resolver::resolved,
                 this, &MdnsPendingComputer::handleResolvedAddress);
-        QTimer::singleShot(2000, this, &MdnsPendingComputer::handleResolvedTimeout);
+        QTimer::singleShot(m_ResolveTimeoutMs, this, &MdnsPendingComputer::handleResolvedTimeout);
     }
 
     QByteArray m_Hostname;
+    QByteArray m_ServiceId;
     uint16_t m_Port;
     QWeakPointer<QMdnsEngine::Server> m_ServerWeak;
     QSharedPointer<QMdnsEngine::Server> m_Server;
     QMdnsEngine::Resolver* m_Resolver;
     QVector<QHostAddress> m_Addresses;
     int m_Retries = 10;
+    int m_ResolveTimeoutMs = 2000;
 };
 
 class ComputerPollingEntry
@@ -219,6 +227,7 @@ class ComputerManager : public QObject
     friend class PendingAddTask;
     friend class PendingPairingTask;
     friend class DelayedFlushThread;
+    friend class WorkspaceWindowTests;
 
 public:
     explicit ComputerManager(StreamingPreferences* prefs);
@@ -233,7 +242,11 @@ public:
 
     Q_INVOKABLE void openWorkspace(QWindow* legacyWindow);
 
-    void addNewHost(NvAddress address, bool mdns, QString name = QString(), NvAddress mdnsIpv6Address = NvAddress());
+    void addNewHost(NvAddress address, bool mdns, QString name = QString(), NvAddress mdnsIpv6Address = NvAddress(), QString serviceId = QString());
+    void registerHost(const QString& uuid);
+    void configureDiscovery(bool enabled, int intervalSeconds);
+    void refreshDiscovery();
+    int discoveryInterval() const;
 
     QString generatePinString();
 
@@ -243,7 +256,7 @@ public:
 
     QVector<NvComputer*> getComputers();
 
-    // computer is deleted inside this call
+    // Unregister while keeping verified pairing trust and safe object lifetime.
     void deleteHost(NvComputer* computer);
 
     void renameHost(NvComputer* computer, QString name);
@@ -252,6 +265,9 @@ public:
 
 signals:
     void computerStateChanged(NvComputer* computer);
+    void hostsChanged();
+    void hostUnregistered(QString uuid);
+    void hostPersistenceError(QString error);
 
     void pairingCompleted(NvComputer* computer, QString error);
 
@@ -274,12 +290,22 @@ private:
     QHostAddress getBestGlobalAddressV6(QVector<QHostAddress>& addresses);
 
     void startPollingComputer(NvComputer* computer);
+    void startDiscovery();
+    void discoveryServiceChanged(const QMdnsEngine::Service& service);
+    void discoveryServiceRemoved(const QMdnsEngine::Service& service);
+    void clearDiscoveryStateLocked();
 
     StreamingPreferences* m_Prefs;
     QPointer<WorkspaceWindow> m_Workspace;
     int m_PollingRef;
     QReadWriteLock m_Lock;
     QMap<QString, NvComputer*> m_KnownHosts;
+    QHash<QString, QSslCertificate> m_TrustedCertificates;
+    QSet<QString> m_DiscoveryServices;
+    QHash<QString, quint64> m_DiscoveryVersions;
+    quint64 m_DiscoveryRevision = 0;
+    QHash<QString, quint64> m_UnregisteredVersions;
+    quint64 m_RegistrationRevision = 0;
     QMap<QString, ComputerPollingEntry*> m_PollEntries;
     QHash<QString, NvComputer> m_LastSerializedHosts; // Protected by m_DelayedFlushMutex
     QSharedPointer<QMdnsEngine::Server> m_MdnsServer;

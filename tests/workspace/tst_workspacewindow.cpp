@@ -1,3 +1,4 @@
+#define SDL_MAIN_HANDLED
 #include <QtTest>
 #include "workspace/workspacewindow.h"
 #include "workspace/workspacestate.h"
@@ -29,11 +30,35 @@
 #include <QDir>
 #include <QFileInfo>
 #include <QDialog>
+#include <QTableWidget>
+#include <QLineEdit>
+#include <QListWidget>
+#include <QThreadPool>
+#include <QTcpServer>
+#include <QTcpSocket>
+#include <QLocalServer>
+#include <QLocalSocket>
+#include "workspace/workspaceworker.h"
+#include "backend/identitymanager.h"
+#include <qmdnsengine/abstractserver.h>
+#include <qmdnsengine/browser.h>
+#include <qmdnsengine/record.h>
+#include <qmdnsengine/message.h>
+#include <qmdnsengine/dns.h>
+#include <qmdnsengine/service.h>
 #include "workspace/workspaceappearance.h"
 #include "workspace/workspacesplitter.h"
 
 // The production main owns this flag; UI tests use synchronous logging.
 QAtomicInt g_AsyncLoggingEnabled{0};
+
+class FixtureDnsServer : public QMdnsEngine::AbstractServer {
+public:
+    int queries=0;
+    void sendMessage(const QMdnsEngine::Message&) override {++queries;}
+    void sendMessageToAll(const QMdnsEngine::Message&) override {++queries;}
+    void deliver(const QMdnsEngine::Message& message) {emit messageReceived(message);}
+};
 
 class WorkspaceWindowTests : public QObject {
     Q_OBJECT
@@ -41,6 +66,19 @@ class WorkspaceWindowTests : public QObject {
     std::unique_ptr<ComputerManager> m_Manager;
     std::unique_ptr<WorkspaceWindow> m_Window;
     QString m_First;
+    NvComputer* fixtureHost(const QString& id,const QString& address,bool registered=true,bool discovered=false,bool online=true,bool paired=true) {
+        QSettings values(m_Directory->filePath(id+".ini"),QSettings::IniFormat);
+        values.setValue("hostname","MSS");values.setValue("uuid",id);
+        auto* host=new NvComputer(values);
+        host->activeAddress=NvAddress(address,47989);host->localAddress=host->activeAddress;
+        host->state=online?NvComputer::CS_ONLINE:NvComputer::CS_OFFLINE;
+        host->pairState=paired?NvComputer::PS_PAIRED:NvComputer::PS_NOT_PAIRED;
+        host->registered=registered;
+        if(discovered) host->discoveryServices.insert("fixture._nvstream._tcp.local.");
+        host->serverCert=QSslCertificate(IdentityManager::get()->getCertificate());
+        {QWriteLocker lock(&m_Manager->m_Lock);m_Manager->m_KnownHosts.insert(id,host);}
+        return host;
+    }
     void settle() { QCoreApplication::processEvents(); QTest::qWait(20); }
     QStringList selectedFrames() {
         QStringList result;
@@ -459,6 +497,235 @@ class WorkspaceWindowTests : public QObject {
         QCOMPARE(WorkspaceSplitter::proportions(root),(QList<int>{35,65}));
         QTest::mouseDClick(root->handle(1),Qt::LeftButton);
         QCOMPARE(WorkspaceSplitter::proportions(root),(QList<int>{1,1}));
+    }
+    void sameNameHostsShowDistinctAddressesAndKeepRealNameAfterAlias() {
+        auto* first=fixtureHost("host-a","10.90.0.21");
+        fixtureHost("host-b","10.90.0.22");
+        m_Window->refreshHosts();
+        QCOMPARE(m_Window->m_HostList->count(),2);
+        QVERIFY(m_Window->m_HostList->item(0)->text().contains("10.90.0.21"));
+        QVERIFY(m_Window->m_HostList->item(1)->text().contains("10.90.0.22"));
+        QVERIFY(m_Window->m_HostSelector->itemText(1)!=m_Window->m_HostSelector->itemText(2));
+        m_Manager->renameHost(first,tr("업무 A"));
+        QCOMPARE(first->reportedName,QString("MSS"));
+        bool aliasFound=false;
+        for(const auto& row:m_Window->hostRows())
+            if(row.toObject()["id"]=="host-a") aliasFound=row.toObject()["name"].toString()==tr("업무 A");
+        QVERIFY(aliasFound);
+        QVERIFY(m_Window->m_HostList->item(0)->toolTip().contains("MSS"));
+    }
+    void unregisterCancelsEarlierManualAddButAllowsLaterExplicitRegistration() {
+        auto* host=fixtureHost("cancelled-add","127.0.0.1");host->serverCert=QSslCertificate();
+        QTcpServer server;QVERIFY(server.listen(QHostAddress::LocalHost));
+        int requests=0;
+        connect(&server,&QTcpServer::newConnection,this,[&]{while(auto* socket=server.nextPendingConnection()) {
+            connect(socket,&QTcpSocket::readyRead,this,[&,socket]{
+                if(!socket->readAll().contains("GET"))return;
+                if(++requests==1)m_Manager->deleteHost(host);
+                const QByteArray body="<root status_code=\"200\"><hostname>MSS</hostname><uniqueid>cancelled-add</uniqueid><appversion>7.1.0.0</appversion><GfeVersion>3.26.0.0</GfeVersion><HttpsPort>47984</HttpsPort><LocalIP>127.0.0.1</LocalIP><PairStatus>0</PairStatus><state>SUNSHINE_SERVER_FREE</state><currentgame>0</currentgame></root>";
+                socket->write("HTTP/1.1 200 OK\r\nContent-Length: "+QByteArray::number(body.size())+"\r\nConnection: close\r\n\r\n"+body);socket->disconnectFromHost();
+            });connect(socket,&QTcpSocket::disconnected,socket,&QObject::deleteLater);
+        }});
+        QSignalSpy cancelled(m_Manager.get(),&ComputerManager::computerAddCompleted);
+        m_Manager->addNewHostManually("127.0.0.1:"+QString::number(server.serverPort()));
+        QTRY_VERIFY(requests>=2);QTest::qWait(40);
+        QTRY_COMPARE(cancelled.count(),1);QVERIFY(!cancelled.first().first().toBool());
+        QVERIFY(!host->registered);QCOMPARE(m_Window->m_HostList->count(),0);
+        QSignalSpy completed(m_Manager.get(),&ComputerManager::computerAddCompleted);
+        m_Manager->addNewHostManually("127.0.0.1:"+QString::number(server.serverPort()));
+        QTRY_VERIFY(completed.count()>0);QVERIFY(host->registered);
+    }
+    void stoppingDiscoveryClearsCandidateMembershipAndRejectsOldVersion() {
+        auto* candidate=fixtureHost("candidate","10.90.0.23",false,true);
+        QMdnsEngine::Service service;service.setName("old");service.setType("_nvstream._tcp.local.");service.setHostname("missing.invalid.");service.setPort(47989);
+        m_Manager->m_MdnsServer.reset(new QMdnsEngine::Server);
+        m_Manager->discoveryServiceChanged(service);
+        QVERIFY(!m_Manager->m_DiscoveryVersions.isEmpty());
+        m_Manager->stopPollingAsync();
+        QVERIFY(candidate->discoveryServices.isEmpty());QVERIFY(m_Manager->m_DiscoveryVersions.isEmpty());QVERIFY(m_Manager->m_DiscoveryServices.isEmpty());
+        QCOMPARE(m_Manager->getComputers().size(),0);
+        m_Manager->startPolling();QCOMPARE(m_Manager->getComputers().size(),0);
+    }
+    void nativeStreamHostFitsNegotiatedAspectInsteadOfRequestedAspect() {
+#ifdef Q_OS_WIN32
+        QWidget window;window.setAttribute(Qt::WA_NativeWindow);
+        m_Window->handleMessage(m_Window->m_Runtimes.value(m_First),{{"event","window"},{"nativeId",QString::number(window.winId())},{"videoWidth",1024},{"videoHeight",768}});
+        for(const QSize size:{QSize(900,900),QSize(1500,800)}) {
+            m_Window->resize(size);settle();
+            auto* surface=m_Window->findChild<QWidget*>("streamSurface");QVERIFY(surface);
+            auto* native=surface->findChild<QWidget*>("streamNativeHost");QVERIFY(native);
+            QCOMPARE(native->size(),QSize(1024,768).scaled(surface->size(),Qt::KeepAspectRatio));
+        }
+#endif
+    }
+    void eventDrivenIpcPreservesBurstOrderAndStopsWithoutPolling() {
+        QLocalServer server;QVERIFY(server.listen("ipc-review-"+QUuid::createUuid().toString(QUuid::WithoutBraces)));
+        WorkspaceWorker worker(nullptr);worker.m_Server=server.serverName();worker.m_Token="fixture";worker.start();
+        QTRY_VERIFY(server.hasPendingConnections());auto* socket=server.nextPendingConnection();
+        QTRY_VERIFY(socket->canReadLine());QCOMPARE(QJsonDocument::fromJson(socket->readLine()).object()["event"].toString(),QString("hello"));
+        for(int i=0;i<100;++i)worker.send({{"sequence",i}});
+        QByteArray received;
+        QTRY_VERIFY_WITH_TIMEOUT(([&]{received+=socket->readAll();return received.count('\n')==100;})(),3000);
+        const auto messages=received.trimmed().split('\n');QCOMPARE(messages.size(),100);
+        for(int i=0;i<100;++i)QCOMPARE(QJsonDocument::fromJson(messages[i]).object()["sequence"].toInt(),i);
+        worker.stop();QVERIFY(!worker.isRunning());socket->deleteLater();
+    }
+    void unregisterUpdatesListOnceAndDropsStalePollingNotifications() {
+        auto* first=fixtureHost("host-a","10.90.0.21");fixtureHost("host-b","10.90.0.22");
+        m_Window->refreshHosts();
+        QSignalSpy removed(m_Manager.get(),&ComputerManager::hostUnregistered);
+        m_Manager->deleteHost(first);m_Manager->deleteHost(first);
+        QCOMPARE(removed.count(),1);
+        QCOMPARE(m_Window->m_HostList->count(),1);
+        QSignalSpy changed(m_Manager.get(),&ComputerManager::computerStateChanged);
+        m_Manager->handleComputerStateChanged(first);
+        QCOMPARE(changed.count(),0);
+        QTRY_COMPARE(QSettings().value("hosts/size").toInt(),1);
+        QCOMPARE(m_Manager->m_KnownHosts.value("host-a"),first);
+    }
+    void unregisterDiscoveredHostMovesToCandidateListAndCanBeRegisteredAgain() {
+        auto* host=fixtureHost("host-a","10.90.0.21",true,true);
+        const auto certificate=host->serverCert;
+        m_Window->refreshHosts();
+        m_Manager->deleteHost(host);
+        QCOMPARE(m_Window->m_HostList->count(),0);
+        QCOMPARE(m_Window->m_DiscoveredHostList->count(),1);
+        QCOMPARE(m_Manager->getComputers().size(),1);
+        QCOMPARE(host->serverCert,certificate);
+        m_Window->m_DiscoveredHostList->setCurrentRow(0);
+        QVERIFY(m_Window->m_HostAction->isEnabled());
+        m_Manager->registerHost(host->uuid);
+        QCOMPARE(m_Window->m_HostList->count(),1);
+        QCOMPARE(m_Window->m_DiscoveredHostList->count(),0);
+        QTRY_COMPARE(QSettings().value("hosts/size").toInt(),1);
+    }
+    void candidatesAreNotPersistedAndVerifiedTrustSurvivesUnregisterRestart() {
+        auto* saved=fixtureHost("host-a","10.90.0.21");fixtureHost("host-b","10.90.0.22",false,true);
+        m_Window->refreshHosts();
+        m_Manager->renameHost(saved,"Alias");
+        QTRY_COMPARE(QSettings().value("hosts/size").toInt(),1);
+        const auto certificate=saved->serverCert;
+        m_Manager->deleteHost(saved);
+        QTRY_COMPARE(QSettings().value("hosts/size").toInt(),0);
+        m_Window.reset();m_Manager.reset();
+        m_Manager=std::make_unique<ComputerManager>(StreamingPreferences::get());
+        QCOMPARE(m_Manager->getComputers().size(),0);
+        QCOMPARE(m_Manager->m_TrustedCertificates.value("host-a"),certificate);
+    }
+    void hostSearchFiltersAndFavoritesDoNotChangePaneTargets() {
+        for(int i=1;i<=40;++i) fixtureHost(QString("host-%1").arg(i,2,10,QChar('0')),QString("10.90.0.%1").arg(i),true,false,i%3!=0,i%3==1);
+        m_Window->refreshHosts();const auto panes=m_Window->m_Draft["panes"];
+        QCOMPARE(m_Window->m_HostList->count(),40);
+        m_Window->m_HostSearch->setText("10.90.0.35:");
+        QCOMPARE(m_Window->m_HostList->count(),1);
+        m_Window->m_HostSearch->clear();
+        m_Window->toggleHostFavorite("host-35");
+        m_Window->m_HostFilter->setCurrentIndex(m_Window->m_HostFilter->findData("favorites"));
+        QCOMPARE(m_Window->m_HostList->count(),1);
+        QCOMPARE(m_Window->m_HostList->item(0)->data(Qt::UserRole).toString(),QString("host-35"));
+        QVERIFY(QSettings().value("workspace/hostFavorites").toStringList().contains("host-35"));
+        m_Window->m_HostFilter->setCurrentIndex(m_Window->m_HostFilter->findData("offline"));
+        QCOMPARE(m_Window->m_HostList->count(),13);
+        m_Window->m_HostFilter->setCurrentIndex(m_Window->m_HostFilter->findData("all"));
+        auto* item=m_Window->m_HostList->item(0);m_Window->refreshHosts();
+        QCOMPARE(m_Window->m_HostList->item(0),item);
+        QCOMPARE(m_Window->m_Draft["panes"],panes);
+    }
+    void discoverySettingsApplyWithoutRestartAndIgnoreRetiredCandidates() {
+        fixtureHost("host-a","10.90.0.21");fixtureHost("host-b","10.90.0.22",false,true);
+        m_Window->refreshHosts();
+        m_Manager->configureDiscovery(false,7);
+        QCOMPARE(m_Manager->discoveryInterval(),7);
+        QVERIFY(!StreamingPreferences::get()->enableMdns);
+        QCOMPARE(m_Window->m_HostList->count(),1);
+        QCOMPARE(m_Window->m_DiscoveredHostList->count(),0);
+    }
+    void hostManagerShowsAddressesAndFiltersWithoutChangingWorkspace() {
+        fixtureHost("host-a","10.90.0.21");fixtureHost("host-b","10.90.0.22",false,true);
+        const auto state=m_Window->m_Draft;
+        for(const QString theme:{QString("light"),QString("dark")}) {
+        QSettings().setValue("workspace/appearance/theme",theme);m_Window->applyAppearance();
+        QTimer::singleShot(0,[this,theme]{
+            auto* dialog=m_Window->findChild<QDialog*>("hostManagerDialog");QVERIFY(dialog);
+            QTimer::singleShot(1000,dialog,&QDialog::accept);
+            auto* table=dialog->findChild<QTableWidget*>("hostTable");QVERIFY(table);QCOMPARE(table->rowCount(),2);
+            table->ensurePolished();
+            QCOMPARE(table->palette().color(QPalette::Text),QColor(WorkspaceAppearance::colors(theme=="dark").text));
+            QCOMPARE(table->palette().color(QPalette::Base),QColor(WorkspaceAppearance::colors(theme=="dark").surface));
+            table->selectRow(0);
+            auto* originalItem=table->item(0,0);
+            const auto selectedId=originalItem->data(Qt::UserRole).toString();
+            NvComputer* selectedHost=nullptr;
+            for(auto* host:m_Manager->getComputers())if(host->uuid==selectedId)selectedHost=host;
+            QVERIFY(selectedHost);
+            {QWriteLocker lock(&selectedHost->lock);selectedHost->state=NvComputer::CS_OFFLINE;}
+            emit m_Manager->computerStateChanged(selectedHost);
+            QTRY_VERIFY(table->item(0,4)->text().contains(tr("오프라인")));
+            QCOMPARE(table->item(0,0),originalItem);
+            QCOMPARE(table->currentRow(),0);
+            auto* search=dialog->findChild<QLineEdit*>();QVERIFY(search);search->setText("10.90.0.22");QCOMPARE(table->rowCount(),1);
+            QCOMPARE(table->item(0,3)->text(),QString("10.90.0.22:47989"));dialog->accept();
+        });
+        m_Window->showHostManager();
+        QCOMPARE(m_Window->m_Draft,state);
+        }
+    }
+    void streamWorkersCannotRewriteHostRegistry() {
+        auto* host=fixtureHost("host-a","10.90.0.21");
+        qputenv("MOONLIGHT_WORKSPACE_SERVER","isolated-test");
+        m_Manager->deleteHost(host);m_Manager->registerHost(host->uuid);
+        qunsetenv("MOONLIGHT_WORKSPACE_SERVER");
+        QVERIFY(!QSettings().contains("hosts/size"));
+    }
+    void discoveryRefreshReconcilesCachedAdvertisementsAndUsesConfiguredInterval() {
+        FixtureDnsServer server;
+        const QByteArray type="_nvstream._tcp.local.",fqdn="MSS."+type;
+        QMdnsEngine::Browser browser(&server,type);
+        int added=0,updated=0;
+        connect(&browser,&QMdnsEngine::Browser::serviceAdded,this,[&]{++added;});
+        connect(&browser,&QMdnsEngine::Browser::serviceUpdated,this,[&]{++updated;});
+        QMdnsEngine::Record ptr;ptr.setName(type);ptr.setType(QMdnsEngine::PTR);ptr.setTarget(fqdn);ptr.setTtl(120);
+        QMdnsEngine::Record srv;srv.setName(fqdn);srv.setType(QMdnsEngine::SRV);srv.setTarget("MSS.local.");srv.setPort(47989);srv.setTtl(120);
+        QMdnsEngine::Message message;message.setResponse(true);message.addRecord(ptr);message.addRecord(srv);
+        server.deliver(message);server.deliver(message);
+        QCOMPARE(added,1);QCOMPARE(updated,0);
+        browser.refresh();QCOMPARE(added,1);QCOMPARE(updated,1);
+        browser.setQueryInterval(1000);
+        const int queries=server.queries;
+        QTRY_VERIFY_WITH_TIMEOUT(server.queries>queries,1600);
+    }
+    void workerLoadsVerifiedTargetWithoutWaitingForSharedRegistry() {
+        auto* host=fixtureHost("snapshot-only","10.90.0.22");
+        const auto file=m_Directory->filePath("worker.ini");
+        {QSettings snapshot(file,QSettings::IniFormat);snapshot.beginWriteArray("hosts",1);snapshot.setArrayIndex(0);host->serialize(snapshot,true);snapshot.endArray();snapshot.sync();}
+        qputenv("MOONLIGHT_WORKSPACE_HOST_FILE",file.toUtf8());
+        qputenv("MOONLIGHT_WORKSPACE_SERVER","isolated-test");
+        auto worker=std::make_unique<ComputerManager>(StreamingPreferences::get());
+        qunsetenv("MOONLIGHT_WORKSPACE_HOST_FILE");
+        qunsetenv("MOONLIGHT_WORKSPACE_SERVER");
+        QCOMPARE(worker->getComputers().size(),1);
+        QCOMPARE(worker->getComputers()[0]->uuid,QString("snapshot-only"));
+        QCOMPARE(worker->getComputers()[0]->serverCert,host->serverCert);
+        QVERIFY(!QSettings().contains("hosts/size"));
+    }
+    void failedDiscoveryResolutionCanRetryAndChangedEndpointsReplacePendingWork() {
+        m_Manager->m_MdnsServer.reset(new QMdnsEngine::Server);
+        QMdnsEngine::Service service;service.setName("fixture");service.setType("_nvstream._tcp.local.");
+        service.setHostname("missing.invalid.");service.setPort(47989);
+        m_Manager->discoveryServiceChanged(service);
+        QCOMPARE(m_Manager->m_PendingResolution.size(),1);
+        m_Manager->discoveryServiceChanged(service);
+        QCOMPARE(m_Manager->m_PendingResolution.size(),1);
+        service.setPort(48000);m_Manager->discoveryServiceChanged(service);
+        QCOMPARE(m_Manager->m_PendingResolution.size(),1);
+        QCOMPARE(m_Manager->m_PendingResolution[0]->port(),quint16(48000));
+        auto* pending=m_Manager->m_PendingResolution[0];
+        for(int i=0;i<11;++i) QVERIFY(QMetaObject::invokeMethod(pending,"handleResolvedTimeout",Qt::DirectConnection));
+        QCOMPARE(m_Manager->m_PendingResolution.size(),0);
+        m_Manager->discoveryServiceChanged(service);
+        QCOMPARE(m_Manager->m_PendingResolution.size(),1);
+        m_Manager->discoveryServiceRemoved(service);
+        QCOMPARE(m_Manager->m_PendingResolution.size(),0);
     }
     void cancelNewPaneRestoresSelection() {
         m_Window->splitSelected(Qt::Horizontal);

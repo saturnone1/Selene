@@ -8,6 +8,8 @@
 #include <QMutexLocker>
 #include <SDL_syswm.h>
 #include <QKeySequence>
+#include <QEventLoop>
+#include <QTimer>
 
 namespace {
 #ifdef Q_OS_WIN32
@@ -36,8 +38,8 @@ int qtMods(Uint16 mods) {
 #include <unistd.h>
 #endif
 
-WorkspaceWorker::WorkspaceWorker(SDL_Window* window)
-    : m_Window(window), m_Server(qEnvironmentVariable("MOONLIGHT_WORKSPACE_SERVER")),
+WorkspaceWorker::WorkspaceWorker(SDL_Window* window, const QSize& videoSize)
+    : m_Window(window), m_VideoSize(videoSize), m_Server(qEnvironmentVariable("MOONLIGHT_WORKSPACE_SERVER")),
       m_Token(qEnvironmentVariable("MOONLIGHT_WORKSPACE_TOKEN")),
       m_Shortcut(qEnvironmentVariable("MOONLIGHT_WORKSPACE_SHORTCUT")) {
     if (!enabled())
@@ -73,7 +75,8 @@ void WorkspaceWorker::notifyWindow() {
     }
     if (nativeId != m_NativeId || nativeId == 0) {
         m_NativeId = nativeId;
-        send({{"event", "window"}, {"nativeId", QString::number(nativeId)}});
+        send({{"event", "window"}, {"nativeId", QString::number(nativeId)},
+              {"videoWidth",m_VideoSize.width()},{"videoHeight",m_VideoSize.height()}});
     }
 }
 
@@ -138,6 +141,10 @@ LRESULT CALLBACK WorkspaceWorker::systemKeyHook(int code, WPARAM message, LPARAM
 
 void WorkspaceWorker::stop() {
     requestInterruption();
+    {
+        QMutexLocker lock(&m_Mutex);
+        if(m_IpcDispatcher) QMetaObject::invokeMethod(m_IpcDispatcher,[socket=static_cast<QLocalSocket*>(m_IpcDispatcher)] {socket->abort();},Qt::QueuedConnection);
+    }
     if (isRunning())
         wait();
 }
@@ -145,6 +152,15 @@ void WorkspaceWorker::stop() {
 void WorkspaceWorker::send(const QJsonObject& message) {
     QMutexLocker lock(&m_Mutex);
     m_Outgoing.enqueue(message);
+    if(m_IpcDispatcher) QMetaObject::invokeMethod(m_IpcDispatcher,[this,socket=static_cast<QLocalSocket*>(m_IpcDispatcher)] {flushOutgoing(socket);},Qt::QueuedConnection);
+}
+
+void WorkspaceWorker::flushOutgoing(QLocalSocket* socket) {
+    if(socket->state()!=QLocalSocket::ConnectedState) return;
+    QQueue<QJsonObject> outgoing;
+    {QMutexLocker lock(&m_Mutex);outgoing.swap(m_Outgoing);}
+    for(const auto& message:outgoing) socket->write(QJsonDocument(message).toJson(QJsonDocument::Compact)+'\n');
+    socket->flush();
 }
 
 void WorkspaceWorker::enqueue(const QJsonObject& message) {
@@ -160,27 +176,23 @@ void WorkspaceWorker::enqueue(const QJsonObject& message) {
 
 void WorkspaceWorker::run() {
     QLocalSocket socket;
-    socket.connectToServer(m_Server);
-    if (!socket.waitForConnected(5000)) {
-        enqueue({{"command", "stop"}});
-        return;
-    }
-    const auto hello = QJsonObject{
-        {"event", "hello"}, {"token", m_Token}, {"pid", QString::number(QCoreApplication::applicationPid())}};
-    socket.write(QJsonDocument(hello).toJson(QJsonDocument::Compact) + '\n');
-    socket.flush();
+    QEventLoop loop;
+    QTimer timeout;timeout.setSingleShot(true);
+    connect(&timeout,&QTimer::timeout,&socket,&QLocalSocket::abort);
+    connect(&timeout,&QTimer::timeout,&loop,&QEventLoop::quit);
+    connect(&socket,&QLocalSocket::disconnected,&loop,&QEventLoop::quit);
+    connect(&socket,&QLocalSocket::stateChanged,&loop,[&](QLocalSocket::LocalSocketState state){if(state==QLocalSocket::UnconnectedState)loop.quit();});
+    connect(&socket,&QLocalSocket::errorOccurred,&loop,[&]{if(socket.state()==QLocalSocket::UnconnectedState)loop.quit();});
+    connect(&socket,&QLocalSocket::connected,&socket,[&]{
+        timeout.stop();
+        const auto hello=QJsonObject{{"event","hello"},{"token",m_Token},{"pid",QString::number(QCoreApplication::applicationPid())}};
+        socket.write(QJsonDocument(hello).toJson(QJsonDocument::Compact)+'\n');
+        flushOutgoing(&socket);
+    });
     QByteArray pending;
-    while (!isInterruptionRequested() && socket.state() == QLocalSocket::ConnectedState) {
-        {
-            QMutexLocker lock(&m_Mutex);
-            while (!m_Outgoing.isEmpty())
-                socket.write(QJsonDocument(m_Outgoing.dequeue()).toJson(QJsonDocument::Compact) + '\n');
-        }
-        socket.flush();
-        socket.waitForReadyRead(25);
+    connect(&socket,&QLocalSocket::readyRead,&socket,[&]{
         pending += socket.readAll();
-        if (pending.size() > 65536)
-            break;
+        if (pending.size() > 65536) {socket.abort();return;}
         int newline;
         while ((newline = pending.indexOf('\n')) >= 0) {
             const auto message = QJsonDocument::fromJson(pending.left(newline)).object();
@@ -188,7 +200,14 @@ void WorkspaceWorker::run() {
             if (!message.isEmpty())
                 enqueue(message);
         }
+    });
+    {
+        QMutexLocker lock(&m_Mutex);
+        if(isInterruptionRequested()) return;
+        m_IpcDispatcher=&socket;
     }
+    timeout.start(5000);QTimer::singleShot(0,&socket,[&]{socket.connectToServer(m_Server);});loop.exec();
+    {QMutexLocker lock(&m_Mutex);m_IpcDispatcher=nullptr;}
     if (!isInterruptionRequested()) {
         enqueue({{"command", "stop"}});
         // A controller that crashes can leave a native window thread blocked

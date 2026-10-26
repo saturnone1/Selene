@@ -7,6 +7,8 @@
 #include <QSet>
 #include <QKeyEvent>
 #include <QSharedPointer>
+#include <QHash>
+#include <QSslCertificate>
 #include "workspacekeyboard.h"
 
 class ComputerManager;
@@ -25,6 +27,7 @@ class QKeySequenceEdit;
 class QShortcut;
 class QVBoxLayout;
 class QListWidget;
+class QListWidgetItem;
 class QTabWidget;
 class QToolBar;
 class QDialog;
@@ -59,6 +62,15 @@ class WorkspaceWindow : public QMainWindow {
     void refreshEditor();
     void readEditor();
     void refreshHosts();
+    QJsonArray hostRows() const;
+    QSet<QString> activeHostIds() const;
+    QListWidgetItem* selectedHostItem() const;
+    void showHostManager();
+    void toggleHostFavorite(const QString& uuid);
+    void unregisterHost(const QString& uuid);
+    void disconnectHost(const QString& uuid);
+    void connectHost(const QString& uuid);
+    void pairHost(const QString& uuid);
     void refreshPaneLabels();
     void markDirty();
     bool apply();
@@ -70,7 +82,7 @@ class WorkspaceWindow : public QMainWindow {
     void requestInput(Runtime* runtime, const QJsonValue& request, bool yielded = false, bool hover = false);
     void refreshPresetEditor();
     void updateUiState();
-    void showHostMenu(const QPoint& point);
+    void showHostMenu(const QPoint& point, QListWidget* list = nullptr);
     void showNotice(const QString& text);
     void setEditing(bool editing);
     void showPanel();
@@ -187,6 +199,10 @@ class WorkspaceWindow : public QMainWindow {
     QToolBar* m_Bar;
     QWidget* m_HostsPanel = nullptr;
     QListWidget* m_HostList;
+    QListWidget* m_DiscoveredHostList = nullptr;
+    QLineEdit* m_HostSearch = nullptr;
+    QComboBox* m_HostFilter = nullptr;
+    QLabel* m_DiscoveryHeading = nullptr;
     QTabWidget* m_Tabs;
     QWidget* m_Footer;
     QWidget* m_Reveal;
@@ -200,4 +216,6 @@ class WorkspaceWindow : public QMainWindow {
     QToolButton* m_HiddenPanes;
     QPointer<QDialog> m_PairDialog;
     QString m_PairHost;
+    bool m_HostRefreshScheduled = false;
+    mutable QHash<QString,QPair<QSslCertificate,QString>> m_HostCertificateDigests;
 };
