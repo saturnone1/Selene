@@ -1292,6 +1292,19 @@ Flickable {
                 }
 
                 CheckBox {
+                    id: clipboardSyncCheck
+                    width: parent.width
+                    text: qsTr("Share text clipboard with the active session")
+                    font.pointSize: 12
+                    checked: StreamingPreferences.clipboardSync
+                    onCheckedChanged: StreamingPreferences.clipboardSync = checked
+                    ToolTip.delay: 1000
+                    ToolTip.timeout: 5000
+                    ToolTip.visible: hovered
+                    ToolTip.text: qsTr("Copies plain text in both directions. In a workspace, only the selected session shares the clipboard.")
+                }
+
+                CheckBox {
                     id: keepAwakeCheck
                     width: parent.width
                     text: qsTr("Keep the display awake while streaming")

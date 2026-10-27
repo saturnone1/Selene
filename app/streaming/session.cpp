@@ -4,6 +4,7 @@
 #include "backend/richpresencemanager.h"
 #include "backend/localhostguard.h"
 #include "workspace/workspaceworker.h"
+#include "streaming/clipboardsync.h"
 
 #include <Limelight.h>
 #include "SDL_compat.h"
@@ -1902,6 +1903,7 @@ void Session::exec()
     }
 
     WorkspaceWorker workspaceWorker(m_Window,QSize(m_ActiveVideoWidth,m_ActiveVideoHeight));
+    ClipboardSync clipboardSync(m_Computer);
     if(inWorkspace){
 #ifndef Q_OS_WIN32
         // Initialize the renderer while hidden; the controller will show the
@@ -2002,6 +2004,9 @@ void Session::exec()
     // because we want to suspend all Qt processing until the stream is over.
     SDL_Event event;
     for (;;) {
+        clipboardSync.tick(m_Preferences->clipboardSync &&
+                           (!workspaceWorker.enabled() || workspaceWorker.acceptsInput()));
+        const bool clipboardReplay = clipboardSync.takeEvent(event);
 #if SDL_VERSION_ATLEAST(2, 0, 18) && !defined(STEAM_LINK)
         // SDL 2.0.18 has a proper wait event implementation that uses platform
         // support to block on events rather than polling on Windows, macOS, X11,
@@ -2012,7 +2017,7 @@ void Session::exec()
         // NB: This behavior was introduced in SDL 2.0.16, but had a few critical
         // issues that could cause indefinite timeouts, delayed joystick detection,
         // and other problems.
-        if (!SDL_WaitEventTimeout(&event, 1000)) {
+        if (!clipboardReplay && !SDL_WaitEventTimeout(&event, 100)) {
             presence.runCallbacks();
             continue;
         }
@@ -2021,7 +2026,7 @@ void Session::exec()
         // SDL_WaitEvent() has an internal SDL_Delay(10) inside which
         // blocks this thread too long for high polling rate mice and high
         // refresh rate displays.
-        if (!SDL_PollEvent(&event)) {
+        if (!clipboardReplay && !SDL_PollEvent(&event)) {
 #ifndef STEAM_LINK
             SDL_Delay(1);
 #else
@@ -2033,6 +2038,7 @@ void Session::exec()
             continue;
         }
 #endif
+        if (!clipboardReplay && clipboardSync.filterInput(event)) continue;
         if (workspaceWorker.filterInput(event, m_InputHandler)) continue;
         if(!workspaceWorker.readyForRendering() &&
            (event.type==SDL_WINDOWEVENT || event.type==SDL_RENDER_DEVICE_RESET ||
@@ -2359,6 +2365,7 @@ void Session::exec()
     }
 
 DispatchDeferredCleanup:
+    clipboardSync.stop();
     workspaceWorker.stop();
     // Switch back to synchronous logging mode
     StreamUtils::exitAsyncLoggingMode();

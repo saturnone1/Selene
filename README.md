@@ -116,6 +116,37 @@ beside **자동 네트워크 검색**. A grace period is a maximum wait: process
 exit earlier do not wait for the remainder. Client recovery timing remains in
 workspace common settings under **연결 복구 시간**.
 
+## Text clipboard sharing
+
+With a matching Sunshine build, plain text copied on either PC is shared with
+the active streaming session. Use the normal **Ctrl+C / Ctrl+V** shortcuts;
+**Shift+Insert** also waits for the remote clipboard update before pasting.
+In a workspace, only the selected, input-enabled pane participates. Other panes
+do not poll or receive copied text.
+
+The **Share text clipboard with the active session** setting enables or disables
+sharing for new sessions and is enabled by default. Initial connection and pane
+selection establish a baseline without replacing either existing clipboard.
+An explicit paste sends the local text even if it was copied before selection.
+New copies are checked approximately every 300 ms. Paste synchronization waits
+at most 1.5 seconds before releasing the normal key sequence if the host is
+unavailable.
+
+Only valid UTF-8 plain text up to 1 MiB is exchanged. Files, images and rich-text
+formats are not transferred. The host must run the updated Sunshine build, with
+keyboard input enabled and access to the interactive desktop clipboard. Linux
+hosts need `xclip` for X11 or `wl-clipboard` for Wayland. Older hosts retain the
+existing input behavior without clipboard sharing. This feature uses the paired
+host's HTTPS connection and does not require another listening port.
+
+### Windows installer packaging
+
+When packaging with SDL2-compat, include the matching `SDL3.dll` beside
+`SDL2.dll`. SDL2-compat loads SDL3 at runtime, so checking only the executable's
+PE import table does not detect this dependency. A missing SDL3 runtime causes
+the startup error `Failed loading SDL3 library`. Check dynamically loaded
+dependencies as well as normal DLL imports before publishing an installer.
+
 ## Contribute
 1. Fork us
 2. Write code
