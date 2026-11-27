@@ -1904,6 +1904,36 @@ void Session::exec()
 
     WorkspaceWorker workspaceWorker(m_Window,QSize(m_ActiveVideoWidth,m_ActiveVideoHeight));
     ClipboardSync clipboardSync(m_Computer);
+    bool clipboardEnabled = m_Preferences->clipboardSync;
+    if (workspaceWorker.enabled()) clipboardSync.setCopyResultHandler([&](const ClipboardCopyUpdate& update) {
+        auto jsonText = [](const std::optional<std::string>& text) {
+            return text ? QJsonValue(QString::fromUtf8(text->data(), int(text->size()))) : QJsonValue(QJsonValue::Null);
+        };
+        workspaceWorker.notifyClipboardCopy({{"operation", QString::number(update.operation)},
+            {"order", QString::number(update.order)}, {"pending", update.pending}, {"success", update.success},
+            {"text", jsonText(update.text)}, {"baseline", update.pending ? jsonText(update.baseline) : QJsonValue(QJsonValue::Null)},
+            {"explicitCopy", update.explicitCopy}});
+    });
+    clipboardSync.setFailureHandler([&] {
+        if (workspaceWorker.enabled()) workspaceWorker.notifyClipboardFailure();
+    });
+    if (workspaceWorker.enabled()) clipboardSync.setCopyRetryHandler([&] { workspaceWorker.retryClipboardCopy(); });
+    workspaceWorker.setInputDeliveredHandler([&](const SDL_Event& key) { clipboardSync.notifyInputDelivered(key); });
+    workspaceWorker.setClipboardCommandHandler([&](const QJsonObject& message) {
+        if (message["command"].toString() == "clipboardFlush") {
+            if (clipboardEnabled) clipboardSync.flushCopy();
+            else workspaceWorker.notifyClipboardCopy({{"pending", false}});
+        } else if (message["command"].toString() == "clipboardLocalChange") {
+            clipboardSync.localClipboardChanged();
+        } else if (message["command"].toString() == "clipboardBarrier") {
+            if (clipboardEnabled) clipboardSync.setCopyBarrier(message["pending"].toBool(), message["success"].toBool(true));
+            else clipboardSync.cancelCopy();
+        } else if (!message["enabled"].toBool()) clipboardSync.cancelCopy();
+    });
+    workspaceWorker.setActivationKeyFilter([&](const SDL_Event& key) {
+        clipboardSync.tick(clipboardEnabled && workspaceWorker.acceptsInput());
+        return clipboardSync.filterInput(key);
+    });
     if(inWorkspace){
 #ifndef Q_OS_WIN32
         // Initialize the renderer while hidden; the controller will show the
@@ -2004,7 +2034,7 @@ void Session::exec()
     // because we want to suspend all Qt processing until the stream is over.
     SDL_Event event;
     for (;;) {
-        clipboardSync.tick(m_Preferences->clipboardSync &&
+        clipboardSync.tick(clipboardEnabled &&
                            (!workspaceWorker.enabled() || workspaceWorker.acceptsInput()));
         const bool clipboardReplay = clipboardSync.takeEvent(event);
 #if SDL_VERSION_ATLEAST(2, 0, 18) && !defined(STEAM_LINK)
@@ -2052,7 +2082,7 @@ void Session::exec()
         case SDL_USEREVENT:
             switch (event.user.code) {
             case WorkspaceWorker::ControlEvent:
-                workspaceWorker.dispatch(m_InputHandler, m_AudioMuted);
+                workspaceWorker.dispatch(m_InputHandler, m_AudioMuted, &clipboardEnabled);
                 break;
             case SDL_CODE_FRAME_READY:
                 if (m_VideoDecoder != nullptr) {
@@ -2306,6 +2336,7 @@ void Session::exec()
         case SDL_KEYDOWN:
             presence.runCallbacks();
             m_InputHandler->handleKeyEvent(&event.key);
+            clipboardSync.notifyInputDelivered(event);
             break;
         case SDL_MOUSEBUTTONDOWN:
         case SDL_MOUSEBUTTONUP:

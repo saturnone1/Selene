@@ -287,6 +287,32 @@ class OptionControl : public QWidget {
             });
     }
     bool inherited() const { return m_Inherit && m_Inherit->isChecked(); }
+    void setInheritedValue(const QString& value) {
+        if (!inherited() || this->value() == value)
+            return;
+        // Update in place: rebuilding here would delete the checkbox while
+        // its toggled signal is still on the stack.
+        if (m_Combo || m_Packet) {
+            auto* combo = m_Combo ? m_Combo : m_Packet;
+            const QSignalBlocker block(combo);
+            if (combo->findData(value) < 0)
+                combo->insertItem(qMax(0, combo->count() - 1),
+                                  m_Key == "fps" ? tr("%1 FPS").arg(value) : value, value);
+            combo->setCurrentIndex(combo->findData(value));
+            m_Last = value;
+        } else if (m_Bitrate) {
+            const QSignalBlocker block(m_Bitrate);
+            m_Bitrate->setValue(value.toDouble() / 1000.0);
+            if (auto* slider = findChild<QSlider*>()) {
+                const QSignalBlocker sliderBlock(slider);
+                slider->setValue(qRound(std::log(qBound(500.0, value.toDouble(), 500000.0) / 500.0) /
+                                       std::log(1000.0) * 1000.0));
+            }
+        } else if (m_Toggle) {
+            const QSignalBlocker block(m_Toggle);
+            m_Toggle->setChecked(value == "true");
+        }
+    }
     QString value() const {
         if (m_Combo)
             return m_Combo->currentData().toString();

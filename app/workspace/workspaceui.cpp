@@ -1,4 +1,5 @@
 #include "workspacewindow.h"
+#include "settings/streamingpreferences.h"
 #include "workspacestate.h"
 #include "scrollsafecontrol.h"
 #include "workspacesplitter.h"
@@ -206,6 +207,12 @@ void WorkspaceWindow::buildUi() {
     m_DiscoveredHostList->setAccessibleName(tr("네트워크에서 발견한 미등록 호스트"));
     m_DiscoveredHostList->setMaximumHeight(fontMetrics().height()*7);
     hosts->addWidget(m_DiscoveredHostList);
+    // Keep cards within the sidebar on native styles too. Long hostnames and
+    // IPv6 endpoints are elided; their full details remain in the tooltip.
+    for (auto* list : {m_HostList, m_DiscoveredHostList}) {
+        list->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+        list->setTextElideMode(Qt::ElideRight);
+    }
     auto* discoveryActions=new QHBoxLayout;
     hosts->addLayout(discoveryActions);
     button(tr("지금 검색"),discoveryActions,[this]{m_Manager->refreshDiscovery();m_Status->setText(StreamingPreferences::get()->enableMdns ? tr("네트워크에서 호스트를 검색합니다. 응답한 호스트가 발견 목록에 표시됩니다.") : tr("자동 검색이 꺼져 있습니다. 호스트 관리에서 켜 주세요."));})->setObjectName("scanHosts");
@@ -449,6 +456,45 @@ void WorkspaceWindow::buildUi() {
     QTimer::singleShot(0, this, &WorkspaceWindow::fitPanels);
     auto* viewGroup = new QGroupBox(tr("보기 및 연결"));
     auto* viewBox = new QVBoxLayout(viewGroup);
+    auto* clipboard = new WorkspaceCheckBox(tr("선택 화면과 텍스트 클립보드 공유"));
+    clipboard->setObjectName("clipboardSharing");
+    clipboard->setChecked(QSettings().value("clipboardsync", true).toBool());
+    viewBox->addWidget(clipboard);
+    auto* clipboardTiming = disclosure(tr("클립보드 전달 고급 설정"), viewBox);
+    auto clipboardTime = [clipboardTiming](const QString& label, const QString& key, int fallback, int minimum, int maximum) {
+        clipboardTiming->addWidget(new QLabel(label));
+        auto* spin = new ScrollSafeControl<QSpinBox>;
+        spin->setRange(minimum, maximum);
+        spin->setSuffix(tr(" ms"));
+        spin->setKeyboardTracking(false);
+        spin->setValue(QSettings().value(key, fallback).toInt());
+        spin->setObjectName(key);
+        clipboardTiming->addWidget(spin);
+        QObject::connect(spin, QOverload<int>::of(&QSpinBox::valueChanged), spin,
+                         [key](int value) { QSettings().setValue(key, value); });
+        return spin;
+    };
+    auto* clipboardPoll = clipboardTime(tr("변경 확인 간격"), "clipboard/pollIntervalMs", 300, 50, 5000);
+    auto* clipboardNetwork = clipboardTime(tr("요청 제한 시간"), "clipboard/networkTimeoutMs", 2000, 500, 30000);
+    auto* clipboardTransfer = clipboardTime(tr("복사·붙여넣기 전체 제한 시간"), "clipboard/transferTimeoutMs", 5000, 500, 60000);
+    auto constrainClipboardTime = [clipboardPoll, clipboardNetwork, clipboardTransfer] {
+        clipboardTransfer->setMinimum(clipboardPoll->value() + clipboardNetwork->value());
+    };
+    connect(clipboardPoll, QOverload<int>::of(&QSpinBox::valueChanged), this, constrainClipboardTime);
+    connect(clipboardNetwork, QOverload<int>::of(&QSpinBox::valueChanged), this, constrainClipboardTime);
+    constrainClipboardTime();
+    clipboardTiming->addWidget(note(tr("시간 설정은 다음 연결부터 적용됩니다. 복사가 끝나면 제한 시간을 기다리지 않고 바로 전달합니다.")));
+    viewBox->addWidget(note(tr("선택한 화면에만 적용하며, 접속 중에도 바로 변경됩니다.")));
+    connect(clipboard, &QCheckBox::toggled, this, [this](bool enabled) {
+        QSettings().setValue("clipboardsync", enabled);
+        StreamingPreferences::get()->clipboardSync = enabled;
+        if (!enabled) {
+            const auto pending = m_ClipboardCopies;
+            for (const auto& id : pending) setClipboardCopyPending(id, false);
+            m_ClipboardCoordinator = WorkspaceClipboard{};
+        }
+        for (auto* runtime : m_Runtimes) send(runtime, {{"command", "clipboard"}, {"enabled", enabled}});
+    });
     m_Pinned = new WorkspaceCheckBox(tr("관리 패널 고정"));
     m_Pinned->setChecked(m_Draft["panelPinned"].toBool());
     viewBox->addWidget(m_Pinned);
@@ -615,19 +661,23 @@ void WorkspaceWindow::buildUi() {
     bottom->addWidget(m_Footer);
     addToolBar(Qt::BottomToolBarArea, bottom);
     bottom->setObjectName("workspaceFooter");
-    m_Reveal =
-        new QWidget(this, Qt::Tool | Qt::FramelessWindowHint | Qt::WindowStaysOnTopHint | Qt::WindowDoesNotAcceptFocus);
+    // An owned tool stays above Moonlight without becoming globally topmost
+    // over unrelated applications when windowed presentation is in the back.
+    m_Reveal = new QWidget(this, Qt::Tool | Qt::FramelessWindowHint | Qt::WindowDoesNotAcceptFocus);
     m_Reveal->setAttribute(Qt::WA_ShowWithoutActivating);
     m_Reveal->setObjectName("revealHandle");
     auto* revealBox = new QHBoxLayout(m_Reveal);
     revealBox->setContentsMargins(4, 4, 4, 4);
-    button(tr("관리 메뉴"), revealBox, [this] { showPanel(); });
-    button(tr("전체화면 해제"), revealBox, [this] {
+    auto* manage = button(tr("관리 메뉴"), revealBox, [this] { showPanel(); });
+    manage->setObjectName("returnToManagement");
+    manage->setToolTip(tr("연결을 유지하며 호스트·화면 배치·설정 화면으로 돌아갑니다."));
+    auto* exitFullscreen = button(tr("전체화면 해제"), revealBox, [this] {
         if (isFullScreen())
             toggleFullscreen();
         else
             showPanel();
     });
+    exitFullscreen->setObjectName("exitFullscreen");
     m_Reveal->hide();
     m_Reveal->installEventFilter(this);
 
@@ -866,8 +916,12 @@ void WorkspaceWindow::readEditor() {
     }
     if (m_Scope->currentData().toString() == "global")
         m_Draft["defaults"] = options;
-    else
+    else {
         p["overrides"] = options;
+        const auto resolved = WorkspaceState::effective(m_Draft["defaults"].toObject(), options);
+        for (auto it = m_OptionEditors.begin(); it != m_OptionEditors.end(); ++it)
+            static_cast<OptionControl*>(it.value())->setInheritedValue(resolved[it.key()].toString());
+    }
     panes[paneIndex(m_Selected)] = p;
     m_Draft["panes"] = panes;
     m_Draft["panelPinned"] = m_Pinned->isChecked();

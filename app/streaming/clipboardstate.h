@@ -1,8 +1,24 @@
 #pragma once
 
 #include <cstdint>
+#include <chrono>
 #include <optional>
 #include <string>
+
+struct ClipboardCopyUpdate {
+    std::uint64_t operation = 0;
+    std::uint64_t order = 0;
+    bool pending = false;
+    bool success = false;
+    std::optional<std::string> text;
+    std::optional<std::string> baseline;
+    bool explicitCopy = true;
+
+    static std::uint64_t timestamp() {
+        return std::chrono::duration_cast<std::chrono::nanoseconds>(
+            std::chrono::steady_clock::now().time_since_epoch()).count();
+    }
+};
 
 // All state belongs to the SDL thread. Network responses carry both an activation
 // epoch and a local copy sequence, so old panes and delayed polls cannot overwrite
@@ -53,7 +69,7 @@ public:
         const bool initialized = m_Ready;
         m_Ready = true;
         m_Version = version;
-        if (request.text && request.sequence == m_Sequence) m_Pending.reset();
+        if (request.text && request.sequence == m_Sequence && (!conflict || remote == request.text)) m_Pending.reset();
         // Establish baselines on entry without replacing either existing clipboard.
         if (!initialized || request.sequence != m_Sequence || m_Pending) return {};
         if (remote && remote != m_Local && (version != request.version || conflict)) return remote;

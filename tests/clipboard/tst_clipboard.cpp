@@ -7,6 +7,7 @@
 #include <QTcpServer>
 #include <QTemporaryDir>
 #include "streaming/clipboardstate.h"
+#include "workspace/workspaceclipboard.h"
 #include "streaming/clipboardsync.h"
 #include "backend/nvcomputer.h"
 
@@ -58,6 +59,28 @@ protected:
         });
         socket->startServerEncryption();
     }
+};
+
+
+class ClipboardTestBroker {
+public:
+    void attach(ClipboardSync& sync, const QString& id) {
+        peers.append(&sync);
+        sources[id]=&sync;
+        sync.setCopyRetryHandler([this] {if(auto* source=sources.value(state.source()))source->flushCopy();});
+        sync.setCopyResultHandler([this,id](const ClipboardCopyUpdate& update) {
+            if(update.pending) state.begin(id,update);
+            else {
+                std::optional<std::string> current;
+                if(SDL_HasClipboardText()) {char* text=SDL_GetClipboardText();if(text){current=std::string(text);SDL_free(text);}}
+                state.complete(id,update,current,[](const std::string& text){return SDL_SetClipboardText(text.c_str())==0;});
+            }
+            for(auto* pane:peers)pane->setCopyBarrier(state.pending(),state.succeeded());
+        });
+    }
+    WorkspaceClipboard state;
+    QList<ClipboardSync*> peers;
+    QMap<QString,ClipboardSync*> sources;
 };
 
 class ClipboardTests : public QObject {
@@ -119,6 +142,77 @@ private slots:
     void cleanupTestCase() { SDL_Quit(); }
     void init() { SDL_SetClipboardText("local before connection"); }
 
+    void auditManualCopyEqualToPreviousRemoteMustWin() {
+        WorkspaceClipboard c;
+        std::optional<std::string> local="initial";
+        auto publish=[&](const std::string& text){local=text;return true;};
+        ClipboardCopyUpdate first{1,10,true,false,{},local}; c.begin("one",first);
+        first.pending=false; first.success=true; first.text="previous remote text";
+        QVERIFY(c.complete("one",first,local,publish));
+        local="intermediate PC copy";c.localChanged(15);
+        ClipboardCopyUpdate pending{1,20,true,false,{},local}; c.begin("four",pending);
+        // A new PC copy happens while the remote read is still pending. Its
+        // contents happen to match the earlier remote publication.
+        local="previous remote text";c.localChanged(21);
+        pending.pending=false;pending.success=true;pending.text="late remote text";
+        c.complete("four",pending,local,publish);
+        QCOMPARE(local.value(),std::string("previous remote text"));
+    }
+    void auditFreshLocalCopyMustNotRetryFailedRemoteSource() {
+        ClipboardHost host;NvComputer computer;configure(host,computer);ClipboardSync sync(&computer);
+        QVERIFY(pump(sync,[&]{return host.requests>=2;}));
+        int retries=0;sync.setCopyRetryHandler([&]{++retries;});
+        sync.setCopyBarrier(true);sync.setCopyBarrier(false,false);
+        SDL_SetClipboardText("new PC copy after failed remote copy");
+        sync.tick(true);
+        SDL_Event paste{};paste.type=SDL_KEYDOWN;paste.key.keysym.sym=SDLK_v;paste.key.keysym.mod=KMOD_CTRL;
+        QVERIFY(sync.filterInput(paste));
+        QCOMPARE(retries,0);
+    }
+    void auditRapidReturnMustNotReplacePendingExplicitCopyWithOldDestination() {
+        ClipboardHost source,destination;NvComputer a,b;configure(source,a);configure(destination,b);
+        ClipboardSync one(&a),four(&b);ClipboardTestBroker broker;broker.attach(one,"one");broker.attach(four,"four");
+        QVERIFY(pump(one,[&]{return source.requests>=2;}));
+        SDL_Event copy{};copy.type=SDL_KEYDOWN;copy.key.keysym.sym=SDLK_c;copy.key.keysym.mod=KMOD_CTRL;
+        one.notifyInputDelivered(copy);
+        source.text="new explicit copy from one";++source.revision;
+        one.flushCopy();one.tick(false);four.tick(true);
+        // Return immediately, before either host has replied. Nothing was
+        // copied on the briefly selected destination.
+        four.flushCopy();four.tick(false);one.tick(true);
+        QElapsedTimer timer;timer.start();
+        while(timer.elapsed()<1800 && (broker.state.pending() || local()!=source.text)) {
+            one.tick(true);four.tick(false);QTest::qWait(10);
+        }
+        QCOMPARE(local(),QString("new explicit copy from one"));
+    }
+    void newLocalClipboardEventClearsFailedSourceEvenForIdenticalText() {
+        ClipboardHost host;NvComputer computer;configure(host,computer);ClipboardSync sync(&computer);
+        QVERIFY(pump(sync,[&]{return host.requests>=2;}));
+        int retries=0;sync.setCopyRetryHandler([&]{++retries;});
+        sync.setCopyBarrier(true);sync.setCopyBarrier(false,false);
+        sync.localClipboardChanged();
+        SDL_Event paste{};paste.type=SDL_KEYDOWN;paste.key.keysym.sym=SDLK_v;paste.key.keysym.mod=KMOD_CTRL;
+        QVERIFY(sync.filterInput(paste));QCOMPARE(retries,0);
+        SDL_Event replay{};QVERIFY(pump(sync,[&]{return sync.takeEvent(replay);}));
+    }
+    void manualCopyDuringFailedCaptureSupersedesItsFailure() {
+        WorkspaceClipboard c;std::optional<std::string> local="before";
+        ClipboardCopyUpdate copy{1,10,true,false,{},local};c.begin("one",copy);
+        local="manual";c.localChanged(11);copy.pending=false;
+        int writes=0;c.complete("one",copy,local,[&](const std::string&){++writes;return true;});
+        QVERIFY(c.succeeded());QVERIFY(c.source().isEmpty());QCOMPARE(writes,0);
+    }
+    void ownPublicationDoesNotCountAsManualCopy() {
+        WorkspaceClipboard c;std::optional<std::string> local="before";
+        ClipboardCopyUpdate copy{1,10,true,false,{},local};c.begin("one",copy);
+        copy.pending=false;copy.success=true;copy.text="first";
+        QVERIFY(c.complete("one",copy,local,[&](const std::string& text){local=text;c.localChanged(100);return true;}));
+        ClipboardCopyUpdate next{1,20,true,false,{},local};c.begin("four",next);
+        next.pending=false;next.success=true;next.text="second";
+        QVERIFY(c.complete("four",next,local,[&](const std::string& text){local=text;return true;}));
+        QCOMPARE(local.value(),std::string("second"));
+    }
     void activationPreservesExistingClipboards() {
         ClipboardState state;
         state.activate("local");
@@ -198,6 +292,227 @@ private slots:
         state.copy("local");
         state.complete(state.request(), "host:1", "host", false);
         QCOMPARE(state.request().text.value(), std::string("local"));
+    }
+
+    void coordinatorOrdersIntentsInsteadOfReplyArrival() {
+        for(bool newestReplyFirst:{false,true}) {
+            WorkspaceClipboard coordinator;std::optional<std::string> local="local";
+            ClipboardCopyUpdate a{1,10,true,false,{},local},b{1,20,true,false,{},local};
+            coordinator.begin("one",a);coordinator.begin("four",b);
+            auto publish=[&](const std::string& text){local=text;return true;};
+            a.pending=b.pending=false;a.success=b.success=true;a.text="older";b.text="newer";
+            if(newestReplyFirst){
+                QVERIFY(coordinator.complete("four",b,local,publish));QVERIFY(!coordinator.pending());
+                QVERIFY(!coordinator.complete("one",a,local,publish));
+            }else{
+                QVERIFY(!coordinator.complete("one",a,local,publish));QCOMPARE(local.value(),std::string("local"));
+                QVERIFY(coordinator.complete("four",b,local,publish));
+            }
+            QCOMPARE(local.value(),std::string("newer"));QVERIFY(!coordinator.pending());
+        }
+    }
+    void coordinatorHandlesLateStartAndDuplicateCompletions() {
+        WorkspaceClipboard coordinator;std::optional<std::string> local="local";
+        ClipboardCopyUpdate a{1,10,true,false,{},local},b{1,20,true,false,{},local};
+        auto publish=[&](const std::string& text){local=text;return true;};
+        coordinator.begin("one",a);a.pending=false;a.success=true;a.text="older";
+        QVERIFY(coordinator.complete("one",a,local,publish));
+        // Newer copy started before the old result arrived, but its IPC start
+        // arrived later. Its original baseline must recognize the old publication.
+        coordinator.begin("four",b);b.pending=false;b.success=true;b.text="newer";
+        QVERIFY(coordinator.complete("four",b,local,publish));QCOMPARE(local.value(),std::string("newer"));
+        coordinator.begin("one",ClipboardCopyUpdate{2,30,true,false,{},local});
+        QVERIFY(!coordinator.complete("one",a,local,publish));QVERIFY(coordinator.pending());
+        coordinator.cancel("one");QVERIFY(!coordinator.pending());QVERIFY(!coordinator.succeeded());
+    }
+    void coordinatorPreservesManualCopyAndReportsPublicationFailure() {
+        WorkspaceClipboard coordinator;std::optional<std::string> local="baseline";
+        ClipboardCopyUpdate update{1,10,true,false,{},local};coordinator.begin("one",update);
+        local="manual copy";update.pending=false;update.success=true;update.text="remote";
+        int writes=0;QVERIFY(coordinator.complete("one",update,local,[&](const std::string&){++writes;return true;}));
+        QCOMPARE(writes,0);QCOMPARE(local.value(),std::string("manual copy"));
+        update.operation=2;update.order=20;update.pending=true;update.baseline=local;coordinator.begin("one",update);
+        update.pending=false;QVERIFY(coordinator.complete("one",update,local,[](const std::string&){return false;}));
+        QVERIFY(!coordinator.succeeded());
+    }
+    void failedPasteKeepsModifierReleasesAndCanBeRetried() {
+        ClipboardHost host;NvComputer computer;configure(host,computer);ClipboardSync sync(&computer);
+        QVERIFY(pump(sync,[&]{return host.requests>=2;}));
+        int failures=0;sync.setFailureHandler([&]{++failures;});sync.setCopyBarrier(true);
+        SDL_Event paste{};paste.type=SDL_KEYDOWN;paste.key.keysym.sym=SDLK_v;paste.key.keysym.mod=KMOD_CTRL;
+        QVERIFY(sync.filterInput(paste));SDL_Event release{};release.type=SDL_KEYUP;release.key.keysym.sym=SDLK_LCTRL;
+        QVERIFY(sync.filterInput(release));sync.setCopyBarrier(false,false);
+        SDL_Event replay{};QVERIFY(sync.takeEvent(replay));QCOMPARE(replay.type,Uint32(SDL_KEYUP));
+        QVERIFY(!sync.takeEvent(replay));QCOMPARE(failures,1);
+        SDL_SetClipboardText("retry succeeds");QVERIFY(sync.filterInput(paste));
+        QVERIFY(pump(sync,[&]{return sync.takeEvent(replay);}));QCOMPARE(host.text,QString("retry succeeds"));
+    }
+    void unsupportedSourceCompletesHandoffWithoutStrandingBarrier() {
+        ClipboardHost host;host.status=404;NvComputer computer;configure(host,computer);ClipboardSync sync(&computer);
+        QVERIFY(pump(sync,[&]{return host.requests>0;}));pump(sync,[]{return false;},300);
+        ClipboardTestBroker broker;broker.attach(sync,"one");sync.flushCopy();
+        QVERIFY(!broker.state.pending());QVERIFY(!broker.state.succeeded());
+    }
+    void failedSourceCaptureCancelsDestinationPaste() {
+        QSettings().setValue("clipboard/pollIntervalMs",50);QSettings().setValue("clipboard/networkTimeoutMs",500);QSettings().setValue("clipboard/transferTimeoutMs",650);
+        ClipboardHost source,destination;NvComputer a,b;configure(source,a);configure(destination,b);
+        ClipboardSync one(&a),four(&b);
+        QSettings().remove("clipboard/pollIntervalMs");QSettings().remove("clipboard/networkTimeoutMs");QSettings().remove("clipboard/transferTimeoutMs");
+        ClipboardTestBroker broker;broker.attach(one,"one");broker.attach(four,"four");
+        QVERIFY(pump(one,[&]{return source.requests>=2;}));source.status=503;
+        one.flushCopy();four.tick(true);
+        int failures=0;four.setFailureHandler([&]{++failures;});
+        SDL_Event paste{};paste.type=SDL_KEYDOWN;paste.key.keysym.sym=SDLK_v;paste.key.keysym.mod=KMOD_CTRL;
+        QVERIFY(four.filterInput(paste));
+        QElapsedTimer timer;timer.start();
+        while(timer.elapsed()<1500 && failures==0){one.tick(false);four.tick(true);QTest::qWait(10);}
+        QCOMPARE(failures,1);SDL_Event replay{};QVERIFY(!four.takeEvent(replay));QCOMPARE(destination.writes,0);
+        source.status=200;source.text="fresh source after retry";++source.revision;
+        QVERIFY(four.filterInput(paste));QVERIFY(!four.takeEvent(replay));timer.restart();bool delivered=false;
+        while(timer.elapsed()<3000&&!delivered){one.tick(false);four.tick(true);delivered=four.takeEvent(replay);QTest::qWait(10);}
+        QVERIFY(delivered);QCOMPARE(destination.text,QString("fresh source after retry"));
+    }
+    void queuedPasteCopyPasteMaintainsRemoteInputOrder() {
+        ClipboardHost host;NvComputer computer;configure(host,computer);ClipboardSync sync(&computer);
+        QVERIFY(pump(sync,[&]{return host.requests>=2;}));SDL_SetClipboardText("first paste");
+        SDL_Event paste{};paste.type=SDL_KEYDOWN;paste.key.keysym.sym=SDLK_v;paste.key.keysym.mod=KMOD_CTRL;
+        SDL_Event copy=paste;copy.key.keysym.sym=SDLK_c;
+        QVERIFY(sync.filterInput(paste));QVERIFY(sync.filterInput(copy));QVERIFY(sync.filterInput(paste));
+        SDL_Event replay{};QVERIFY(pump(sync,[&]{return sync.takeEvent(replay);}));
+        QCOMPARE(replay.key.keysym.sym,SDLK_v);QCOMPARE(host.text,QString("first paste"));
+        QVERIFY(sync.takeEvent(replay));QCOMPARE(replay.key.keysym.sym,SDLK_c);
+        sync.notifyInputDelivered(replay);host.text="new text copied after first paste";++host.revision;
+        QVERIFY(!sync.takeEvent(replay)); // The second paste must wait for this new copy.
+        QVERIFY(pump(sync,[&]{return sync.takeEvent(replay);}));
+        QCOMPARE(replay.key.keysym.sym,SDLK_v);QCOMPARE(local(),QString("new text copied after first paste"));
+        QCOMPARE(host.text,local());
+    }
+    void conflictedWriteKeepsLocalCopyForRetry() {
+        ClipboardState state;
+        state.activate("old local");
+        state.complete(state.request(), "1", "old host", false);
+        state.copy("new local");
+        const auto request = state.request();
+        QVERIFY(!state.complete(request, "2", "concurrent host copy", true));
+        QCOMPARE(state.request().text.value(), std::string("new local"));
+        QCOMPARE(state.request().version, std::string("2"));
+        state.complete(state.request(), "3", "new local", false);
+        QVERIFY(!state.request().text);
+    }
+    void firstPaneCopyCanBePastedIntoFourthPaneDuringHandoff() {
+        ClipboardHost hosts[4];
+        NvComputer computers[4];
+        for (int i = 0; i < 4; ++i) configure(hosts[i], computers[i]);
+        ClipboardSync one(&computers[0]), two(&computers[1]), three(&computers[2]), four(&computers[3]);
+        ClipboardSync* panes[]{&one, &two, &three, &four};
+        QSet<ClipboardSync*> pending;
+        for (auto* pane : panes) pane->setCopyHandler([&, pane](bool copying) {
+            if (copying) pending.insert(pane); else pending.remove(pane);
+            for (auto* receiver : panes) receiver->setCopyBarrier(!pending.isEmpty());
+        });
+        QVERIFY(pump(one, [&] { return hosts[0].requests >= 2; }));
+        SDL_Event copy{};copy.type=SDL_KEYDOWN;copy.key.keysym.sym=SDLK_c;copy.key.keysym.mod=KMOD_CTRL;
+        QVERIFY(!one.filterInput(copy));one.notifyInputDelivered(copy);
+        const auto text=QString::fromUtf8("화면 1 → 화면 4\n한글 😀");
+        hosts[0].text=text;++hosts[0].revision;
+        one.flushCopy(); // The controller flushes before releasing the old pane.
+        one.tick(false);four.tick(true);
+        SDL_Event paste{};paste.type=SDL_KEYDOWN;paste.key.keysym.sym=SDLK_v;paste.key.keysym.mod=KMOD_CTRL;
+        QVERIFY(four.filterInput(paste));
+        SDL_Event release{};release.type=SDL_KEYUP;release.key.keysym.sym=SDLK_LCTRL;
+        QVERIFY(four.filterInput(release));
+        SDL_Event replay{};QVERIFY(!four.takeEvent(replay));
+        QElapsedTimer timer;timer.start();bool delivered=false;
+        while(timer.elapsed()<5000 && !delivered) {
+            one.tick(false);two.tick(false);three.tick(false);four.tick(true);
+            delivered=four.takeEvent(replay);QTest::qWait(10);
+        }
+        QVERIFY(delivered);QCOMPARE(replay.key.keysym.sym,SDLK_v);
+        QCOMPARE(hosts[3].text,text);QCOMPARE(local(),text);QVERIFY(pending.isEmpty());
+        QVERIFY(four.takeEvent(replay));QCOMPARE(replay.type,Uint32(SDL_KEYUP));
+        QCOMPARE(hosts[1].requests,0);QCOMPARE(hosts[2].requests,0);QCOMPARE(hosts[0].writes,0);
+    }
+    void handoffFlushCapturesCopyMadeWithRemoteContextMenu() {
+        ClipboardHost host;NvComputer computer;configure(host,computer);ClipboardSync sync(&computer);
+        QVERIFY(pump(sync,[&]{return host.requests>=2;}));
+        host.text="remote context menu copy";++host.revision;
+        bool pending=false;sync.setCopyHandler([&](bool value){pending=value;});
+        sync.flushCopy();QVERIFY(pending);
+        QVERIFY(pump(sync,[&]{return !pending;},5000,false));
+        QCOMPARE(local(),host.text);QCOMPARE(host.writes,0);
+    }
+    void pasteRetriesTemporaryHostFailureWithoutReplayingEarly() {
+        ClipboardHost host;NvComputer computer;configure(host,computer);ClipboardSync sync(&computer);
+        QVERIFY(pump(sync,[&]{return host.requests>=2;}));
+        host.status=503;
+        SDL_SetClipboardText("copy during transient failure");
+        SDL_Event paste{};paste.type=SDL_KEYDOWN;paste.key.keysym.sym=SDLK_v;paste.key.keysym.mod=KMOD_CTRL;
+        QVERIFY(sync.filterInput(paste));SDL_Event replay{};
+        pump(sync,[]{return false;},700);QVERIFY(!sync.takeEvent(replay));
+        host.status=200;QVERIFY(pump(sync,[&]{return sync.takeEvent(replay);}));
+        QCOMPARE(host.text,QString("copy during transient failure"));
+    }
+    void newerLocalCopyWinsOverSourceCompletingAfterHandoff() {
+        ClipboardHost host;NvComputer computer;configure(host,computer);ClipboardSync sync(&computer);
+        QVERIFY(pump(sync,[&]{return host.requests>=2;}));
+        host.text="remote copy";++host.revision;bool pending=false;
+        sync.setCopyHandler([&](bool value){pending=value;});sync.flushCopy();
+        SDL_SetClipboardText("newer local copy");
+        QVERIFY(pump(sync,[&]{return !pending;},5000,false));
+        QCOMPARE(local(),QString("newer local copy"));QCOMPARE(host.writes,0);
+    }
+    void handoffUpdatesDestinationBeforeContextMenuPaste() {
+        ClipboardHost source,destination;NvComputer a,b;configure(source,a);configure(destination,b);
+        ClipboardSync one(&a),four(&b);
+        one.setCopyHandler([&](bool pending){four.setCopyBarrier(pending);});
+        QVERIFY(pump(one,[&]{return source.requests>=2;}));
+        source.text="copied through context menu";++source.revision;one.flushCopy();four.tick(true);
+        QElapsedTimer timer;timer.start();
+        while(timer.elapsed()<5000 && destination.text!=source.text) {
+            one.tick(false);four.tick(true);QTest::qWait(10);
+        }
+        QCOMPARE(destination.text,source.text);QCOMPARE(source.writes,0);
+    }
+    void handoffWithIdenticalTextCompletesAtConfiguredDeadline() {
+        QSettings().setValue("clipboard/pollIntervalMs",50);
+        QSettings().setValue("clipboard/networkTimeoutMs",500);
+        QSettings().setValue("clipboard/transferTimeoutMs",650);
+        ClipboardHost host;NvComputer computer;configure(host,computer);ClipboardSync sync(&computer);
+        QSettings().remove("clipboard/pollIntervalMs");QSettings().remove("clipboard/networkTimeoutMs");QSettings().remove("clipboard/transferTimeoutMs");
+        QVERIFY(pump(sync,[&]{return host.requests>=2;}));
+        bool pending=false;sync.setCopyHandler([&](bool value){pending=value;});
+        SDL_Event copy{};copy.type=SDL_KEYDOWN;copy.key.keysym.sym=SDLK_c;copy.key.keysym.mod=KMOD_CTRL;
+        sync.filterInput(copy);sync.notifyInputDelivered(copy);QVERIFY(pending);
+        QVERIFY(pump(sync,[&]{return !pending;},2000,false));
+        QCOMPARE(local(),host.text);QCOMPARE(host.writes,0);
+    }
+    void alternatingFirstAndFourthPanesPasteTheLatestCopy() {
+        ClipboardHost hosts[2];NvComputer computers[2];
+        for(int i=0;i<2;++i)configure(hosts[i],computers[i]);
+        ClipboardSync one(&computers[0]),four(&computers[1]);ClipboardSync* panes[]{&one,&four};
+        QSet<ClipboardSync*> pending;
+        for(auto* pane:panes)pane->setCopyHandler([&,pane](bool value){
+            if(value)pending.insert(pane);else pending.remove(pane);
+            for(auto* receiver:panes)receiver->setCopyBarrier(!pending.isEmpty());
+        });
+        QVERIFY(pump(one,[&]{return hosts[0].requests>=2;}));
+        for(int round=0;round<6;++round){
+            const int source=round%2,target=1-source;
+            panes[source]->tick(true);
+            SDL_Event copy{};copy.type=SDL_KEYDOWN;copy.key.keysym.sym=SDLK_c;copy.key.keysym.mod=KMOD_CTRL;
+            panes[source]->filterInput(copy);panes[source]->notifyInputDelivered(copy);
+            const auto text=QString::fromUtf8("최신 복사 %1 😀").arg(round);
+            hosts[source].text=text;++hosts[source].revision;const int writes=hosts[source].writes;
+            panes[source]->flushCopy();panes[source]->tick(false);panes[target]->tick(true);
+            SDL_Event paste{};paste.type=SDL_KEYDOWN;paste.key.keysym.sym=SDLK_v;paste.key.keysym.mod=KMOD_CTRL;
+            QVERIFY(panes[target]->filterInput(paste));SDL_Event replay{};
+            QElapsedTimer timer;timer.start();bool delivered=false;
+            while(timer.elapsed()<5000&&!delivered){
+                panes[source]->tick(false);panes[target]->tick(true);
+                delivered=panes[target]->takeEvent(replay);QTest::qWait(10);
+            }
+            QVERIFY(delivered);QCOMPARE(hosts[target].text,text);QCOMPARE(hosts[source].writes,writes);
+        }
     }
     void bidirectionalUnicodeOverPinnedTls() {
         ClipboardHost host;
@@ -303,6 +618,64 @@ private slots:
         QCOMPARE(host.requests, 0);
         QCOMPARE(local(), QString("local before connection"));
     }
+    void reviewInitialContextMenuCopyIsNotLost() {
+        ClipboardHost host;NvComputer computer;configure(host,computer);ClipboardSync sync(&computer);
+        sync.tick(true); // First baseline reply has not arrived.
+        host.text="copied before first baseline";++host.revision;
+        bool pending=false;sync.setCopyHandler([&](bool value){pending=value;});sync.flushCopy();
+        QVERIFY(pending);QVERIFY(pump(sync,[&]{return !pending;},3000,false));
+        QCOMPARE(local(),host.text);
+    }
+    void reviewLatestCopyIntentWinsAcrossOverlappingSources() {
+        ClipboardHost hosts[2];NvComputer computers[2];for(int i=0;i<2;++i)configure(hosts[i],computers[i]);
+        ClipboardSync one(&computers[0]),four(&computers[1]);ClipboardSync* panes[]{&one,&four};
+        QVERIFY(pump(one,[&]{return hosts[0].requests>=2;}));
+        QVERIFY(pump(four,[&]{return hosts[1].requests>=2;}));
+        QSet<ClipboardSync*> pending;
+        ClipboardTestBroker broker;broker.attach(one,"one");broker.attach(four,"four");
+        for(auto* pane:panes)pane->setCopyHandler([&,pane](bool value){
+            if(value)pending.insert(pane);else pending.remove(pane);
+            for(auto* receiver:panes)receiver->setCopyBarrier(!pending.isEmpty());
+        });
+        SDL_Event copy{};copy.type=SDL_KEYDOWN;copy.key.keysym.sym=SDLK_c;copy.key.keysym.mod=KMOD_CTRL;
+        one.filterInput(copy);one.notifyInputDelivered(copy);hosts[0].text="older copy from pane 1";++hosts[0].revision;
+        hosts[1].status=503;
+        four.filterInput(copy);four.notifyInputDelivered(copy);hosts[1].text="newer copy from pane 4";++hosts[1].revision;
+        QVERIFY(pump(one,[&]{return !pending.contains(&one);},3000,false));
+        QVERIFY(local()!=hosts[0].text); // Older response cannot publish while a newer intent exists.
+        hosts[1].status=200;
+        QVERIFY(pump(four,[&]{return pending.isEmpty();},3000,false));
+        QCOMPARE(local(),hosts[1].text);
+    }
+    void reviewFailedTransferDoesNotPasteStaleHostText() {
+        QSettings().setValue("clipboard/pollIntervalMs",50);QSettings().setValue("clipboard/networkTimeoutMs",500);QSettings().setValue("clipboard/transferTimeoutMs",650);
+        ClipboardHost host;NvComputer computer;configure(host,computer);ClipboardSync sync(&computer);
+        QSettings().remove("clipboard/pollIntervalMs");QSettings().remove("clipboard/networkTimeoutMs");QSettings().remove("clipboard/transferTimeoutMs");
+        QVERIFY(pump(sync,[&]{return host.requests>=2;}));host.status=503;
+        SDL_SetClipboardText("intended new text");
+        SDL_Event paste{};paste.type=SDL_KEYDOWN;paste.key.keysym.sym=SDLK_v;paste.key.keysym.mod=KMOD_CTRL;
+        QVERIFY(sync.filterInput(paste));pump(sync,[]{return false;},900);
+        SDL_Event replay{};const bool replayed=sync.takeEvent(replay);
+        QCOMPARE(host.text,QString("host before connection"));
+        QVERIFY2(!replayed,"Ctrl+V was replayed even though host still contains different stale text");
+    }
+
+
+    void reviewBufferedCopyDoesNotStartBeforePasteIsDelivered() {
+        ClipboardHost host;NvComputer computer;configure(host,computer);ClipboardSync sync(&computer);
+        QVERIFY(pump(sync,[&]{return host.requests>=2;}));
+        int started=0;sync.setCopyHandler([&](bool pending){if(pending)++started;});
+        SDL_SetClipboardText("intended paste before queued copy");
+        SDL_Event paste{};paste.type=SDL_KEYDOWN;paste.key.keysym.sym=SDLK_v;paste.key.keysym.mod=KMOD_CTRL;
+        QVERIFY(sync.filterInput(paste));SDL_Event copy=paste;copy.key.keysym.sym=SDLK_c;
+        QVERIFY(sync.filterInput(copy));QCOMPARE(started,0);
+        SDL_Event replay{};QVERIFY(pump(sync,[&]{return sync.takeEvent(replay);}));
+        QCOMPARE(replay.key.keysym.sym,SDLK_v);
+        QCOMPARE(local(),QString("intended paste before queued copy"));QCOMPARE(host.text,local());
+        QVERIFY(sync.takeEvent(replay));QCOMPARE(replay.key.keysym.sym,SDLK_c);QCOMPARE(started,0);
+        sync.notifyInputDelivered(replay);QCOMPARE(started,1);
+    }
+
     void deactivatingPaneDropsBufferedPasteKeys() {
         ClipboardHost host;
         NvComputer computer;

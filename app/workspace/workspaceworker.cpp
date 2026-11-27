@@ -225,7 +225,7 @@ void WorkspaceWorker::run() {
     }
 }
 
-void WorkspaceWorker::dispatch(SdlInputHandler* input, bool& audioMuted) {
+void WorkspaceWorker::dispatch(SdlInputHandler* input, bool& audioMuted, bool* clipboardEnabled) {
     QQueue<QJsonObject> commands;
     {
         QMutexLocker lock(&m_Mutex);
@@ -270,10 +270,7 @@ void WorkspaceWorker::dispatch(SdlInputHandler* input, bool& audioMuted) {
                         SDL_LogInfo(SDL_LOG_CATEGORY_APPLICATION, "Workspace system key capture: %s",
                                     input->isSystemKeyCaptureActive() ? "active" : "inactive");
                     for (const auto& event : *events) {
-                        if (event.type == SDL_KEYDOWN || event.type == SDL_KEYUP)
-                            filterInput(event, input);
-                        else
-                            deliverInput(event, input);
+                        replayActivationEvent(event, input);
                     }
                     if (!ownsKeyboardFocus())
                         input->raiseAllKeys();
@@ -296,6 +293,11 @@ void WorkspaceWorker::dispatch(SdlInputHandler* input, bool& audioMuted) {
             }
         } else if (command == "pass") {
             m_Keyboard.passNext();
+        } else if (command == "clipboardFlush" || command == "clipboardBarrier" || command == "clipboardLocalChange") {
+            if (m_ClipboardCommandHandler) m_ClipboardCommandHandler(message);
+        } else if (command == "clipboard") {
+            if (clipboardEnabled) *clipboardEnabled = message["enabled"].toBool();
+            if (m_ClipboardCommandHandler) m_ClipboardCommandHandler(message);
         } else if (command == "mute") {
             audioMuted = message["enabled"].toBool();
         } else if (command == "shortcut") {
@@ -407,6 +409,7 @@ void WorkspaceWorker::deliverInput(SDL_Event event, SdlInputHandler* input) {
     case SDL_KEYDOWN:
     case SDL_KEYUP:
         input->handleKeyEvent(&event.key);
+        if (m_InputDeliveredHandler) m_InputDeliveredHandler(event);
         break;
     case SDL_MOUSEMOTION:
         input->handleMouseMotionEvent(&event.motion);
@@ -433,6 +436,12 @@ void WorkspaceWorker::deliverInput(SDL_Event event, SdlInputHandler* input) {
     default:
         break;
     }
+}
+
+void WorkspaceWorker::replayActivationEvent(const SDL_Event& event, SdlInputHandler* input) {
+    if (event.type == SDL_KEYDOWN || event.type == SDL_KEYUP) {
+        if (!m_ActivationKeyFilter || !m_ActivationKeyFilter(event)) filterInput(event, input);
+    } else deliverInput(event, input);
 }
 
 bool WorkspaceWorker::filterInput(const SDL_Event& event, SdlInputHandler* input) {

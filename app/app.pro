@@ -212,6 +212,7 @@ SOURCES += \
     wm.cpp
 
 HEADERS += \
+    workspace/workspaceclipboard.h \
     workspace/workspacestate.h \
     workspace/workspacewindow.h \
     workspace/workspaceappearance.h \

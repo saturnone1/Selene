@@ -10,6 +10,7 @@
 #include "path.h"
 
 #include <QApplication>
+#include <QClipboard>
 #include <QCursor>
 #include <QCryptographicHash>
 #include <QCheckBox>
@@ -191,6 +192,11 @@ WorkspaceWindow::WorkspaceWindow(ComputerManager* manager, StreamingPreferences*
     : m_Manager(manager), m_Legacy(legacy) {
     setAttribute(Qt::WA_DeleteOnClose);
     setWindowTitle(tr("Moonlight · 작업 공간"));
+    connect(QGuiApplication::clipboard(), &QClipboard::dataChanged, this, [this] {
+        if (m_ClipboardCoordinator.publishing()) return;
+        m_ClipboardCoordinator.localChanged(ClipboardCopyUpdate::timestamp());
+        for (auto* runtime : m_Runtimes) send(runtime, {{"command", "clipboardLocalChange"}});
+    });
     qApp->installEventFilter(this);
     resize(1280, 800);
     m_Applied = WorkspaceState::create(*preferences);
@@ -227,21 +233,7 @@ WorkspaceWindow::WorkspaceWindow(ComputerManager* manager, StreamingPreferences*
     QTimer::singleShot(0, this, &WorkspaceWindow::fitToScreen);
     auto* revealTimer = new QTimer(this);
     revealTimer->setInterval(100);
-    connect(revealTimer, &QTimer::timeout, this, [this] {
-        if (!m_Immersive || !isVisible()) {
-            m_Reveal->hide();
-            return;
-        }
-        const auto cursor = QCursor::pos();
-        const auto bounds = frameGeometry();
-        if (bounds.contains(cursor) && cursor.y() <= bounds.top() + 5) {
-            m_Reveal->adjustSize();
-            m_Reveal->move(bounds.center().x() - m_Reveal->width() / 2, bounds.top() + 2);
-            m_Reveal->show();
-            m_Reveal->raise();
-        } else if (m_Reveal->isVisible() && !m_Reveal->frameGeometry().adjusted(-10, -10, 10, 10).contains(cursor))
-            m_Reveal->hide();
-    });
+    connect(revealTimer, &QTimer::timeout, this, &WorkspaceWindow::updateReveal);
     revealTimer->start();
     m_Manager->startPolling();
     connect(m_Manager,&ComputerManager::hostsChanged,this,[this]{refreshHosts();connectPending();});
@@ -409,6 +401,7 @@ void WorkspaceWindow::ensurePane(const QString& id) {
     connect(
         runtime->process, QOverload<int, QProcess::ExitStatus>::of(&QProcess::finished), this,
         [this, runtime](int code, QProcess::ExitStatus) {
+            setClipboardCopyPending(runtime->id, false);
             const bool intentional = runtime->stopping;
             if (runtime->socket) {
                 runtime->socket->disconnectFromServer();
@@ -595,6 +588,13 @@ void WorkspaceWindow::selectPane(const QString& id, bool fromRemote) {
             return;
         }
     }
+    if (m_Selected != id && QSettings().value("clipboardsync", true).toBool()) {
+        auto* previous = m_Runtimes.value(m_Selected);
+        if (previous && previous->socket && !previous->stopping) {
+            setClipboardCopyPending(previous->id, true);
+            send(previous, {{"command", "clipboardFlush"}});
+        }
+    }
     m_Selected = id;
     for (auto* r : m_Runtimes) {
         const bool selected = r->id == id;
@@ -603,6 +603,12 @@ void WorkspaceWindow::selectPane(const QString& id, bool fromRemote) {
             r->frame->style()->unpolish(r->frame);
             r->frame->style()->polish(r->frame);
             r->frame->update();
+            // The title's stylesheet depends on its ancestor's selected
+            // property. Qt does not invalidate that descendant cache when
+            // only the frame is repolished.
+            r->title->style()->unpolish(r->title);
+            r->title->style()->polish(r->title);
+            r->title->update();
         }
     }
     if (fromRemote && !m_Pinned->isChecked() && !m_Editing && !m_Transitioning)
@@ -621,7 +627,7 @@ void WorkspaceWindow::markDirty() {
     m_Status->setText(
         m_Editing ? tr("미리보기 중 · 저장 전까지 접속 대상은 바뀌지 않습니다. 취소하면 원래 배치로 돌아갑니다.")
                   : tr("변경 미리보기 · 배치는 연결 유지 / 전송 설정은 해당 화면만 재접속"));
-    updateUiState();
+    refreshPaneLabels();
 }
 
 bool WorkspaceWindow::writeState(const QJsonObject& state) {
@@ -1075,6 +1081,29 @@ void WorkspaceWindow::setImmersive(bool immersive) {
     if (!immersive)
         m_Reveal->hide();
     updateRouting();
+    updateReveal();
+}
+
+void WorkspaceWindow::updateReveal() {
+    if (!m_Immersive || !isVisible() || isMinimized()) {
+        m_Reveal->hide();
+        return;
+    }
+    if (auto* exit = m_Reveal->findChild<QPushButton*>("exitFullscreen"))
+        exit->setVisible(isFullScreen());
+    const auto bounds = QRect(mapToGlobal(QPoint(0, 0)), size());
+    const auto cursor = QCursor::pos();
+    // Windowed presentation always exposes a return path. Fullscreen keeps
+    // the edge reveal so the remote display can occupy the entire monitor.
+    if (!isFullScreen() || (bounds.contains(cursor) && cursor.y() <= bounds.top() + 5)) {
+        m_Reveal->adjustSize();
+        m_Reveal->move(bounds.center().x() - m_Reveal->width() / 2, bounds.top() + 2);
+        if (!m_Reveal->isVisible()) {
+            m_Reveal->show();
+            m_Reveal->raise();
+        }
+    } else if (!m_Reveal->frameGeometry().adjusted(-10, -10, 10, 10).contains(cursor))
+        m_Reveal->hide();
 }
 
 void WorkspaceWindow::toggleFullscreen() {
@@ -1084,11 +1113,16 @@ void WorkspaceWindow::toggleFullscreen() {
     for (auto* r : m_Runtimes)
         send(r, {{"command", "input"}, {"enabled", false}});
     const bool enter = !isFullScreen();
+    if (enter)
+        m_RestoreMaximized = isMaximized();
     setImmersive(enter);
     if (enter)
         showFullScreen();
+    else if (m_RestoreMaximized)
+        showMaximized();
     else
         showNormal();
+    updateReveal();
     QTimer::singleShot(250, this, [this] {
         m_Transitioning = false;
         fitToScreen();
@@ -1420,12 +1454,10 @@ void WorkspaceWindow::acceptWorker() {
         socket->setProperty("buffer", QByteArray());
         connect(socket, &QLocalSocket::readyRead, this, [this, socket] {
             auto data = socket->property("buffer").toByteArray() + socket->readAll();
-            if (data.size() > 65536) {
-                socket->abort();
-                return;
-            }
+            const int maxMessage = int(ClipboardState::MaxTextBytes * 6 + 8192);
             int newline;
             while ((newline = data.indexOf('\n')) >= 0) {
+                if (newline > maxMessage) { socket->abort(); return; }
                 const auto message = QJsonDocument::fromJson(data.left(newline)).object();
                 data.remove(0, newline + 1);
                 Runtime* runtime = nullptr;
@@ -1444,15 +1476,83 @@ void WorkspaceWindow::acceptWorker() {
                 runtime->socket = socket;
                 handleMessage(runtime, message);
             }
+            if (data.size() > maxMessage) { socket->abort(); return; }
             socket->setProperty("buffer", data);
+        });
+        connect(socket, &QLocalSocket::disconnected, this, [this, socket] {
+            for (auto* runtime : m_Runtimes)
+                if (runtime->socket == socket) setClipboardCopyPending(runtime->id, false);
         });
         connect(socket, &QLocalSocket::disconnected, socket, &QObject::deleteLater);
     }
 }
 
+void WorkspaceWindow::setClipboardCopyPending(const QString& id, bool pending) {
+    if (pending) m_ClipboardCopies.insert(id);
+    else {
+        m_ClipboardCopies.remove(id);
+        m_ClipboardCoordinator.cancel(id);
+    }
+    bool waiting = m_ClipboardCoordinator.pending();
+    for (const auto& source : m_ClipboardCopies)
+        if (!m_ClipboardCoordinator.contains(source)) waiting = true;
+    for (auto* runtime : m_Runtimes)
+        send(runtime, {{"command", "clipboardBarrier"}, {"pending", waiting},
+                       {"success", m_ClipboardCoordinator.succeeded()}});
+}
+
 void WorkspaceWindow::handleMessage(Runtime* runtime, const QJsonObject& message) {
     const auto event = message["event"].toString();
-    if (event == "window") {
+    if (event == "hello") {
+        send(runtime, {{"command", "clipboard"}, {"enabled", QSettings().value("clipboardsync", true).toBool()}});
+        send(runtime, {{"command", "clipboardBarrier"}, {"pending", m_ClipboardCoordinator.pending() || !m_ClipboardCopies.isEmpty()},
+                       {"success", m_ClipboardCoordinator.succeeded()}});
+    } else if (event == "clipboardCopy") {
+        if (!QSettings().value("clipboardsync", true).toBool()) {
+            setClipboardCopyPending(runtime->id, false);
+            return;
+        }
+        auto text = [](const QJsonValue& value) -> std::optional<std::string> {
+            if (!value.isString()) return {};
+            const auto bytes = value.toString().toUtf8();
+            if (bytes.size() > int(ClipboardState::MaxTextBytes) || bytes.contains('\0')) return {};
+            return std::string(bytes.constData(), size_t(bytes.size()));
+        };
+        ClipboardCopyUpdate update{message["operation"].toString().toULongLong(), message["order"].toString().toULongLong(),
+            message["pending"].toBool(), message["success"].toBool(), text(message["text"]), text(message["baseline"]),
+            message["explicitCopy"].toBool(true)};
+        if (update.pending && update.operation && update.order) {
+            m_ClipboardCoordinator.begin(runtime->id, update);
+            setClipboardCopyPending(runtime->id, true);
+        } else if (update.operation) {
+            if (message["text"].isString() && !update.text) update.success = false;
+            auto local = text(QGuiApplication::clipboard()->text());
+            if (local && local->empty()) local.reset();
+            const bool latest = m_ClipboardCoordinator.complete(runtime->id, update,
+                local, [](const std::string& value) {
+                    const auto str = QString::fromUtf8(value.data(), int(value.size()));
+                    QGuiApplication::clipboard()->setText(str);
+                    return QGuiApplication::clipboard()->text() == str;
+                });
+            // An older operation on this same pane may finish after a newer
+            // one starts. Its completion must not clear the newer barrier.
+            if (!m_ClipboardCoordinator.contains(runtime->id)) setClipboardCopyPending(runtime->id, false);
+            if (latest && !m_ClipboardCoordinator.succeeded() && QSettings().value("clipboardsync", true).toBool())
+                showNotice(tr("클립보드를 가져오지 못해 붙여넣기를 취소했습니다. 연결 상태를 확인하고 Ctrl+V로 다시 시도하세요."));
+        } else setClipboardCopyPending(runtime->id, false);
+    } else if (event == "clipboardError") {
+        showNotice(tr("클립보드 전송에 실패해 붙여넣기를 취소했습니다. Ctrl+V로 다시 시도하세요."));
+    } else if (event == "clipboardRetry") {
+        auto* source = m_Runtimes.value(m_ClipboardCoordinator.source());
+        if (QSettings().value("clipboardsync", true).toBool() && source && source->socket &&
+            source->socket->state() == QLocalSocket::ConnectedState && !source->stopping) {
+            setClipboardCopyPending(source->id, true);
+            send(source, {{"command", "clipboardFlush"}});
+        } else {
+            send(runtime, {{"command", "clipboardBarrier"}, {"pending", false}, {"success", false}});
+            showNotice(tr("복사 원본 화면에 다시 연결한 뒤 붙여넣기를 시도하세요."));
+        }
+    } else if (event == "window") {
         runtime->reconnect.connected();
         const auto id = message["nativeId"].toString().toULongLong();
         if (!id) {
@@ -1644,7 +1744,8 @@ void WorkspaceWindow::savePreset() {
     if (name.trimmed().isEmpty())
         return;
     auto presets = m_Draft["presets"].toArray();
-    presets.append(QJsonObject{{"id", QUuid::createUuid().toString(QUuid::WithoutBraces)},
+    const auto id = QUuid::createUuid().toString(QUuid::WithoutBraces);
+    presets.append(QJsonObject{{"id", id},
                                {"shortcut", ""},
                                {"name", name.trimmed()},
                                {"layout", snapshotLayout(m_Root)},
@@ -1653,6 +1754,8 @@ void WorkspaceWindow::savePreset() {
                                {"audioPolicy", m_Draft["audioPolicy"]}});
     m_Draft["presets"] = presets;
     refreshEditor();
+    m_Presets->setCurrentIndex(m_Presets->findData(id));
+    refreshPresetEditor();
     markDirty();
 }
 

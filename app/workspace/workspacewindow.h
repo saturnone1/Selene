@@ -10,6 +10,7 @@
 #include <QHash>
 #include <QSslCertificate>
 #include "workspacekeyboard.h"
+#include "workspaceclipboard.h"
 
 class ComputerManager;
 class StreamingPreferences;
@@ -88,6 +89,7 @@ class WorkspaceWindow : public QMainWindow {
     void showPanel();
     void setImmersive(bool immersive);
     void toggleFullscreen();
+    void updateReveal();
     void updateChrome();
     void fitToScreen();
     void addHost();
@@ -108,6 +110,9 @@ class WorkspaceWindow : public QMainWindow {
     void stopWorker(Runtime* runtime, bool restart);
     void acceptWorker();
     void handleMessage(Runtime* runtime, const QJsonObject& message);
+    void setClipboardCopyPending(const QString& id, bool pending);
+    QSet<QString> m_ClipboardCopies;
+    WorkspaceClipboard m_ClipboardCoordinator;
     void send(Runtime* runtime, const QJsonObject& message);
     void splitSelected(Qt::Orientation orientation);
     void swapPanePositions(const QString& source, const QString& target);
@@ -141,6 +146,7 @@ class WorkspaceWindow : public QMainWindow {
     bool m_Closing = false;
     bool m_Immersive = false;
     bool m_Transitioning = false;
+    bool m_RestoreMaximized = false;
     bool m_InspectorVisible = true;
     QMap<QString, bool> m_SectionExpanded;
     QMap<QString, Runtime*> m_Runtimes;

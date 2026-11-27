@@ -48,9 +48,7 @@ class WorkspacePaneDrag : public QObject {
     void clearHighlight() {
         if (m_Highlight) {
             m_Highlight->setProperty("dropTarget", false);
-            m_Highlight->style()->unpolish(m_Highlight);
-            m_Highlight->style()->polish(m_Highlight);
-            m_Highlight->update();
+            refreshHighlight(m_Highlight);
             m_Highlight.clear();
         }
         QToolTip::hideText();
@@ -129,9 +127,7 @@ class WorkspacePaneDrag : public QObject {
                 clearHighlight();
                 m_Highlight = frame;
                 frame->setProperty("dropTarget", true);
-                frame->style()->unpolish(frame);
-                frame->style()->polish(frame);
-                frame->update();
+                refreshHighlight(frame);
             }
             if (describe)
                 QToolTip::showText(widget->mapToGlobal(drop->position().toPoint()), describe(source, target), widget);
@@ -140,6 +136,19 @@ class WorkspacePaneDrag : public QObject {
     }
 
   private:
+    static void refreshHighlight(QWidget* frame) {
+        frame->style()->unpolish(frame);
+        frame->style()->polish(frame);
+        frame->update();
+        // Title rules depend on the frame's dropTarget property. Invalidate
+        // their cached style on both entry and exit, including cancelled drags.
+        for (auto* title : frame->findChildren<QWidget*>(QStringLiteral("paneTitle"))) {
+            title->style()->unpolish(title);
+            title->style()->polish(title);
+            title->update();
+        }
+    }
+
     QString sourcePane(const QMimeData* mime) const {
         if (!mime || !mime->hasFormat(mimeType()))
             return {};

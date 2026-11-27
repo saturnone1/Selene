@@ -10,6 +10,7 @@
 #include <QSet>
 #include <QThread>
 #include <QSize>
+#include <functional>
 #ifdef Q_OS_WIN32
 #include <SDL_syswm.h>
 #endif
@@ -33,7 +34,13 @@ class WorkspaceWorker : public QThread {
 #endif
     }
     bool filterInput(const SDL_Event& event, SdlInputHandler* input);
-    void dispatch(SdlInputHandler* input, bool& audioMuted);
+    void dispatch(SdlInputHandler* input, bool& audioMuted, bool* clipboardEnabled = nullptr);
+    void setActivationKeyFilter(std::function<bool(const SDL_Event&)> filter) { m_ActivationKeyFilter = std::move(filter); }
+    void setClipboardCommandHandler(std::function<void(const QJsonObject&)> handler) { m_ClipboardCommandHandler = std::move(handler); }
+    void notifyClipboardCopy(QJsonObject update) { update["event"] = "clipboardCopy"; send(update); }
+    void notifyClipboardFailure() { send({{"event", "clipboardError"}}); }
+    void retryClipboardCopy() { send({{"event", "clipboardRetry"}}); }
+    void setInputDeliveredHandler(std::function<void(const SDL_Event&)> handler) { m_InputDeliveredHandler = std::move(handler); }
     void notifyFocus();
     void notifyFocusLost();
     void notifyWindow();
@@ -49,6 +56,7 @@ class WorkspaceWorker : public QThread {
     void focusInputWindow();
     bool ownsKeyboardFocus() const;
     void deliverInput(SDL_Event event, SdlInputHandler* input);
+    void replayActivationEvent(const SDL_Event& event, SdlInputHandler* input);
 #ifdef Q_OS_WIN32
     static LRESULT CALLBACK systemKeyHook(int code, WPARAM message, LPARAM data);
     HHOOK m_SystemHook = nullptr;
@@ -74,5 +82,8 @@ class WorkspaceWorker : public QThread {
     bool m_InputEnabled = false;
     bool m_FocusFollowsMouse = false;
     WorkspaceInputBuffer<SDL_Event> m_Activation;
+    std::function<bool(const SDL_Event&)> m_ActivationKeyFilter;
+    std::function<void(const QJsonObject&)> m_ClipboardCommandHandler;
+    std::function<void(const SDL_Event&)> m_InputDeliveredHandler;
     bool m_Embedded = false;
 };

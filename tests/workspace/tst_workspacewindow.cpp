@@ -4,6 +4,10 @@
 #include "workspace/workspacestate.h"
 #include "backend/computermanager.h"
 #include <QApplication>
+#include <QClipboard>
+#include <QInputDialog>
+#include "workspace/workspacecontrols.h"
+#include "workspace/workspacepanedrag.h"
 #include <QCheckBox>
 #include <QComboBox>
 #include <QDockWidget>
@@ -26,6 +30,7 @@
 #include <QSplitter>
 #include <QSplitterHandle>
 #include <QSlider>
+#include <QScrollBar>
 #include <QLabel>
 #include <QDir>
 #include <QFileInfo>
@@ -88,6 +93,70 @@ class WorkspaceWindowTests : public QObject {
         return result;
     }
   private slots:
+    void controllerTracksManualCopiesWithoutConfusingOwnPublications() {
+        if (QGuiApplication::platformName() != "offscreen")
+            QSKIP("Use the disposable offscreen clipboard; never change the user's clipboard");
+        auto* clipboard=QGuiApplication::clipboard();
+        auto* runtime=m_Window->m_Runtimes.value(m_First);QVERIFY(runtime);
+        clipboard->setText("initial");
+        auto start=[&](int operation) {
+            m_Window->handleMessage(runtime,{{"event","clipboardCopy"},{"pending",true},
+                {"operation",QString::number(operation)},{"order",QString::number(ClipboardCopyUpdate::timestamp())},
+                {"baseline",clipboard->text()},{"explicitCopy",true}});
+        };
+        auto finish=[&](int operation,const QString& text) {
+            m_Window->handleMessage(runtime,{{"event","clipboardCopy"},{"pending",false},
+                {"operation",QString::number(operation)},{"success",true},{"text",text}});
+        };
+        start(1);finish(1,"previous remote");QCOMPARE(clipboard->text(),QString("previous remote"));
+        clipboard->setText("intermediate PC copy");start(2);
+        clipboard->setText("previous remote");finish(2,"late remote");
+        QCOMPARE(clipboard->text(),QString("previous remote"));
+        start(3);finish(3,"next legitimate remote");
+        QCOMPARE(clipboard->text(),QString("next legitimate remote"));
+    }
+    void missingClipboardRetrySourceShowsRecoveryNotice() {
+        auto* runtime=m_Window->m_Runtimes.value(m_First);QVERIFY(runtime);
+        m_Window->handleMessage(runtime,{{"event","clipboardRetry"}});
+        QVERIFY(m_Window->m_Status->text().contains(tr("원본 화면")));
+        QVERIFY(m_Window->m_ClipboardCopies.isEmpty());
+    }
+    void disabledSharingRejectsLateCopyResultsAndClearsPending() {
+        auto* choice=m_Window->findChild<QCheckBox*>("clipboardSharing");QVERIFY(choice);
+        choice->setChecked(true);
+        auto* runtime=m_Window->m_Runtimes.value(m_First);QVERIFY(runtime);
+        const QString large(1024*1024,QChar('a'));
+        m_Window->handleMessage(runtime,{{"event","clipboardCopy"},{"pending",true},
+            {"operation","1"},{"order","10"},{"baseline",large}});
+        QVERIFY(m_Window->m_ClipboardCoordinator.pending());
+        choice->setChecked(false);QVERIFY(m_Window->m_ClipboardCopies.isEmpty());
+        QVERIFY(!m_Window->m_ClipboardCoordinator.pending());
+        m_Window->handleMessage(runtime,{{"event","clipboardCopy"},{"pending",false},
+            {"operation","1"},{"order","10"},{"success",true},{"text",large}});
+        m_Window->handleMessage(runtime,{{"event","clipboardCopy"},{"pending",true},
+            {"operation","2"},{"order","20"},{"baseline",large}});
+        QVERIFY(!m_Window->m_ClipboardCoordinator.pending());QVERIFY(m_Window->m_ClipboardCopies.isEmpty());
+    }
+    void clipboardHandoffCommandsAndMultipleSourcesStayCoordinated() {
+        WorkspaceWorker worker(nullptr);
+        QStringList commands;
+        worker.setClipboardCommandHandler([&](const QJsonObject& message){commands.append(message["command"].toString());});
+        worker.m_Commands.enqueue({{"command","clipboardBarrier"},{"pending",true}});
+        worker.m_Commands.enqueue({{"command","clipboardFlush"}});
+        worker.m_Commands.enqueue({{"command","clipboardLocalChange"}});
+        worker.m_Commands.enqueue({{"command","clipboard"},{"enabled",false}});
+        bool audio=false,clipboard=true;worker.dispatch(nullptr,audio,&clipboard);
+        QCOMPARE(commands,(QStringList{"clipboardBarrier","clipboardFlush","clipboardLocalChange","clipboard"}));QVERIFY(!clipboard);
+        m_Window->setClipboardCopyPending("first",true);m_Window->setClipboardCopyPending("fourth",true);
+        m_Window->setClipboardCopyPending("first",false);QVERIFY(m_Window->m_ClipboardCopies.contains("fourth"));
+        m_Window->setClipboardCopyPending("fourth",false);QVERIFY(m_Window->m_ClipboardCopies.isEmpty());
+        auto* poll=m_Window->findChild<QSpinBox*>("clipboard/pollIntervalMs");
+        auto* network=m_Window->findChild<QSpinBox*>("clipboard/networkTimeoutMs");
+        auto* transfer=m_Window->findChild<QSpinBox*>("clipboard/transferTimeoutMs");
+        QVERIFY(poll);QVERIFY(network);QVERIFY(transfer);
+        network->setValue(7000);QVERIFY(transfer->value()>=network->value()+poll->value());
+        QCOMPARE(QSettings().value("clipboard/networkTimeoutMs").toInt(),7000);
+    }
     void init() {
         m_Directory = std::make_unique<QTemporaryDir>();
         QVERIFY(m_Directory->isValid());
@@ -116,6 +185,163 @@ class WorkspaceWindowTests : public QObject {
         m_Directory.reset();
         qunsetenv("MOONLIGHT_WORKSPACE_FILE");
     }
+    void reviewNewPresetBecomesSelected() {
+        auto original=m_Window->m_Draft;
+        original["presets"]=QJsonArray{QJsonObject{{"id","existing"},{"name","Existing"},{"shortcut",""},
+            {"layout",original["layout"]},{"panes",original["panes"]},{"defaults",original["defaults"]},
+            {"audioPolicy",original["audioPolicy"]}}};
+        QVERIFY(m_Window->commitState(original));
+        QTimer::singleShot(0, [] {
+            auto* dialog=qobject_cast<QInputDialog*>(QApplication::activeModalWidget());
+            QVERIFY(dialog);dialog->setTextValue("New preset");dialog->accept();
+        });
+        m_Window->savePreset();
+        QCOMPARE(m_Window->m_Draft["presets"].toArray().size(),2);
+        QCOMPARE(m_Window->m_Presets->currentData().toString(),m_Window->m_Draft["presets"].toArray().last().toObject()["id"].toString());
+    }
+    void reviewFullscreenRestoresMaximizedWindow() {
+        m_Window->showMaximized();settle();QVERIFY(m_Window->isMaximized());
+        m_Window->toggleFullscreen();QTest::qWait(300);QVERIFY(m_Window->isFullScreen());
+        m_Window->toggleFullscreen();QTest::qWait(300);
+        QVERIFY2(m_Window->isMaximized(),"Exiting fullscreen must restore the previous maximized window");
+    }
+
+
+    void windowedPresentationAlwaysExposesManagementReturn() {
+        auto* manage=m_Window->m_Reveal->findChild<QPushButton*>("returnToManagement");
+        auto* exit=m_Window->m_Reveal->findChild<QPushButton*>("exitFullscreen");
+        QVERIFY(manage);QVERIFY(exit);
+        m_Window->setImmersive(true);
+        m_Window->updateReveal();
+        QVERIFY(m_Window->m_Reveal->isVisible());QVERIFY(manage->isVisible());QVERIFY(!exit->isVisible());
+        m_Window->resize(1100,700);m_Window->updateReveal();
+        QVERIFY(m_Window->rect().contains(m_Window->mapFromGlobal(m_Window->m_Reveal->pos())));
+        manage->click();
+        QVERIFY(!m_Window->m_Immersive);QVERIFY(!m_Window->m_Reveal->isVisible());QVERIFY(m_Window->m_Panel->isVisible());
+        m_Window->setImmersive(true);m_Window->showMinimized();m_Window->updateReveal();
+        QVERIFY(!m_Window->m_Reveal->isVisible());
+    }
+    void managementReturnIsOwnedWithoutGlobalTopmost() {
+        QCOMPARE(m_Window->m_Reveal->parentWidget(),m_Window.get());
+        QVERIFY(m_Window->m_Reveal->isWindow());
+        QVERIFY(!(m_Window->m_Reveal->windowFlags() & Qt::WindowStaysOnTopHint));
+        QVERIFY(m_Window->m_Reveal->windowFlags() & Qt::WindowDoesNotAcceptFocus);
+        m_Window->setImmersive(true);m_Window->updateReveal();
+        QVERIFY(m_Window->m_Reveal->isVisible());
+        m_Window->hide();m_Window->updateReveal();
+        QVERIFY(!m_Window->m_Reveal->isVisible());
+    }
+
+
+    void paneTitleHighlightClearsWhenSelectionMoves() {
+        m_Window->chooseTemplate("quad");QVERIFY(m_Window->apply());
+        const auto ids=WorkspaceState::leafIds(m_Window->m_Draft["layout"].toObject());
+        for(const auto& theme:{QString("dark"),QString("light")}) {
+            QSettings().setValue("workspace/appearance/theme",theme);m_Window->applyAppearance();
+            m_Window->selectPane(ids.first());settle();
+            QPushButton* title=nullptr;
+            for(auto* button:m_Window->findChildren<QPushButton*>("paneTitle"))
+                if(button->property("workspacePane").toString()==ids.first()) title=button;
+            QVERIFY(title);
+            title->grab(); // Populate the selected descendant stylesheet cache.
+            m_Window->selectPane(ids.last());settle();
+            const auto before=title->grab().toImage();
+            title->style()->unpolish(title);title->style()->polish(title);title->update();settle();
+            const auto after=title->grab().toImage();
+            QVERIFY2(before==after,"Deselected pane title kept a stale selected stylesheet");
+        }
+    }
+
+    void reviewDropTitleStyleUpdatesImmediately() {
+        m_Window->chooseTemplate("quad");QVERIFY(m_Window->apply());m_Window->setEditing(true);settle();
+        const auto ids=WorkspaceState::leafIds(m_Window->m_Draft["layout"].toObject());
+        for(const auto& theme:{QString("dark"),QString("light")}) {
+            QSettings().setValue("workspace/appearance/theme",theme);m_Window->applyAppearance();settle();
+            QPushButton* title=nullptr;
+            for(auto* b:m_Window->findChildren<QPushButton*>("paneTitle"))
+                if(b->property("workspacePane").toString()==ids.last())title=b;
+            QVERIFY(title);title->grab();
+            QScopedPointer<QMimeData> mime(m_Window->m_PaneDrag->mimeFor(ids.first()));
+            QDragEnterEvent enter(QPoint(5,5),Qt::MoveAction,mime.data(),Qt::LeftButton,Qt::NoModifier);
+            QApplication::sendEvent(title,&enter);QVERIFY(enter.isAccepted());settle();
+            const auto before=title->grab().toImage();
+            title->style()->unpolish(title);title->style()->polish(title);title->update();settle();
+            QVERIFY2(before==title->grab().toImage(),"Drop target title did not update with its frame");
+            m_Window->m_PaneDrag->clearHighlight();settle();
+            const auto cleared=title->grab().toImage();
+            title->style()->unpolish(title);title->style()->polish(title);title->update();settle();
+            QVERIFY2(cleared==title->grab().toImage(),"Drop target title retained highlight after cancellation");
+        }
+    }
+    void reviewInheritedFieldShowsEffectiveCommonValue() {
+        auto state=m_Window->m_Applied;auto defaults=state["defaults"].toObject();defaults["fps"]="30";state["defaults"]=defaults;
+        auto panes=state["panes"].toArray();auto pane=panes[0].toObject();pane["overrides"]=QJsonObject{{"fps","60"}};panes[0]=pane;state["panes"]=panes;
+        QVERIFY(m_Window->commitState(state));
+        auto* control=static_cast<WorkspaceControls::OptionControl*>(m_Window->m_OptionEditors["fps"]);
+        QCOMPARE(control->value(),QString("60"));
+        auto* inherit=control->findChild<QCheckBox*>();QVERIFY(inherit);inherit->setChecked(true);settle();
+        QVERIFY(!m_Window->selectedConfig()["overrides"].toObject().contains("fps"));
+        control=static_cast<WorkspaceControls::OptionControl*>(m_Window->m_OptionEditors["fps"]);
+        QCOMPARE(control->value(),QString("30"));
+    }
+    void reviewPaneCaptionReflectsEditedFps() {
+        auto state=m_Window->m_Applied;auto defaults=state["defaults"].toObject();defaults["fps"]="30";state["defaults"]=defaults;
+        auto panes=state["panes"].toArray();auto pane=panes[0].toObject();pane["overrides"]=QJsonObject{};panes[0]=pane;state["panes"]=panes;
+        QVERIFY(m_Window->commitState(state));
+        auto* control=static_cast<WorkspaceControls::OptionControl*>(m_Window->m_OptionEditors["fps"]);
+        auto* inherit=control->findChild<QCheckBox*>();QVERIFY(inherit);inherit->setChecked(false);
+        auto* combo=control->findChild<QComboBox*>();QVERIFY(combo);const int index=combo->findData("60");QVERIFY(index>=0);
+        combo->setCurrentIndex(index);QMetaObject::invokeMethod(combo,"activated",Qt::DirectConnection,Q_ARG(int,index));
+        QCOMPARE(m_Window->selectedConfig()["overrides"].toObject()["fps"].toString(),QString("60"));
+        bool found=false;
+        for(auto* label:m_Window->findChildren<QLabel*>("muted"))
+            if(label->property("workspacePane").toString()==m_Window->m_Selected && label->text().contains("60 FPS"))found=true;
+        QVERIFY2(found,"Pane caption still shows the old FPS after editing");
+    }
+
+
+
+    void inheritedControlsStayConsistentAcrossSaveCancelAndScopeChanges() {
+        auto state=m_Window->m_Applied;auto defaults=state["defaults"].toObject();
+        const QJsonObject expected{{"resolution","2330x1300"},{"fps","37"},{"bitrate","12345"},
+            {"packet-size","1200"},{"video-codec","AV1"},{"video-decoder","software"},{"vsync","false"}};
+        for(auto it=expected.begin();it!=expected.end();++it)defaults[it.key()]=it.value();state["defaults"]=defaults;
+        const QJsonObject overrides{{"resolution","1280x720"},{"fps","60"},{"bitrate","20000"},
+            {"packet-size","1392"},{"video-codec","H.264"},{"video-decoder","hardware"},{"vsync","true"}};
+        auto panes=state["panes"].toArray();auto pane=panes[0].toObject();pane["overrides"]=overrides;panes[0]=pane;state["panes"]=panes;
+        QVERIFY(m_Window->commitState(state));
+        for(auto it=expected.begin();it!=expected.end();++it) {
+            auto* control=static_cast<WorkspaceControls::OptionControl*>(m_Window->m_OptionEditors[it.key()]);
+            auto* inherit=control->findChild<QCheckBox*>();QVERIFY(inherit);inherit->setChecked(true);
+            QCOMPARE(control->value(),it.value().toString());
+            inherit->setChecked(false);QCOMPARE(control->value(),it.value().toString());inherit->setChecked(true);
+        }
+        QVERIFY(m_Window->selectedConfig()["overrides"].toObject().isEmpty());
+        m_Window->cancelChanges();QCOMPARE(m_Window->selectedConfig()["overrides"].toObject(),overrides);
+        for(auto it=expected.begin();it!=expected.end();++it)
+            m_Window->m_OptionEditors[it.key()]->findChild<QCheckBox*>()->setChecked(true);
+        QVERIFY(m_Window->apply());
+        for(int tab:{1,2,0,1,0}){m_Window->m_Tabs->setCurrentIndex(tab);settle();}
+        for(auto it=expected.begin();it!=expected.end();++it) {
+            auto* control=static_cast<WorkspaceControls::OptionControl*>(m_Window->m_OptionEditors[it.key()]);
+            QCOMPARE(control->value(),it.value().toString());QVERIFY(control->inherited());
+        }
+        QCOMPARE(m_Window->m_Applied["defaults"].toObject(),defaults);
+        QVERIFY(m_Window->m_Applied["panes"].toArray()[0].toObject()["overrides"].toObject().isEmpty());
+    }
+    void editingCaptionsFollowChangesAndCancel() {
+        auto state=m_Window->m_Applied;auto defaults=state["defaults"].toObject();defaults["fps"]="30";defaults["bitrate"]="10000";state["defaults"]=defaults;
+        auto panes=state["panes"].toArray();auto pane=panes[0].toObject();pane["overrides"]=QJsonObject{};panes[0]=pane;state["panes"]=panes;
+        QVERIFY(m_Window->commitState(state));m_Window->m_Tabs->setCurrentIndex(1);
+        auto* fps=m_Window->m_OptionEditors["fps"]->findChild<QComboBox*>();QVERIFY(fps);
+        int index=fps->findData("90");fps->setCurrentIndex(index);QMetaObject::invokeMethod(fps,"activated",Qt::DirectConnection,Q_ARG(int,index));
+        auto* bitrate=m_Window->m_OptionEditors["bitrate"]->findChild<QDoubleSpinBox*>();QVERIFY(bitrate);bitrate->setValue(20);
+        auto caption=[&]{for(auto* label:m_Window->findChildren<QLabel*>("muted"))
+            if(label->property("workspacePane").toString()==m_Window->m_Selected)return label->text();return QString();};
+        QVERIFY(caption().contains("90 FPS"));QVERIFY(caption().contains("20 Mbps"));
+        m_Window->cancelChanges();QVERIFY(caption().contains("30 FPS"));QVERIFY(caption().contains("10 Mbps"));
+    }
+
     void quadTemplateResetsUnequalColumnsAndKeepsEqualGeometry() {
         m_Window->chooseTemplate("quad");
         const auto panes = m_Window->m_Draft["panes"];
@@ -612,6 +838,21 @@ class WorkspaceWindowTests : public QObject {
         QCOMPARE(m_Manager->getComputers().size(),0);
         QCOMPARE(m_Manager->m_TrustedCertificates.value("host-a"),certificate);
     }
+    void hostCardsKeepLongEndpointsWithinSidebar() {
+        auto* registered = fixtureHost("long-host", "2001:db8:1234:5678:9abc:def0:1234:5678");
+        registered->name = QString(120, QChar('W'));
+        auto* discovered = fixtureHost("long-candidate", "2001:db8:abcd:5678:9abc:def0:1234:5678", false, true);
+        discovered->name = QString(120, QChar('M'));
+        m_Window->refreshHosts();
+        settle();
+        for (auto* list : {m_Window->m_HostList, m_Window->m_DiscoveredHostList}) {
+            QCOMPARE(list->count(), 1);
+            QCOMPARE(list->horizontalScrollBarPolicy(), Qt::ScrollBarAlwaysOff);
+            QCOMPARE(list->textElideMode(), Qt::ElideRight);
+            QVERIFY(!list->horizontalScrollBar()->isVisible());
+            QVERIFY(list->item(0)->toolTip().contains("2001:db8:"));
+        }
+    }
     void hostSearchFiltersAndFavoritesDoNotChangePaneTargets() {
         for(int i=1;i<=40;++i) fixtureHost(QString("host-%1").arg(i,2,10,QChar('0')),QString("10.90.0.%1").arg(i),true,false,i%3!=0,i%3==1);
         m_Window->refreshHosts();const auto panes=m_Window->m_Draft["panes"];
@@ -639,6 +880,31 @@ class WorkspaceWindowTests : public QObject {
         QVERIFY(!StreamingPreferences::get()->enableMdns);
         QCOMPARE(m_Window->m_HostList->count(),1);
         QCOMPARE(m_Window->m_DiscoveredHostList->count(),0);
+    }
+    void clipboardSharingIsEditableAndWorkerReceivesLiveChanges() {
+        auto* choice=m_Window->findChild<QCheckBox*>("clipboardSharing");QVERIFY(choice);
+        choice->setChecked(false);
+        QVERIFY(!QSettings().value("clipboardsync",true).toBool());
+        WorkspaceWorker worker(nullptr);
+        bool audio=false,clipboard=true;
+        worker.m_Commands.enqueue({{"command","clipboard"},{"enabled",false}});
+        worker.dispatch(nullptr,audio,&clipboard);QVERIFY(!clipboard);
+        choice->setChecked(true);
+        worker.m_Commands.enqueue({{"command","clipboard"},{"enabled",true}});
+        worker.dispatch(nullptr,audio,&clipboard);QVERIFY(clipboard);
+        QVERIFY(QSettings().value("clipboardsync",false).toBool());
+    }
+    void activationReplayPassesPasteAndReleaseThroughClipboardFilter() {
+        WorkspaceWorker worker(nullptr);
+        QList<Uint32> observed;
+        worker.setActivationKeyFilter([&](const SDL_Event& event) { observed.append(event.type);return true; });
+        const auto request=worker.m_Activation.begin();
+        SDL_Event key{};key.type=SDL_KEYDOWN;key.key.keysym.sym=SDLK_v;
+        QVERIFY(worker.m_Activation.append(key));
+        key.type=SDL_KEYUP;QVERIFY(worker.m_Activation.append(key));
+        const auto events=worker.m_Activation.confirm(request,true);QVERIFY(events);
+        for(const auto& event:*events)worker.replayActivationEvent(event,nullptr);
+        QCOMPARE(observed,(QList<Uint32>{SDL_KEYDOWN,SDL_KEYUP}));
     }
     void hostManagerShowsAddressesAndFiltersWithoutChangingWorkspace() {
         fixtureHost("host-a","10.90.0.21");fixtureHost("host-b","10.90.0.22",false,true);

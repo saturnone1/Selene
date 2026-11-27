@@ -1,0 +1,330 @@
+"""Build offline x64 MSI packages from the verified release payloads.
+
+Requires WiX 4.0.6 and UI/Firewall extensions under .build-tools. No network
+requests are made by the generated installers. Runtime state is never harvested.
+"""
+from pathlib import Path
+import argparse
+import os
+import re
+import tempfile
+import hashlib
+import importlib.util
+import json
+import shutil
+import subprocess
+import sys
+import uuid
+import xml.etree.ElementTree as ET
+
+ROOT = Path(__file__).resolve().parents[2]
+VERSION = ''
+CRT_DIR = QT_DIR = RUNTIME_LICENSE_DIR = None
+RUNTIME_DIRS = []
+OUT = ROOT / 'dist/windows' / VERSION
+STAGE = ROOT / '.build-tools/installer-stage' / VERSION
+WIX = ROOT / '.build-tools/wix4/wix.exe'
+NS = 'http://wixtoolset.org/schemas/v4/wxs'
+UI = NS + '/ui'
+FIRE = NS + '/firewall'
+ET.register_namespace('', NS)
+ET.register_namespace('ui', UI)
+ET.register_namespace('fire', FIRE)
+
+
+def add(parent, tag, **attrs):
+    return ET.SubElement(parent, '{' + NS + '}' + tag, {k: str(v) for k, v in attrs.items()})
+
+
+def copytree(source, target):
+    shutil.copytree(source, target, dirs_exist_ok=True)
+
+
+def runtime_validator():
+    spec = importlib.util.spec_from_file_location('moonlight_runtime', ROOT / 'Moonlight/scripts/validate-windows-runtime.py')
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def qt_directory():
+    if QT_DIR or os.environ.get('QTDIR'):
+        return Path(QT_DIR or os.environ['QTDIR'])
+    makefile = ROOT / 'Moonlight/build/offline-release/app/Makefile.Release'
+    if makefile.is_file():
+        match = re.search(r'^QMAKE\s*=\s*(.+)$', makefile.read_text(), re.M)
+        if match:
+            qmake = Path(match[1].strip().strip('"'))
+            if qmake.is_file():
+                return qmake.parent.parent
+    for name in ('qmake6', 'qmake'):
+        if executable := shutil.which(name):
+            return Path(subprocess.check_output([executable, '-query', 'QT_INSTALL_PREFIX'], text=True).strip())
+    raise RuntimeError('Supply --qt-dir or QTDIR for the Qt installation used by this build')
+
+
+def crt_directory():
+    if CRT_DIR or os.environ.get('MOONLIGHT_CRT_DIR'):
+        folder = Path(CRT_DIR or os.environ['MOONLIGHT_CRT_DIR'])
+        if not (folder / 'vcruntime140.dll').is_file():
+            raise RuntimeError('The supplied --crt-dir must contain the x64 VC++ CRT DLLs')
+        return folder
+    roots = []
+    if value := os.environ.get('VCToolsRedistDir'):
+        roots.append(Path(value))
+    if value := os.environ.get('VSINSTALLDIR'):
+        roots.append(Path(value) / 'VC/Redist/MSVC')
+    where = shutil.which('vswhere')
+    if not where and os.environ.get('ProgramFiles(x86)'):
+        candidate = Path(os.environ['ProgramFiles(x86)']) / 'Microsoft Visual Studio/Installer/vswhere.exe'
+        if candidate.is_file(): where = str(candidate)
+    if where:
+        result = subprocess.run([where, '-latest', '-products', '*', '-requires',
+            'Microsoft.VisualStudio.Component.VC.Tools.x86.x64', '-property', 'installationPath'], capture_output=True, text=True, check=True)
+        roots.extend(Path(value) / 'VC/Redist/MSVC' for value in result.stdout.splitlines() if value.strip())
+    for root in roots:
+        candidates = list(root.glob('**/x64/Microsoft.VC*.CRT'))
+        def version(path): return tuple(int(n) for n in re.findall(r'\d+', str(path.relative_to(root))))
+        for folder in sorted(candidates, key=version, reverse=True):
+            if (folder / 'vcruntime140.dll').is_file(): return folder
+    raise RuntimeError('No VC++ redist found. Supply --crt-dir or use an MSVC developer environment')
+
+
+def runtime_directories(product):
+    folders = [Path(value) for value in RUNTIME_DIRS]
+    if product == 'Moonlight': folders += [crt_directory(), qt_directory() / 'bin']
+    else:
+        cache = ROOT / 'Sunshine/cmake-build-offline/CMakeCache.txt'
+        if cache.is_file():
+            match = re.search(r'^CMAKE_CXX_COMPILER:(?:FILEPATH|STRING)=(.+)$', cache.read_text(), re.M)
+            if match: folders.append(Path(match[1].strip()).parent)
+    return folders
+
+
+def complete_dependencies(product, payload):
+    validator = runtime_validator()
+    providers = {}
+    for folder in runtime_directories(product):
+        if folder.is_dir():
+            for file in folder.glob('*.dll'): providers.setdefault(file.name.lower(), file)
+    while True:
+        missing = validator.missing_pe_dependencies(payload)
+        copied = False
+        for name in sorted({name for _, name in missing}):
+            if file := providers.get(name.lower()):
+                shutil.copy2(file, payload / file.name)
+                copied = True
+        if not copied: break
+
+
+def validate_payload(product, payload):
+    validator = runtime_validator()
+    if product == 'Moonlight':
+        validator.validate_runtime(payload)
+        return
+    required = ['platforms/qwindows.dll', 'sunshine.exe', 'tools/sunshinesvc.exe', 'assets/web/index.html', 'Open-Sunshine-Settings.ps1']
+    missing = [name for name in required if not (payload / name).is_file() or not (payload / name).stat().st_size]
+    if missing: raise RuntimeError(f'{product} runtime payload is incomplete: ' + ', '.join(missing))
+    validator.validate_pe_dependencies(payload)
+
+
+def remove_stage(path):
+    # Only disposable payload directories below the resolved staging root may
+    # be deleted. Never follow a symlink outside the build workspace.
+    resolved = path.resolve()
+    if resolved == STAGE.resolve() or not resolved.is_relative_to(STAGE.resolve()):
+        raise RuntimeError('Refusing to remove a directory outside the staging root')
+    shutil.rmtree(path)
+
+
+def stage(product):
+    STAGE.mkdir(parents=True, exist_ok=True)
+    scratch = Path(tempfile.mkdtemp(prefix=product + '-', dir=STAGE))
+    target = STAGE / product
+    try:
+        populate_payload(product, scratch)
+        # Keep an earlier payload until the replacement passes validation.
+        if target.exists(): remove_stage(target)
+        scratch.replace(target)
+        return target
+    finally:
+        if scratch.exists(): remove_stage(scratch)
+
+
+def populate_payload(product, target):
+    source = ROOT / 'dist' / product
+    # Explicit payload roots exclude profiles, caches, logs, crash dumps and tools.
+    folders = ['generic', 'iconengines', 'imageformats', 'networkinformation', 'platforms', 'styles', 'tls']
+    folders += ['qml', 'translations'] if product == 'Moonlight' else ['assets']
+    for name in folders:
+        if (source / name).is_dir():
+            copytree(source / name, target / name)
+    for file in source.glob('*.dll'):
+        shutil.copy2(file, target / file.name)
+    exe = 'Moonlight.exe' if product == 'Moonlight' else 'sunshine.exe'
+    shutil.copy2(source / exe, target / exe)
+    if product == 'Moonlight':
+        shutil.copy2(source / 'gamecontrollerdb.txt', target / 'gamecontrollerdb.txt')
+        crt = crt_directory()
+        for file in crt.glob('*.dll'):
+            shutil.copy2(file, target / file.name)
+    else:
+        (target / 'tools').mkdir(exist_ok=True)
+        shutil.copy2(source / 'tools/sunshinesvc.exe', target / 'tools/sunshinesvc.exe')
+        (target / 'config').mkdir(exist_ok=True)
+        shutil.copy2(ROOT / 'Sunshine/sunshine-offline.conf', target / 'config/sunshine.conf')
+        shutil.copy2(ROOT / 'Sunshine/src_assets/windows/assets/apps.json', target / 'config/apps.json')
+        shutil.copy2(ROOT / '.build-tools/Open-Sunshine-Settings.ps1', target / 'Open-Sunshine-Settings.ps1')
+    legal = target / 'licenses'
+    legal.mkdir(exist_ok=True)
+    license_root = RUNTIME_LICENSE_DIR
+    if license_root is None and product == 'Sunshine':
+        license_root = next((folder.parent / 'share/licenses' for folder in runtime_directories(product) if (folder.parent / 'share/licenses').is_dir()), None)
+    if license_root: copytree(Path(license_root), legal / 'runtime')
+    # Preserve dependency license files, including Git submodules and vendor trees.
+    repo = ROOT / product
+    for base, dirs, files in __import__('os').walk(repo):
+        dirs[:] = [d for d in dirs if d not in {'.git', 'node_modules', '.venv'} and not d.startswith(('build', 'cmake-build'))]
+        for name in files:
+            if name.lower().startswith(('license', 'copying', 'notice', 'copyright')):
+                file = Path(base) / name
+                if file.is_file() and file.stat().st_size < 2_000_000:
+                    dest = legal / file.relative_to(repo)
+                    dest.parent.mkdir(parents=True, exist_ok=True)
+                    shutil.copy2(file, dest)
+    if product == 'Moonlight':
+        qt = qt_directory()
+        for name in ['LICENSES', 'licenses']:
+            if (qt / name).exists():
+                copytree(qt / name, legal / 'Qt')
+        copytree(qt / 'sbom', legal / 'Qt-SBOM')
+        for sdl in ['SDL2', 'SDL3']:
+            shutil.copy2(ROOT / f'Moonlight/libs/windows/include/x64/{sdl}/SDL_copying.h', legal / (sdl + '-COPYING.h'))
+        extra = ROOT / '.build-tools/runtime-license-texts'
+        if extra.exists():
+            copytree(extra, legal / 'dependencies')
+    (legal / 'BUILD.txt').write_text(
+        f'{product} closed-network fork; package {VERSION}; Windows x64.\n'
+        'Modified source and build scripts are distributed alongside the MSI packages.\n'
+        'Qt and other dynamic libraries retain their respective licenses; see this directory.\n'
+        'Microsoft Visual C++ runtime files are redistributed under the Visual Studio license.\n'
+        'No virtual gamepad driver or driver license is included.\n', encoding='utf-8')
+    complete_dependencies(product, target)
+    validate_payload(product, target)
+
+
+def build(product):
+    payload = stage(product)
+    wxs = ET.Element('{' + NS + '}Wix')
+    sunshine = product == 'Sunshine'
+    code = '85da8694-e619-4b24-b6eb-4b103d581aa0' if sunshine else '494d6128-a7e9-4db1-863c-1035026ff4bf'
+    package = add(wxs, 'Package', Name=product + (' Offline' if sunshine else ' Workspace'),
+                  Manufacturer=product + ' Community Fork', Version=VERSION, Language='1042',
+                  UpgradeCode=code, Scope='perMachine', InstallerVersion='500', Codepage='65001')
+    add(package, 'SummaryInformation', Description=product + ' offline x64 installer', Codepage='949')
+    add(package, 'MajorUpgrade', DowngradeErrorMessage='A newer package is installed.', Schedule='afterInstallInitialize', AllowSameVersionUpgrades='yes')
+    add(package, 'MediaTemplate', EmbedCab='yes', CompressionLevel='medium')
+    os_version = add(package, 'Property', Id='WINDOWS_MAJOR_VERSION')
+    add(os_version, 'RegistrySearch', Id='FindWindowsVersion', Root='HKLM', Key=r'SOFTWARE\Microsoft\Windows NT\CurrentVersion', Name='CurrentMajorVersionNumber', Type='raw', Bitness='always64')
+    add(package, 'Launch', Condition='Installed OR (VersionNT64 AND WINDOWS_MAJOR_VERSION)', Message='Windows 10/11 x64 is required.')
+    add(package, 'Icon', Id='AppIcon', SourceFile=str(ROOT / product / ('sunshine.ico' if sunshine else 'app/moonlight.ico')))
+    add(package, 'Property', Id='ARPPRODUCTICON', Value='AppIcon')
+    saved_directory = add(package, 'Property', Id='INSTALLFOLDER', Secure='yes')
+    add(saved_directory, 'RegistrySearch', Id='FindInstallDirectory', Root='HKLM',
+        Key='Software\\StreamingWorkspace\\' + product, Name='InstallDir', Type='raw', Bitness='always64')
+    if sunshine:
+        existing = add(package, 'Property', Id='EXISTING_SUNSHINE_SERVICE')
+        add(existing, 'RegistrySearch', Id='FindService', Root='HKLM', Key=r'SYSTEM\CurrentControlSet\Services\SunshineService', Name='ImagePath', Type='raw', Bitness='always64')
+        own = add(package, 'Property', Id='OWN_SUNSHINE_INSTALL')
+        add(own, 'RegistrySearch', Id='FindOwnInstall', Root='HKLM', Key=r'Software\StreamingWorkspace\Sunshine', Name='InstallDir', Type='raw', Bitness='always64')
+        add(package, 'Launch', Condition='Installed OR NOT EXISTING_SUNSHINE_SERVICE OR OWN_SUNSHINE_INSTALL',
+            Message='Another Sunshine service is registered. Back up its configuration and remove its service registration before installing this package. See INSTALL-ko.txt.')
+    programfiles = add(package, 'StandardDirectory', Id='ProgramFiles64Folder')
+    install = add(programfiles, 'Directory', Id='INSTALLFOLDER', Name=product + (' Offline' if sunshine else ' Workspace'))
+    feature = add(package, 'Feature', Id='Main', Title=product, Level='1')
+    dirs = {'': install}
+    def directory(rel):
+        key = rel.as_posix()
+        if key == '.':
+            return install
+        if key not in dirs:
+            parent = directory(rel.parent)
+            dirs[key] = add(parent, 'Directory', Id='D' + hashlib.sha256(key.encode()).hexdigest()[:24], Name=rel.name)
+        return dirs[key]
+    for file in sorted(payload.rglob('*')):
+        if not file.is_file():
+            continue
+        if file.name == 'Sunshine Settings.url':
+            continue
+        relative = file.relative_to(payload)
+        ident = 'C' + hashlib.sha256(relative.as_posix().encode()).hexdigest()[:24]
+        attrs = {'Id': ident, 'Guid': str(uuid.uuid5(uuid.UUID(code), relative.as_posix())), 'Bitness': 'always64'}
+        if relative.parts[0] == 'config':
+            attrs.update(Permanent='yes', NeverOverwrite='yes')
+        comp = add(directory(relative.parent), 'Component', **attrs)
+        fid = 'F' + ident[1:]
+        node = add(comp, 'File', Id=fid, Source=str(file), KeyPath='yes')
+        if relative.as_posix() == 'tools/sunshinesvc.exe':
+            add(comp, 'ServiceInstall', Id='SunshineInstallService', Name='SunshineService', DisplayName='Sunshine Service',
+                Description='Remote desktop host with configurable pre-sign-in access.', Type='ownProcess', Start='auto',
+                ErrorControl='normal', Account='LocalSystem', Vital='yes')
+            add(comp, 'ServiceControl', Id='SunshineControlService', Name='SunshineService', Start='install', Stop='both', Remove='uninstall', Wait='yes')
+        if relative.as_posix() == ('sunshine.exe' if sunshine else 'Moonlight.exe'):
+            ET.SubElement(node, '{' + FIRE + '}FirewallException', {'Id': 'AppFirewall', 'Name': product + ' Workspace', 'Scope': 'any', 'IgnoreFailure': 'no'})
+            mainid = fid
+        add(feature, 'ComponentRef', Id=ident)
+    shortcuts = add(install, 'Component', Id='Shortcuts', Guid=str(uuid.uuid5(uuid.UUID(code), 'shortcuts')), Bitness='always64')
+    add(shortcuts, 'Shortcut', Id='StartMenuShortcut', Directory='ProgramMenuFolder', Name=product + (' 설정' if sunshine else ' 작업 공간'),
+        Target='[System64Folder]WindowsPowerShell\\v1.0\\powershell.exe' if sunshine else '[#' + mainid + ']', WorkingDirectory='INSTALLFOLDER',
+        Arguments='-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File "[INSTALLFOLDER]Open-Sunshine-Settings.ps1"' if sunshine else 'workspace')
+    add(shortcuts, 'RegistryValue', Root='HKLM', Key='Software\\StreamingWorkspace\\' + product, Name='InstallDir', Value='[INSTALLFOLDER]', Type='string', KeyPath='yes')
+    add(feature, 'ComponentRef', Id='Shortcuts')
+    rtf = STAGE / (product + '-license.rtf')
+    text = (ROOT / product / 'LICENSE').read_text(encoding='utf-8')
+    rtf.write_text('{\\rtf1\\ansi ' + text.replace('\\', '\\\\').replace('{', '\\{').replace('}', '\\}').replace('\n', '\\par\n') + '}', encoding='ascii', errors='replace')
+    add(package, 'WixVariable', Id='WixUILicenseRtf', Value=str(rtf))
+    ET.SubElement(package, '{' + UI + '}WixUI', {'Id': 'WixUI_InstallDir', 'InstallDirectory': 'INSTALLFOLDER'})
+    source = STAGE / (product + '.wxs')
+    ET.ElementTree(wxs).write(source, encoding='utf-8', xml_declaration=True)
+    localization = STAGE / 'firewall-ko.wxl'
+    localization.write_text('''<WixLocalization xmlns="http://wixtoolset.org/schemas/v4/wxl" Culture="ko-KR">
+<String Id="WixSchedFirewallExceptionsInstall" Value="방화벽 규칙 설치 준비"/>
+<String Id="WixSchedFirewallExceptionsUninstall" Value="방화벽 규칙 제거 준비"/>
+<String Id="WixRollbackFirewallExceptionsInstall" Value="방화벽 설치 되돌리기"/>
+<String Id="WixExecFirewallExceptionsInstall" Value="방화벽 규칙 설치"/>
+<String Id="WixRollbackFirewallExceptionsUninstall" Value="방화벽 제거 되돌리기"/>
+<String Id="WixExecFirewallExceptionsUninstall" Value="방화벽 규칙 제거"/>
+<String Id="msierrFirewallCannotConnect" Value="Windows 방화벽 서비스에 연결할 수 없습니다."/>
+</WixLocalization>''', encoding='utf-8')
+    OUT.mkdir(parents=True, exist_ok=True)
+    extensions = ROOT / '.build-tools/wix-ext'
+    subprocess.run([str(WIX), 'build', str(source), '-arch', 'x64', '-culture', 'ko-KR', '-loc', str(localization),
+                    '-cc', str(ROOT / '.build-tools/installer-cab-cache' / product),
+                    '-ext', str(extensions / 'wixtoolset.ui.wixext/wixext4/WixToolset.UI.wixext.dll'),
+                    '-ext', str(extensions / 'wixtoolset.firewall.wixext/wixext4/WixToolset.Firewall.wixext.dll'),
+                    '-o', str(OUT / f'{product}-{VERSION}-windows-x64.msi')], check=True)
+    manifest = {f.relative_to(payload).as_posix(): hashlib.sha256(f.read_bytes()).hexdigest() for f in payload.rglob('*') if f.is_file() and f.name != 'Sunshine Settings.url'}
+    (OUT / (product + '-payload.json')).write_text(json.dumps(manifest, indent=2), encoding='utf-8')
+
+
+if __name__ == '__main__':
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('version', help='MSI major.minor.build version')
+    parser.add_argument('products', nargs='*', choices=['Moonlight', 'Sunshine'])
+    parser.add_argument('--workspace-root', type=Path, default=ROOT)
+    parser.add_argument('--wix', type=Path)
+    parser.add_argument('--crt-dir', type=Path)
+    parser.add_argument('--qt-dir', type=Path)
+    parser.add_argument('--runtime-dir', action='append', type=Path, default=[])
+    parser.add_argument('--runtime-license-dir', type=Path)
+    args = parser.parse_args()
+    if not re.fullmatch(r'\d+\.\d+\.\d+', args.version) or any(value > maximum for value, maximum in zip(map(int, args.version.split('.')), (255, 255, 65535))):
+        parser.error('Version must be major.minor.build within MSI version limits')
+    ROOT = args.workspace_root.resolve()
+    WIX = args.wix or ROOT / '.build-tools/wix4/wix.exe'
+    VERSION = args.version
+    OUT = ROOT / 'dist/windows' / VERSION
+    STAGE = ROOT / '.build-tools/installer-stage' / VERSION
+    CRT_DIR, QT_DIR = args.crt_dir, args.qt_dir
+    RUNTIME_DIRS, RUNTIME_LICENSE_DIR = args.runtime_dir, args.runtime_license_dir
+    for product in args.products or ['Moonlight', 'Sunshine']: build(product)

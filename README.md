@@ -1,5 +1,14 @@
 # Moonlight PC
 
+This repository is a modified fork of
+[moonlight-stream/moonlight-qt](https://github.com/moonlight-stream/moonlight-qt).
+Changes maintained here include the multi-host workspace, offline desktop UI,
+clipboard handoff, and Windows packaging fixes (updated 2026-11-27).
+The existing GNU GPL version 3 [LICENSE](LICENSE), upstream copyright notices,
+and dependency licenses are retained. These modifications do not replace those
+licenses or imply endorsement by the upstream project. Git history records the
+individual changes; modified source is included with the Windows release bundle.
+
 [Moonlight PC](https://moonlight-stream.org) is an open source PC client for NVIDIA GameStream and [Sunshine](https://github.com/LizardByte/Sunshine).
 
 Moonlight also has mobile versions for [Android](https://github.com/moonlight-stream/moonlight-android) and [iOS](https://github.com/moonlight-stream/moonlight-ios).
@@ -121,16 +130,36 @@ workspace common settings under **연결 복구 시간**.
 With a matching Sunshine build, plain text copied on either PC is shared with
 the active streaming session. Use the normal **Ctrl+C / Ctrl+V** shortcuts;
 **Shift+Insert** also waits for the remote clipboard update before pasting.
-In a workspace, only the selected, input-enabled pane participates. Other panes
-do not poll or receive copied text.
+In a workspace, the selected pane shares text. When selection changes, the
+previous pane finishes a read-only clipboard fetch before the new pane uploads
+that text or releases a queued paste. Ctrl+C/Ctrl+X (also Ctrl+Insert/Shift+Delete)
+retain the pending copy across a quick handoff. A final fetch also covers copies
+made through a remote context menu. Other inactive panes do not poll.
 
-The **Share text clipboard with the active session** setting enables or disables
-sharing for new sessions and is enabled by default. Initial connection and pane
-selection establish a baseline without replacing either existing clipboard.
+Workspace **공통 설정 → 선택 화면과 텍스트 클립보드 공유** enables or disables
+sharing immediately, including existing connections. It is enabled by default.
+The legacy **Share text clipboard with the active session** setting applies to
+new sessions. Initial connection and pane
+selection without a pending handoff establish a baseline without replacing either existing clipboard.
 An explicit paste sends the local text even if it was copied before selection.
-New copies are checked approximately every 300 ms. Paste synchronization waits
-at most 1.5 seconds before releasing the normal key sequence if the host is
-unavailable.
+The default poll interval is 300 ms, request timeout 2 seconds and transfer
+deadline 5 seconds. Temporary request failures are retried within that deadline.
+The workspace's **클립보드 전달 고급 설정** changes these values for new connections;
+the transfer deadline is always at least one request timeout plus a poll interval.
+Successful transfers release the queued paste immediately. At the deadline the
+paste is cancelled, buffered modifier releases are preserved, and the workspace
+shows a failure notice; press Ctrl+V to retry. If the source fetch failed, this
+retry fetches from that original source again before uploading anything to the
+destination. A new local clipboard change clears that retry source, including a
+new copy whose text equals an older remote copy. Automatic pane handoffs cannot
+supersede a pending explicit copy. Copy shortcuts buffered behind a
+paste start their clipboard fetch only after their key reaches the host. A repeated
+copy of identical host text may require the deadline because the host's content
+revision does not change. Newer local copies are preserved during handoff.
+Workspace copy results are published by the controller in monotonic copy-intent
+order. Late replies from older panes cannot replace a newer copy, even if source
+IPC messages arrive out of order. A handoff before the initial baseline uses the
+source's fresh clipboard read instead of silently discarding that text.
 
 Only valid UTF-8 plain text up to 1 MiB is exchanged. Files, images and rich-text
 formats are not transferred. The host must run the updated Sunshine build, with
@@ -146,6 +175,23 @@ When packaging with SDL2-compat, include the matching `SDL3.dll` beside
 PE import table does not detect this dependency. A missing SDL3 runtime causes
 the startup error `Failed loading SDL3 library`. Check dynamically loaded
 dependencies as well as normal DLL imports before publishing an installer.
+Run `python scripts/validate-windows-runtime.py <deployment-directory>` before
+packaging. It rejects missing/empty SDL runtime files and missing Qt 6 TLS plugins,
+including the SDL3 dependency that a PE import-only scan cannot see.
+It also checks normal and delay-loaded PE imports for every shipped executable
+and plugin, including the VC++ runtime. The configurable
+`scripts/windows-system-dlls.json` describes the target Windows inbox libraries;
+validation does not assume that the packaging computer's installed DLLs exist
+on the target.
+
+Use `python scripts/build-windows-installers.py <major.minor.build> Moonlight Sunshine`
+from a workspace containing both projects and their `dist` payloads. Each product
+is staged in a fresh temporary directory and validated before replacing its
+previous staging directory, so removed files cannot leak into a rebuilt MSI.
+Qt and compiler runtimes are discovered from configured toolchain metadata.
+Use `--qt-dir`, `--crt-dir`, repeatable `--runtime-dir`, `--runtime-license-dir`,
+`--workspace-root` and `--wix` to select another build environment explicitly.
+Missing dependencies stop packaging rather than being silently omitted.
 
 ## Contribute
 1. Fork us
