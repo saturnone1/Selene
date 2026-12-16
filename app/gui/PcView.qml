@@ -9,23 +9,17 @@ import StreamingPreferences 1.0
 import SystemProperties 1.0
 import SdlGamepadKeyNavigation 1.0
 
-CenteredGridView {
-    property ComputerModel computerModel : createModel()
-
-    id: pcGrid
+FocusScope {
+    id: workbench
     focus: true
-    activeFocusOnTab: true
-    topMargin: 20
-    bottomMargin: 5
-    cellWidth: 250; cellHeight: 264;
+    property ComputerModel computerModel: createModel()
+    readonly property bool narrow: width < 660
+    readonly property color accent: "#91d5cb"
+    readonly property color selectedColor: "#354643"
+    readonly property var host: hosts.currentItem
     objectName: qsTr("연결할 PC")
 
-    Component.onCompleted: {
-        // Don't show any highlighted item until interacting with them.
-        // We do this here instead of onActivated to avoid losing the user's
-        // selection when backing out of a different page of the app.
-        currentIndex = -1
-    }
+    Rectangle { anchors.fill: parent; color: "#1c2022" }
 
     // Note: Any initialization done here that is critical for streaming must
     // also be done in CliStartStreamSegue.qml, since this code does not run
@@ -34,10 +28,6 @@ CenteredGridView {
         // Setup signals on CM
         ComputerManager.computerAddCompleted.connect(addComplete)
 
-        // Highlight the first item if a gamepad is connected
-        if (currentIndex === -1 && SdlGamepadKeyNavigation.getConnectedGamepads() > 0) {
-            currentIndex = 0
-        }
     }
 
     StackView.onDeactivating: {
@@ -75,210 +65,286 @@ CenteredGridView {
 
     function createModel()
     {
-        var model = Qt.createQmlObject('import ComputerModel 1.0; ComputerModel {}', parent, '')
+        var model = Qt.createQmlObject('import ComputerModel 1.0; ComputerModel {}', workbench, '')
         model.initialize(ComputerManager)
         model.pairingCompleted.connect(pairingComplete)
         model.connectionTestCompleted.connect(testConnectionDialog.connectionTestComplete)
         return model
     }
 
-    Row {
-        anchors.centerIn: parent
-        spacing: 5
-        visible: pcGrid.count === 0
-
-        BusyIndicator {
-            id: searchSpinner
-            visible: StreamingPreferences.enableMdns
-            running: visible
-        }
-
+    Rectangle {
+        id: sidebar
+        color: "#23282a"
+        width: narrow ? parent.width : Math.min(320, Math.max(224, parent.width * 0.29))
+        height: narrow && hosts.count ? Math.min(parent.height * 0.39, 180) : parent.height
         Label {
-            height: searchSpinner.height
-            elide: Label.ElideRight
-            text: StreamingPreferences.enableMdns ? qsTr("내부망에서 연결 가능한 PC를 찾고 있습니다...")
-                                                  : qsTr("PC 자동 검색이 꺼져 있습니다. PC를 직접 추가하세요.")
-            font.pointSize: 16
-            verticalAlignment: Text.AlignVCenter
-            wrapMode: Text.Wrap
+            id: listTitle
+            x: 16; y: 12
+            text: qsTr("Hosts") + "   " + hosts.count
+            font.pixelSize: 15; font.bold: true
         }
-    }
-
-    model: computerModel
-
-    delegate: NavigableItemDelegate {
-        width: 240; height: 254;
-        grid: pcGrid
-
-        property alias pcContextMenu : pcContextMenuLoader.item
-
-        Image {
-            id: pcIcon
-            anchors.horizontalCenter: parent.horizontalCenter
-            source: "qrc:/res/desktop_windows-48px.svg"
-            sourceSize {
-                width: 160
-                height: 160
-            }
-        }
-
-        Image {
-            // TODO: Tooltip
-            id: stateIcon
-            anchors.horizontalCenter: pcIcon.horizontalCenter
-            anchors.verticalCenter: pcIcon.verticalCenter
-            anchors.verticalCenterOffset: !model.online ? -14 : -13
-            visible: !model.statusUnknown && (!model.online || !model.paired)
-            source: !model.online ? "qrc:/res/warning_FILL1_wght300_GRAD200_opsz24.svg" : "qrc:/res/baseline-lock-24px.svg"
-            sourceSize {
-                width: !model.online ? 60 : 56
-                height: !model.online ? 60 : 56
-            }
-        }
-
-        BusyIndicator {
-            id: statusUnknownSpinner
-            anchors.horizontalCenter: pcIcon.horizontalCenter
-            anchors.verticalCenter: pcIcon.verticalCenter
-            anchors.verticalCenterOffset: -12
-            width: 60
-            height: 60
-            visible: model.statusUnknown
-            running: visible
-        }
-
-        Label {
-            id: pcNameText
-            text: model.name
-
-            width: parent.width
-            anchors.top: pcIcon.bottom
-            anchors.bottom: parent.bottom
-            font.pointSize: 24
-            horizontalAlignment: Text.AlignHCenter
-            wrapMode: Text.Wrap
-            elide: Text.ElideRight
-        }
-
-        Loader {
-            id: pcContextMenuLoader
-            asynchronous: true
-            sourceComponent: NavigableMenu {
-                id: pcContextMenu
-                initiator: pcContextMenuLoader.parent
-                MenuItem {
-                    text: qsTr("PC Status: %1").arg(model.online ? qsTr("Online") : qsTr("Offline"))
-                    font.bold: true
-                    enabled: false
+        ListView {
+            id: hosts
+            anchors { top: listTitle.bottom; topMargin: 8; left: parent.left; right: parent.right; bottom: parent.bottom; margins: 8 }
+            clip: true
+            focus: true
+            activeFocusOnTab: true
+            model: computerModel
+            spacing: 2
+            onCountChanged: if (count && currentIndex < 0) currentIndex = 0
+            Keys.onMenuPressed: if (currentItem && currentItem.pcContextMenu) currentItem.pcContextMenu.open()
+            Keys.onDeletePressed: if (currentItem) currentItem.requestRemoval()
+            Keys.onRightPressed: if (primary.enabled) primary.forceActiveFocus()
+            Keys.onReturnPressed: if (primary.enabled) primary.clicked()
+            Keys.onEnterPressed: if (primary.enabled) primary.clicked()
+            ScrollBar.vertical: ScrollBar {}
+            delegate: ItemDelegate {
+                id: row
+                width: hosts.width; height: 56
+                property var record: model
+                readonly property int hostIndex: index
+                property alias pcContextMenu: pcContextMenuLoader.item
+                readonly property string stateText: model.statusUnknown ? qsTr("Checking") : !model.online ? qsTr("Offline")
+                    : !model.serverSupported ? qsTr("Unsupported") : !model.paired ? qsTr("Pairing required")
+                    : model.busy ? qsTr("In use") : qsTr("Available")
+                Accessible.name: model.name + ", " + stateText
+                Accessible.selected: ListView.isCurrentItem
+                background: Rectangle {
+                    radius: 5
+                    color: row.ListView.isCurrentItem ? selectedColor : row.hovered ? "#303638" : "transparent"
+                    border.color: row.ListView.isCurrentItem && hosts.activeFocus ? accent : "transparent"
+                    border.width: 2
                 }
-                NavigableMenuItem {
-                    text: qsTr("모든 앱 보기")
-                    onTriggered: {
-                        var component = Qt.createComponent("AppView.qml")
-                        var appView = component.createObject(stackView, {"computerIndex": index, "objectName": model.name, "showHiddenGames": true})
-                        stackView.push(appView)
-                    }
-                    visible: model.online && model.paired
+                leftPadding: 46
+                Image {
+                    x: 12; anchors.verticalCenter: parent.verticalCenter
+                    width: 23; height: 23; sourceSize.width: 23; sourceSize.height: 23
+                    source: "qrc:/res/desktop_windows-48px.svg"
+                    opacity: row.ListView.isCurrentItem ? 1 : 0.65
                 }
-                NavigableMenuItem {
-                    text: qsTr("Wake PC")
-                    onTriggered: computerModel.wakeComputer(index)
-                    visible: !model.online && model.wakeable
+                contentItem: Column {
+                    spacing: 2
+                    Label { width: parent.width; text: model.name; elide: Text.ElideRight; font.pixelSize: 16; font.bold: row.ListView.isCurrentItem }
+                    Label { width: parent.width; text: row.stateText; color: "#c4cecd"; font.pixelSize: 12 }
                 }
-                NavigableMenuItem {
-                    visible: false
-                    enabled: false
-                    text: qsTr("Test Network")
-                    onTriggered: {
-                        computerModel.testConnectionForComputer(index)
-                        testConnectionDialog.open()
-                    }
-                }
+                Loader {
+                    id: pcContextMenuLoader
+                    asynchronous: false
+                    sourceComponent: NavigableMenu {
+                        id: pcContextMenu
+                        initiator: pcContextMenuLoader.parent
+                        MenuItem {
+                            text: qsTr("PC Status: %1").arg(model.online ? qsTr("Online") : qsTr("Offline"))
+                            font.bold: true
+                            enabled: false
+                        }
+                        NavigableMenuItem {
+                            text: qsTr("모든 앱 보기")
+                            onTriggered: {
+                                var component = Qt.createComponent("AppView.qml")
+                                var appView = component.createObject(stackView, {"computerIndex": index, "objectName": model.name, "showHiddenGames": true})
+                                stackView.push(appView)
+                            }
+                            visible: model.online && model.paired
+                        }
+                        NavigableMenuItem {
+                            text: qsTr("Wake PC")
+                            onTriggered: computerModel.wakeComputer(index)
+                            visible: !model.online && model.wakeable
+                        }
+                        NavigableMenuItem {
+                            visible: false
+                            enabled: false
+                            text: qsTr("Test Network")
+                            onTriggered: {
+                                computerModel.testConnectionForComputer(index)
+                                testConnectionDialog.open()
+                            }
+                        }
 
-                NavigableMenuItem {
-                    text: qsTr("Rename PC")
-                    onTriggered: {
-                        renamePcDialog.pcIndex = index
-                        renamePcDialog.originalName = model.name
-                        renamePcDialog.open()
-                    }
-                }
-                NavigableMenuItem {
-                    text: qsTr("Delete PC")
-                    onTriggered: {
-                        deletePcDialog.pcIndex = index
-                        deletePcDialog.pcName = model.name
-                        deletePcDialog.open()
+                        NavigableMenuItem {
+                            text: qsTr("Rename PC")
+                            onTriggered: {
+                                renamePcDialog.pcIndex = index
+                                renamePcDialog.originalName = model.name
+                                renamePcDialog.open()
+                            }
+                        }
+                        NavigableMenuItem {
+                            text: qsTr("Delete PC")
+                            onTriggered: {
+                                deletePcDialog.pcIndex = index
+                                deletePcDialog.pcName = model.name
+                                deletePcDialog.open()
+                            }
+                        }
+                        NavigableMenuItem {
+                            text: qsTr("View Details")
+                            onTriggered: {
+                                showPcDetailsDialog.pcDetails = model.details
+                                showPcDetailsDialog.open()
+                            }
+                        }
                     }
                 }
-                NavigableMenuItem {
-                    text: qsTr("View Details")
-                    onTriggered: {
+
+                onClicked: { hosts.currentIndex = index; hosts.forceActiveFocus() }
+
+                function activateHost() {
+                    if (model.online && model.serverSupported && !model.paired) {
+                        var pin = computerModel.generatePinString()
+                        computerModel.pairComputer(index, pin)
+                        pairDialog.pin = pin
+                        pairDialog.open()
+                    } else if (!model.online && model.wakeable) {
+                        computerModel.wakeComputer(index)
+                    } else {
                         showPcDetailsDialog.pcDetails = model.details
                         showPcDetailsDialog.open()
                     }
                 }
-            }
-        }
 
-        onClicked: {
-            if (model.online) {
-                if (!model.serverSupported) {
-                    errorDialog.text = qsTr("The version of GeForce Experience on %1 is not supported by this build of Moonlight. You must update Moonlight to stream from %1.").arg(model.name)
-                    errorDialog.helpText = ""
-                    errorDialog.open()
+                onPressAndHold: {
+                    // popup() ensures the menu appears under the mouse cursor
+                    if (pcContextMenu.popup) {
+                        pcContextMenu.popup()
+                    }
+                    else {
+                        // Qt 5.9 doesn't have popup()
+                        pcContextMenu.open()
+                    }
                 }
-                else if (model.paired) {
-                    // go to game view
-                    var component = Qt.createComponent("AppView.qml")
-                    var appView = component.createObject(stackView, {"computerIndex": index, "objectName": model.name})
-                    stackView.push(appView)
+
+                MouseArea {
+                    anchors.fill: parent
+                    acceptedButtons: Qt.RightButton;
+                    onClicked: {
+                        parent.pressAndHold()
+                    }
                 }
-                else {
-                    var pin = computerModel.generatePinString()
 
-                    // Kick off pairing in the background
-                    computerModel.pairComputer(index, pin)
-
-                    // Display the pairing dialog
-                    pairDialog.pin = pin
-                    pairDialog.open()
+                Keys.onMenuPressed: {
+                    // We must use open() here so the menu is positioned on
+                    // the ItemDelegate and not where the mouse cursor is
+                    pcContextMenu.open()
                 }
-            } else if (!model.online) {
-                // Using open() here because it may be activated by keyboard
-                pcContextMenu.open()
+
+                function requestRemoval() {
+                    deletePcDialog.pcIndex = index
+                    deletePcDialog.pcName = model.name
+                    deletePcDialog.open()
+                }
+            }
+
+        }
+    }
+
+    Label {
+        anchors.centerIn: parent
+        width: parent.width - 48
+        horizontalAlignment: Text.AlignHCenter
+        wrapMode: Text.Wrap
+        visible: !hosts.count
+        text: StreamingPreferences.enableMdns ? qsTr("내부망에서 연결 가능한 PC를 찾고 있습니다...") : qsTr("PC 자동 검색이 꺼져 있습니다. PC를 직접 추가하세요.")
+    }
+
+    ColumnLayout {
+        visible: !!host
+        anchors {
+            left: narrow ? parent.left : sidebar.right
+            top: narrow ? sidebar.bottom : parent.top
+            right: parent.right; bottom: parent.bottom
+            margins: narrow ? 12 : 24
+        }
+        spacing: 6
+        RowLayout {
+            Layout.fillWidth: true
+            spacing: 12
+            Label {
+                Layout.maximumWidth: Math.max(80, parent.width - stateLabel.implicitWidth - 16)
+                text: host ? host.record.name : ""
+                font.pixelSize: 21; font.bold: true; elide: Text.ElideRight
+            }
+            Label { id: stateLabel; text: host ? host.stateText : ""; color: "#c4cecd"; font.pixelSize: 14 }
+            Item { Layout.fillWidth: true }
+        }
+        Rectangle { Layout.fillWidth: true; implicitHeight: 1; color: "#3b4143" }
+        RowLayout {
+            Layout.fillWidth: true
+            Layout.topMargin: narrow ? 4 : 9
+            Layout.bottomMargin: narrow ? 4 : 9
+            spacing: narrow ? 12 : 18
+            Image {
+                visible: !!primary.selectedApp && primary.selectedApp.hasCover
+                source: primary.selectedApp ? primary.selectedApp.cover : ""
+                Layout.preferredWidth: narrow ? 54 : 80
+                Layout.preferredHeight: narrow ? 72 : 106
+                fillMode: Image.PreserveAspectFit
+                Accessible.ignored: true
+            }
+            ColumnLayout {
+                Layout.fillWidth: true
+                spacing: 3
+                Label {
+                    Layout.fillWidth: true
+                    visible: !!primary.selectedApp
+                    text: primary.selectedApp ? primary.selectedApp.displayName : ""
+                    elide: Text.ElideRight; font.pixelSize: narrow ? 21 : 26; font.bold: true
+                }
+                Button {
+                    id: primary
+                    property var selectedApp: apps.item ? apps.item.currentItem : null
+                    enabled: !!host && !host.record.statusUnknown && (!apps.canShowApps || !!selectedApp)
+                    text: !host ? "" : !host.record.online && host.record.wakeable ? qsTr("Wake PC")
+                        : !host.record.online || !host.record.serverSupported ? qsTr("View Details")
+                        : !host.record.paired ? qsTr("Pair") : selectedApp && selectedApp.isRunning ? qsTr("Resume") : qsTr("Connect")
+                    Accessible.name: selectedApp ? selectedApp.displayName + ", " + text : text
+                    implicitHeight: 44
+                    leftPadding: 16; rightPadding: 16
+                    background: Rectangle {
+                        radius: 5; color: primary.enabled ? accent : "#384042"
+                        border.width: primary.activeFocus ? 3 : 0; border.color: "white"
+                    }
+                    contentItem: Label {
+                        text: primary.text; font.pixelSize: 15; font.bold: true
+                        color: primary.enabled ? "#152725" : "#bdc7c6"
+                        horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter
+                    }
+                    onClicked: {
+                        if (selectedApp) selectedApp.launchOrResumeSelectedApp(true)
+                        else if (host) host.activateHost()
+                    }
+                    Keys.onReturnPressed: clicked()
+                    Keys.onEnterPressed: clicked()
+                    Keys.onLeftPressed: hosts.forceActiveFocus()
+                    Keys.onDownPressed: if (apps.item) apps.item.forceActiveFocus()
+                }
             }
         }
-
-        onPressAndHold: {
-            // popup() ensures the menu appears under the mouse cursor
-            if (pcContextMenu.popup) {
-                pcContextMenu.popup()
+        Rectangle { Layout.fillWidth: true; implicitHeight: 1; color: "#3b4143" }
+        Label { visible: apps.canShowApps; text: qsTr("Apps"); font.pixelSize: 15; font.bold: true; Layout.topMargin: narrow ? 2 : 10 }
+        Loader {
+            id: apps
+            Layout.fillWidth: true; Layout.fillHeight: true
+            property var selectedHost: host
+            property int selectedIndex: host ? host.hostIndex : -1
+            readonly property bool canShowApps: !!host && !host.record.statusUnknown && host.record.online && host.record.paired && host.record.serverSupported
+            function reload() {
+                source = ""
+                if (canShowApps && selectedIndex >= 0)
+                    setSource("AppView.qml", {computerIndex: selectedIndex, embedded: true,
+                              selectionColor: selectedColor, focusColor: accent})
             }
-            else {
-                // Qt 5.9 doesn't have popup()
-                pcContextMenu.open()
+            onCanShowAppsChanged: Qt.callLater(reload)
+            onSelectedIndexChanged: Qt.callLater(reload)
+            onSelectedHostChanged: Qt.callLater(reload)
+            Connections {
+                target: apps.item
+                function onFocusHostsRequested() { hosts.forceActiveFocus() }
+                function onFocusActionRequested() { primary.forceActiveFocus() }
             }
-        }
-
-        MouseArea {
-            anchors.fill: parent
-            acceptedButtons: Qt.RightButton;
-            onClicked: {
-                parent.pressAndHold()
-            }
-        }
-
-        Keys.onMenuPressed: {
-            // We must use open() here so the menu is positioned on
-            // the ItemDelegate and not where the mouse cursor is
-            pcContextMenu.open()
-        }
-
-        Keys.onDeletePressed: {
-            deletePcDialog.pcIndex = index
-            deletePcDialog.pcName = model.name
-            deletePcDialog.open()
+            KeyNavigation.left: hosts
+            KeyNavigation.up: primary
         }
     }
 
@@ -401,5 +467,4 @@ CenteredGridView {
         standardButtons: Dialog.Ok
     }
 
-    ScrollBar.vertical: ScrollBar {}
 }

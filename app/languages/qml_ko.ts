@@ -350,6 +350,46 @@
         <source>Enter the new name for this PC:</source>
         <translation>이 PC의 새로운 이름 입력:</translation>
     </message>
+    <message>
+        <source>Hosts</source>
+        <translation>호스트</translation>
+    </message>
+    <message>
+        <source>Checking</source>
+        <translation>확인 중</translation>
+    </message>
+    <message>
+        <source>Unsupported</source>
+        <translation>지원되지 않음</translation>
+    </message>
+    <message>
+        <source>Pairing required</source>
+        <translation>페어링 필요</translation>
+    </message>
+    <message>
+        <source>In use</source>
+        <translation>사용 중</translation>
+    </message>
+    <message>
+        <source>Available</source>
+        <translation>연결 가능</translation>
+    </message>
+    <message>
+        <source>Pair</source>
+        <translation>페어링</translation>
+    </message>
+    <message>
+        <source>Apps</source>
+        <translation>앱</translation>
+    </message>
+    <message>
+        <source>Connect</source>
+        <translation>화면 연결</translation>
+    </message>
+    <message>
+        <source>Resume</source>
+        <translation>화면 연결 재개</translation>
+    </message>
 </context>
 <context>
     <name>PendingPairingTask</name>

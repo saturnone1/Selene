@@ -7,6 +7,11 @@ import ComputerManager 1.0
 import SdlGamepadKeyNavigation 1.0
 
 CenteredGridView {
+    property color selectionColor
+    property color focusColor
+    signal focusHostsRequested()
+    signal focusActionRequested()
+    property bool embedded: false
     property int computerIndex
     property AppModel appModel : createModel()
     property bool activated
@@ -16,9 +21,11 @@ CenteredGridView {
     id: appGrid
     focus: true
     activeFocusOnTab: true
-    topMargin: 20
+    topMargin: embedded ? 0 : 20
     bottomMargin: 5
-    cellWidth: 190; cellHeight: 244;
+    minMargin: embedded ? 0 : 10
+    clip: embedded
+    cellWidth: embedded ? Math.max(1, width) : 190; cellHeight: embedded ? 58 : 244;
 
     function computerLost()
     {
@@ -30,7 +37,7 @@ CenteredGridView {
         // Don't show any highlighted item until interacting with them.
         // We do this here instead of onActivated to avoid losing the user's
         // selection when backing out of a different page of the app.
-        currentIndex = -1
+        currentIndex = embedded && count ? Math.max(0, appModel.getDirectLaunchAppIndex()) : -1
     }
 
     StackView.onActivated: {
@@ -63,15 +70,38 @@ CenteredGridView {
 
     function createModel()
     {
-        var model = Qt.createQmlObject('import AppModel 1.0; AppModel {}', parent, '')
+        var model = Qt.createQmlObject('import AppModel 1.0; AppModel {}', appGrid, '')
         model.initialize(ComputerManager, computerIndex, showHiddenGames)
         return model
     }
 
+    onCountChanged: if (embedded && count > 0 && currentIndex < 0) currentIndex = 0
+
     model: appModel
 
     delegate: NavigableItemDelegate {
-        width: 180; height: 234;
+        width: embedded ? appGrid.width : 180; height: embedded ? 54 : 234;
+        property bool isRunning: model.running
+        readonly property string displayName: model.name
+        readonly property bool hasCover: appIcon.status === Image.Ready && !appIcon.isPlaceholder
+        readonly property url cover: hasCover ? appIcon.source : ""
+        Accessible.name: model.name
+        Accessible.selected: embedded && index === appGrid.currentIndex
+        Rectangle {
+            visible: embedded; anchors.fill: parent; radius: 4
+            color: index === appGrid.currentIndex ? selectionColor : "transparent"
+            border.width: index === appGrid.currentIndex && appGrid.activeFocus ? 2 : 0; border.color: focusColor
+            Label {
+                anchors.fill: parent; leftPadding: 58; rightPadding: 38
+                verticalAlignment: Text.AlignVCenter; font.pixelSize: 15
+                text: model.name; elide: Text.ElideRight
+            }
+            Image {
+                visible: index === appGrid.currentIndex
+                anchors.right: parent.right; anchors.rightMargin: 12; anchors.verticalCenter: parent.verticalCenter
+                width: 18; height: 18; source: "qrc:/res/baseline-check_circle_outline-24px.svg"
+            }
+        }
         grid: appGrid
 
         property alias appContextMenu: appContextMenuLoader.item
@@ -84,8 +114,13 @@ CenteredGridView {
             property bool isPlaceholder: false
 
             id: appIcon
-            anchors.horizontalCenter: parent.horizontalCenter
-            y: 10
+            asynchronous: embedded
+            visible: !embedded || hasCover
+            x: embedded ? 10 : (parent.width - width) / 2
+            y: embedded ? 4 : 10
+            width: embedded ? 36 : 160
+            height: embedded ? 46 : 214
+            fillMode: embedded ? Image.PreserveAspectFit : Image.Stretch
             source: model.boxart
 
             onSourceSizeChanged: {
@@ -105,19 +140,17 @@ CenteredGridView {
                     isPlaceholder = false
                 }
 
-                width = 160
-                height = 214
             }
 
             // Display a tooltip with the full name if it's truncated
             ToolTip.text: model.name
             ToolTip.delay: 1000
             ToolTip.timeout: 5000
-            ToolTip.visible: (parent.hovered || parent.highlighted) && (!appNameText || appNameText.truncated)
+            ToolTip.visible: !embedded && (parent.hovered || parent.highlighted) && (!appNameText || appNameText.truncated)
         }
 
         Loader {
-            active: model.running
+            active: !embedded && model.running
             asynchronous: true
             anchors.fill: appIcon
 
@@ -178,7 +211,7 @@ CenteredGridView {
 
         Loader {
             id: appNameTextLoader
-            active: appIcon.isPlaceholder
+            active: !embedded && appIcon.isPlaceholder
 
             // This loader is not asynchronous to avoid noticeable differences
             // in the time in which the text loads for each game.
@@ -232,7 +265,8 @@ CenteredGridView {
             // For running games, buttons will appear to resume or quit which
             // will handle starting the game and clicks on the box art will
             // be ignored.
-            if (!model.running) {
+            if (embedded) { appGrid.currentIndex = index; appGrid.forceActiveFocus() }
+            else if (!model.running) {
                 launchOrResumeSelectedApp(true)
             }
         }
@@ -260,7 +294,8 @@ CenteredGridView {
             // Open the app context menu if activated via the gamepad or keyboard
             // for running games. If the game isn't running, the above onClicked
             // method will handle the launch.
-            if (model.running) {
+            if (embedded) launchOrResumeSelectedApp(true)
+            else if (model.running) {
                 // This will be keyboard/gamepad driven so use
                 // open() instead of popup()
                 appContextMenu.open()
@@ -271,13 +306,22 @@ CenteredGridView {
             // Open the app context menu if activated via the gamepad or keyboard
             // for running games. If the game isn't running, the above onClicked
             // method will handle the launch.
-            if (model.running) {
+            if (embedded) launchOrResumeSelectedApp(true)
+            else if (model.running) {
                 // This will be keyboard/gamepad driven so use
                 // open() instead of popup()
                 appContextMenu.open()
             }
         }
 
+        Keys.onLeftPressed: if (embedded) focusHostsRequested(); else grid.moveCurrentIndexLeft()
+        Keys.onUpPressed: {
+            grid.moveCurrentIndexUp()
+            if (grid.currentItem === this) {
+                if (embedded) focusActionRequested()
+                else nextItemInFocusChain(false).forceActiveFocus(Qt.TabFocus)
+            }
+        }
         Keys.onMenuPressed: {
             // This will be keyboard/gamepad driven so use open() instead of popup()
             appContextMenu.open()
@@ -333,13 +377,15 @@ CenteredGridView {
     }
 
     Row {
+        width: parent.width
         anchors.centerIn: parent
-        spacing: 5
+        spacing: 0
         visible: appGrid.count === 0
 
         Label {
+            width: parent.width
             text: qsTr("등록된 앱이 없거나 숨겨져 있습니다. 호스트의 앱 설정을 확인하세요.")
-            font.pointSize: 16
+            font.pointSize: embedded ? 11 : 16
             verticalAlignment: Text.AlignVCenter
             wrapMode: Text.Wrap
         }

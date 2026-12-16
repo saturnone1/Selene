@@ -85,11 +85,9 @@ ApplicationWindow {
         visible: false
         font: ToolTip.toolTip.font
         text: ToolTip.toolTip.text
+        // Limit the shared tooltip width while measuring its unwrapped text here.
+        ToolTip.toolTip.contentWidth: Math.min(width, 400)
     }
-
-    // This configures the maximum width of the singleton attached QML ToolTip. If left unconstrained,
-    // it will never insert a line break and just extend on forever.
-    ToolTip.toolTip.contentWidth: Math.min(tooltipTextLayoutHelper.width, 400)
 
     function goBack() {
         if (clearOnBack) {
@@ -230,14 +228,16 @@ ApplicationWindow {
     }
 
     header: ToolBar {
+        background: Rectangle { color: stackView.currentItem instanceof PcView ? "#292e30" : toolBar.Material.primary }
         id: toolBar
-        height: 48
+        readonly property bool workbenchVisible: stackView.currentItem instanceof PcView
+        height: workbenchVisible ? 40 : 48
         anchors.topMargin: 5
         anchors.bottomMargin: 5
 
         Label {
             id: titleLabel
-            visible: toolBar.width > 700
+            visible: toolBar.width > 700 && !toolBar.workbenchVisible
             anchors.fill: parent
             text: stackView.currentItem.objectName
             font.pointSize: 16
@@ -269,9 +269,10 @@ ApplicationWindow {
             // we need to ensure the toolbar controls don't collide
             Label {
                 id: titleRowLabel
-                font.pointSize: titleLabel.font.pointSize
+                font.pointSize: toolBar.workbenchVisible ? 11 : titleLabel.font.pointSize
+                leftPadding: toolBar.workbenchVisible ? 6 : 0
                 elide: Label.ElideRight
-                horizontalAlignment: Qt.AlignHCenter
+                horizontalAlignment: toolBar.workbenchVisible ? Qt.AlignLeft : Qt.AlignHCenter
                 verticalAlignment: Qt.AlignVCenter
                 Layout.fillWidth: true
 
@@ -292,6 +293,8 @@ ApplicationWindow {
 
             NavigableToolButton {
                 id: addPcButton
+                icon.width: 22; icon.height: 22
+                Accessible.name: qsTr("PC 직접 추가")
                 visible: stackView.currentItem instanceof PcView
 
                 iconSource:  "qrc:/res/ic_add_to_queue_white_48px.svg"
@@ -318,6 +321,8 @@ ApplicationWindow {
 
             NavigableToolButton {
                 id: settingsButton
+                icon.width: toolBar.workbenchVisible ? 22 : 32; icon.height: toolBar.workbenchVisible ? 22 : 32
+                Accessible.name: qsTr("설정")
 
                 iconSource:  "qrc:/res/settings.svg"
 
@@ -339,6 +344,7 @@ ApplicationWindow {
                 ToolTip.text: qsTr("설정") + (settingsShortcut.nativeText ? (" ("+settingsShortcut.nativeText+")") : "")
             }
             Button {
+                flat: toolBar.workbenchVisible
                 text: qsTr("작업 공간")
                 onClicked: ComputerManager.openWorkspace(window)
             }
