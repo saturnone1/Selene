@@ -1,0 +1,1 @@
+The Desktop and Steam covers are resized copies of Sunshine's `src_assets/common/assets/desktop.png` and `steam.png` from the local connection-workbench tree. The Rust library uses these bundled images only for applications with those names when peer artwork is unavailable. Peer-supplied artwork takes precedence. Sunshine distributes these assets with its GPL-3.0 project.

@@ -1,0 +1,2900 @@
+import QtQuick
+import QtQml
+import Moonlight.Input 1.0
+import "assets/VideoBounds.js" as Pixels
+import QtQuick.Controls.Basic
+
+Rectangle {
+    id: app
+    width: 1280; height: 840; color:bright?"#eef0eb":"#121415"; focus: true
+    property var translations: JSON.parse(bridge.translations())
+    readonly property var localeCodes: {"system":"auto","English":"en","Français":"fr","简体中文":"zh_cn","Deutsch":"de","Norwegian Bokmål":"nb_no","русский":"ru","Español":"es","日本語":"ja","Tiếng Việt":"vi","ภาษาไทย":"th","한국어":"ko","Magyar":"hu","Nederlands":"nl","Svenska":"sv","Türkçe":"tr","Українська":"uk","繁體中文":"zh_tw","Português":"pt","Português do Brasil":"pt_br","Ελληνικά":"el","Italiano":"it","हिन्दी, हिंदी":"hi","Język polski":"pl","Čeština":"cs","עִבְרִית":"he","کرمانجیی خواروو":"ckb","Lietuvių kalba":"lt","Eesti":"et","Български":"bg","Esperanto":"eo","தமிழ்":"ta"}
+    property string languageCode: resolveLocale(doc.language || "system")
+    function resolveLocale(name){
+        if(name!=="system"&&localeCodes[name])return localeCodes[name]
+        let tag=(name==="system"?bridge.systemLocale():String(name)).toLowerCase().replace(/-/g,"_")
+        let codes=Object.values(localeCodes), base=tag.split("_")[0]
+        if(codes.includes(tag))return tag
+        if(base==="zh")return /_(tw|hk|mo)$/.test(tag)?"zh_tw":"zh_cn"
+        return codes.find(c=>c.split("_")[0]===base)||"en"
+    }
+    property bool compactSettings: page===4 && scale>1
+    property bool aliasDirty: page===8 && !!doc.registeredHosts?.[address] && (aliasName.query!==(doc.registeredHosts[address].name||"")||mac.query!==(doc.registeredHosts[address].wakeMac||""))
+    property bool presetDirty: presetEditor.opened&&(presetName.query!==(presetItem.name||"")||presetKey.query!==(presetItem.shortcut||""))
+    property bool editsPending: aliasDirty||!!destId||presetDirty||keysDialog.modified
+    onEditsPendingChanged:bridge.holdClose(editsPending)
+    onDocChanged:if(doc?.layout)bridge.configureKeys(JSON.stringify({hostKey:doc.hostKey,menuShortcut:doc.menuShortcut,fullscreenShortcut:doc.fullscreenShortcut}))
+    function saveAlias(){
+        let d=clone();d.registeredHosts[address].name=aliasName.query;d.registeredHosts[address].wakeMac=mac.query
+        return save(d)
+    }
+    function saveDraft(){
+        if(keysDialog.modified)return saveBindings()
+        if(presetDirty)return updatePreset(false,false)
+        if(aliasDirty)return saveAlias()
+        if(destId)return commit()
+        return true
+    }
+    function showKeys(){
+        bridge.unlock()
+        keysDialog.origin=app.Window.window.activeFocusItem
+        menuKey.query=doc.menuShortcut||""
+        fullKey.query=doc.fullscreenShortcut||""
+        keysDialog.error=""
+        keysDialog.open()
+    }
+    function binding(text){
+        if(!text.trim())return ""
+        let r=JSON.parse(bridge.send(JSON.stringify({op:"shortcut",text:text.trim()})))
+        return r.ok?r.key+"/"+r.mods:"invalid"
+    }
+    function saveBindings(){
+        let d=clone(), seen=["83/1","115/2"]
+        for(let p of d.presets||[])if(p.shortcut)seen.push(binding(p.shortcut))
+        for(let [key,field] of [["menuShortcut",menuKey],["fullscreenShortcut",fullKey]]){
+            let t=field.query.trim(),keyId=binding(t)
+            if(keyId==="invalid"||keyId&&seen.includes(keyId)){
+                keysDialog.error=tx("사용 중이거나 예약된 단축키입니다.")
+                field.takeFocus()
+                return false
+            }
+            if(keyId)seen.push(keyId)
+            d[key]=t
+        }
+        if(!save(d))return false
+        keysDialog.close()
+        return true
+    }
+    function showHelp(){
+        bridge.unlock()
+        help.origin=app.Window.window.activeFocusItem
+        help.open()
+    }
+    Shortcut{sequence:"F1";enabled:!app.active&&!help.visible&&!keysDialog.visible&&!closeDraft.visible;onActivated:showHelp()}
+    Dialog{id:closeDraft;anchors.centerIn:parent;width:500;height:184;modal:true;focus:true
+        title:tx("변경 내용을 저장할까요?")
+        header:Item{implicitHeight:66;T{x:20;y:24;text:closeDraft.title;font.pixelSize:21;font.weight:700}}
+        background:Rectangle{color:panel;border.color:outline;radius:16}
+        onOpened:{contentItem.parent.Accessible.name=title;keepEditing.takeFocus()}
+        contentItem:Row{spacing:8
+            Btn{id:keepEditing;label:tx("취소");outlined:true;onTap:closeDraft.reject()}
+            Btn{label:tx("저장 안 함");onTap:bridge.finishClose()}
+            Btn{label:tx("저장");primary:true;onTap:{closeDraft.close();if(saveDraft()&&!editsPending)bridge.finishClose()}}
+        }
+    }
+    Dialog{id:keysDialog;anchors.centerIn:parent;width:540;height:370;padding:20;modal:true;focus:true
+        property var origin
+        property string error:""
+        property bool modified:opened&&(menuKey.query!==(doc.menuShortcut||"")||fullKey.query!==(doc.fullscreenShortcut||""))
+        onOpened:{contentItem.parent.Accessible.name=tx("관리 단축키");menuKey.takeFocus()}
+        onClosed:if(origin)origin.forceActiveFocus()
+        background:Rectangle{color:panel;border.color:outline;radius:16}
+        contentItem:Column{spacing:8
+            T{text:tx("관리 단축키")+"   ·   "+(doc.hostKey||"F12");font.pixelSize:21;font.weight:700}
+            T{text:tx("메뉴 열기")+"   ·   "+(doc.hostKey||"F12")+" + M"}
+            Search{id:menuKey;hint:"Ctrl+Alt+M";width:490;errorText:keysDialog.error}
+            T{text:tx("전체 화면")+"   ·   "+(doc.hostKey||"F12")+" + F"}
+            Search{id:fullKey;hint:"Ctrl+Alt+F";width:490;errorText:keysDialog.error;onAccepted:saveBindings()}
+            T{text:keysDialog.error||tx("Ctrl 또는 Alt 조합을 입력하세요. 비우면 관리 키만 사용합니다.");color:keysDialog.error?errorInk:muted;font.pixelSize:14}
+            Row{spacing:8;Btn{label:tx("취소");onTap:keysDialog.reject()}Btn{label:tx("저장");primary:true;onTap:saveBindings()}}
+        }
+    }
+    Dialog{id:help;objectName:"managementHelp";anchors.centerIn:parent;width:Math.min(640,app.width-32);height:directMode?414:Math.min(560,app.height-32);padding:24;modal:true;focus:true
+        property var origin
+        onOpened:{contentItem.parent.Accessible.name=tx("도움말");dismissHelp.takeFocus()}
+        onClosed:if(origin)origin.forceActiveFocus()
+        background:Rectangle{color:panel;border.color:outline;radius:16}
+        contentItem:Column{spacing:12
+            T{text:"Moonlight   "+buildId+"   /   "+(directMode?"Direct":"Default");font.pixelSize:24;font.weight:700}
+            T{visible:!directMode;width:parent.width;wrapMode:Text.Wrap;font.weight:650;text:tx("위쪽 빠른 배치 · 오른쪽 칸 추가 · 왼쪽 소스")}
+            T{visible:!directMode;width:parent.width;wrapMode:Text.Wrap;color:muted;font.pixelSize:15;text:tx("버튼을 클릭하면 메뉴가 열립니다. 칸 이동 손잡이를 다른 칸에 놓으면 자리가 바뀝니다. 키보드는 손잡이에서 방향키로 고른 뒤 Enter로 교환합니다. 경계를 끌면 크기가 바뀝니다.")}
+            T{visible:!directMode;width:parent.width;wrapMode:Text.Wrap;color:accent;text:tx("Ctrl+Alt+Space 로컬 조작 · 숫자 칸 선택 · Enter 확대/복귀 · Esc 닫기")}
+            T{text:tx("메뉴 열기")+"    "+(doc.hostKey||"F12")+" + M    "+(doc.menuShortcut||"");color:accent}
+            T{text:tx("전체 화면")+"    "+(doc.hostKey||"F12")+" + F    "+(doc.fullscreenShortcut||"");color:accent}
+            T{text:(doc.hostKey||"F12")+" + 1…9    "+tx("저장한 배치")}
+            T{text:directMode?tx("F2 이름 변경    F3 기기    F4 PC 검색    F5 페어링"):tx("F2 이름 변경    F3 기기    F4 관리    F5 페어링")}
+            T{text:tx("F7 연결 해제    F8 연결    F9 입력    Esc 입력 해제")}
+            T{text:directMode?tx("F10 명령 검색    F11 전체 화면    Ctrl+S 저장"):tx("F10 설정    F11 전체 화면    Ctrl+S 저장")}
+            T{text:tx("관리 키로 지정한 기능 키는 기본 동작보다 우선합니다.");color:muted;font.pixelSize:14}
+            Btn{id:dismissHelp;label:tx("닫기");primary:true;onTap:help.close()}
+        }
+    }
+    readonly property bool rtl:languageCode==="he"||languageCode==="ckb"
+    LayoutMirroring.enabled:rtl
+    LayoutMirroring.childrenInherit:true
+    function tx(ko){
+        if(languageCode==="ko"||!translations)return ko
+        let en=translations.en[ko]||ko
+        return translations[languageCode]?.[en]||en
+    }
+    readonly property int unit:4
+    readonly property int gutter:width<1100?6*unit:8*unit
+    readonly property int motion:reduced?0:140
+    readonly property int targetSize:11*unit
+    readonly property color outline:bright?"#536159":"#828b91"
+    readonly property color focusColor:bright?"#283226":"#ffffff"
+    readonly property color pressedFill:bright?"#24000000":"#30ffffff"
+    property string addressError:""
+    function invalidAddress(reason){
+        addressError=reason
+        pairAfterAdd=false
+        if(assignDialog.opened)dlgAddress.takeFocus();else if(welcome)firstAddress.takeFocus();else entry.takeFocus()
+    }
+    property bool pairAfterAdd:false
+    property string webError:""
+    function isEmptyPane(id){let p=pane(id);return !!p.id&&!host(p)&&!p.target?.url}
+    // Missing scheme means HTTPS. Any other scheme, credentials or whitespace is refused here; the engine re-checks.
+    function webCandidate(raw){
+        let u=raw.trim()
+        if(!u||/\s/.test(u))return ""
+        if(!/^https?:\/\//i.test(u)){
+            if(u.includes("://"))return ""
+            u="https://"+u
+        }
+        let authority=/^https?:\/\/([^\/?#]*)/i.exec(u)[1]
+        return authority&&!authority.includes("@")&&/^(\[[\da-fA-F:]+\]|[\w.-]+)(:\d{1,5})?$/.test(authority)?u:""
+    }
+    function assignWeb(id,raw){
+        let u=webCandidate(raw)
+        if(!u||!pane(id).id){webError=tx("http:// 또는 https:// 웹 주소를 확인하세요");return false}
+        let d=clone(),p=pane(id,d)
+        p.target={kind:"web",url:u};delete p.host;delete p.app
+        d.activePane=id;d.started=true
+        if(!save(d)){webError=tx("웹 주소를 저장하지 못했습니다. 계정 정보나 토큰이 없는 주소인지 확인하세요");return false}
+        webError="";page=1
+        return true
+    }
+    function startEmpty(){
+        let d=clone();d.started=true
+        if(save(d))page=1
+    }
+    function openAssign(id,mode){
+        if(directMode||!id)return
+        if(id!==chosen)select(id)
+        assignDialog.pid=id;assignDialog.mode=mode
+        webError="";addressError=""
+        assignDialog.open()
+    }
+    // Add a screen: use the first empty slot, otherwise grow the layout by one.
+    function addScreen(mode="web"){
+        let id=cells.map(c=>c.id).find(c=>isEmptyPane(c))
+        if(!id){
+            if(cells.length>=9){warn(tx("빈 칸이 없습니다"));return}
+            template(cells.length+1)
+            id=cells.map(c=>c.id).find(c=>isEmptyPane(c))
+        }
+        openAssign(id,mode)
+    }
+    // Compute once from all mapped endpoints. A swap must not change a device's label.
+    readonly property var mappingLabels: {
+        let groups=new Map(), labels=new Map()
+        for(let c of cells){
+            let addr=host(pane(c.id)), title=name(c.id)
+            if(!addr)continue
+            if(!groups.has(title))groups.set(title,[])
+            groups.get(title).push({id:c.id,addr:addr})
+        }
+        groups.forEach(group=>{
+            let addresses=Array.from(new Set(group.map(x=>x.addr))).sort()
+            if(addresses.length<2)return
+            let endpoints=addresses.map(addr=>{
+                let key=pairKey(addr),i=key.lastIndexOf(":")
+                return {host:key.slice(0,i),port:key.slice(i)}
+            })
+            let hosts=Array.from(new Set(endpoints.map(x=>x.host)))
+            let values=endpoints.map(e=>{
+                if(hosts.length===1)return e.port
+                let others=hosts.filter(h=>h!==e.host)
+                let suffix=endpoints.some(x=>x!==e&&x.host===e.host)?e.port:""
+                let limit=suffix?6:10
+                if(e.host.length<=limit||(!suffix&&/^([0-9]{1,3}\.){3}[0-9]{1,3}$/.test(e.host)))return e.host+suffix
+                // Prefer a complete DNS label or word to a single different character.
+                let words=e.host.split(/[.\-:]/).filter(w=>w.length>1&&w.length<=limit&&!others.some(h=>h.split(/[.\-:]/).includes(w)))
+                if(words.length)return words.sort((a,b)=>a.length-b.length)[0]+suffix
+                for(let size=3;size<=limit;size++){
+                    for(let pos=0;pos+size<=e.host.length;pos++){
+                        let part=e.host.slice(pos,pos+size)
+                        if(!others.some(h=>h.includes(part)))return part+suffix
+                    }
+                }
+                return e.host.slice(0,limit)+suffix
+            })
+            group.forEach(x=>{
+                let index=addresses.indexOf(x.addr), value=values[index]
+                // Handle repeated fragments and equivalent spelling with a stable address rank.
+                if(values.indexOf(value)!==values.lastIndexOf(value))value="#"+(index+1)+" "+value.slice(-7)
+                labels.set(x.id,value)
+            })
+        })
+        return labels
+    }
+    function mappingLabel(id){return mappingLabels.get(id)||name(id)}
+    function swapLabel(id){
+        let label=mappingLabel(id)
+        return numberAt(id)+" "+(mappingLabels.has(id)||label.length<=12?label:label.slice(0,11)+"…")
+    }
+    function mappedName(id){
+        let p=pane(id),addr=host(p),label=name(id)
+        if(isWeb(id)&&!p.name){let u=webPathName(p);if(u)return u}
+        return addr&&label!==addr?label+" · "+addr:label
+    }
+    function layoutDescription(id){
+        let incoming=preview(id)
+        if(incoming===id)return cellDescription(id)+(host(pane(id))&&name(id)!==host(pane(id))?" · "+host(pane(id)):"")
+        return tx("현재 칸 ")+numberAt(id)+" · "+mappedName(id)
+            +" · "+tx("예정")+" "+numberAt(incoming)+" → "+numberAt(id)+" · "+mappedName(incoming)
+            +(incoming===active?tx(" · 입력 중"):"")+(incoming===chosen?tx(" · 선택됨"):"")
+    }
+    function cellDescription(id){
+        return tx("현재 칸 ")+numberAt(id)+" · "+name(id)+(id===active?tx(" · 입력 중"):"")+(id===chosen?tx(" · 선택됨"):"")
+    }
+    readonly property color lime:"#bcfa52"
+    readonly property color accent:bright?"#315f09":lime
+    readonly property color menuSurface:bright?panel:"#303436"
+    readonly property color menuEdge:outline
+    readonly property color tileSurface:"#2b2f31"
+    readonly property color hoverFill:bright?"#dbe4d6":"#35393c"
+    readonly property color chosenFill:bright?"#dfeccc":"#282e23"
+    readonly property color primaryHover:"#d3ff86"
+    readonly property color videoCanvas:"#0b0e10"
+    readonly property color videoError:"#ffb6a7"
+    readonly property color videoHint:"#cbd1d6"
+    readonly property color toolsSurface:"#f0181a1c"
+    readonly property color errorSurface:"#402923"
+    readonly property color errorInk:bright?"#8c230f":"#ffb6a7"
+    readonly property color buttonInk:bright?ink:"#e8eaed"
+    property bool resizeMode:false
+    readonly property color muted: bright?"#48544d":"#afb5bc"
+    readonly property color panel: bright?"#ffffff":"#242729"
+    readonly property color ink: "#111411"
+    function dividers(n,path,x,y,w,h){
+        if(!n||n.pane)return []
+        let parts=n.children||[], sizes=n.sizes||parts.map(()=>1)
+        let total=sizes.reduce((a,b)=>a+b,0),start=0,horiz=n.direction==="horizontal",out=[]
+        parts.forEach((child,i)=>{
+            let f=sizes[i]/total
+            if(i)out.push({label:numberAt(geometry(parts[i-1],0,0,1,1).slice(-1)[0].id)+' ↔ '+numberAt(geometry(child,0,0,1,1)[0].id),id:path,index:i,horiz:horiz,x:x+(horiz?w*start:0),y:y+(!horiz?h*start:0),w:w,h:h,a:sizes[i-1]/total,b:f})
+            out=out.concat(dividers(child,path.concat([i]),x+(horiz?w*start:0),y+(!horiz?h*start:0),horiz?w*f:w,horiz?h:h*f))
+            start+=f
+        })
+        return out
+    }
+    function adjust(edge,delta){
+        let size=edge.horiz?edge.w:edge.h
+        edit("resize",{path:edge.id,index:edge.index,a:Math.round(edge.a*size),b:Math.round(edge.b*size),delta:Math.round(delta)})
+    }
+    Popup{id:ratio;modal:true;focus:true;anchors.centerIn:parent;width:420;height:248;padding:20
+        property var edge
+        property string problem:""
+        property string caption:tx("앞 화면 비율 (%)")+" · "+(edge?.label||"")
+        onOpened:{
+            contentItem.parent.Accessible.name=caption
+            problem=""
+            ratioEntry.query=String(Math.round(100*edge.a/(edge.a+edge.b)))
+            ratioEntry.selectText()
+        }
+        function applyValue(){
+            let e=edge, value=Number(ratioEntry.query.trim())
+            if(!Number.isFinite(value)||value<10||value>90){
+                problem=tx("10에서 90 사이의 숫자를 입력하세요.")
+                ratioEntry.selectText()
+                return
+            }
+            adjust(e,((e.a+e.b)*value/100-e.a)*(e.horiz?e.w:e.h))
+            close()
+        }
+        background:Rectangle{color:panel;border.color:outline;radius:12}
+        Column{spacing:12
+            T{text:ratio.caption;width:380;elide:Text.ElideRight;font.weight:700}
+            Search{id:ratioEntry;symbol:"";hint:tx("앞 화면 비율 (%)");width:378;numeric:true;errorText:ratio.problem;onAccepted:ratio.applyValue();onQueryChanged:ratio.problem=""}
+            T{text:ratio.problem||"10 – 90 %";color:ratio.problem?errorInk:muted;font.pixelSize:15}
+            Row{spacing:8
+                Btn{label:tx("적용");primary:true;onTap:ratio.applyValue()}
+                Btn{label:tx("균등 배치");onTap:{ratio.close();edit("balance",{})}}
+                Btn{label:tx("취소");onTap:ratio.close()}
+            }
+        }
+    }
+    function setAppearance(key,val){
+        let d=clone();d.appearance=d.appearance||{};d.appearance[key]=val;save(d)
+    }
+    property string backgroundTarget: engineState.backgroundController||""
+    property string capturedId: active||backgroundTarget
+
+    property bool contentOnly:false
+    property var panelFlags:[false,false]
+
+    property var coverPaths: ({})
+    property bool revealHidden:false
+    property bool oneChord:false
+    property bool pinBar:panelFlags[0]
+    property bool expanded:!contentOnly||pinBar||peek.hovered||hintCurrent
+    property bool bright:doc.appearance?.theme==="light"||(doc.appearance?.theme==="system"&&Qt.styleHints.colorScheme===Qt.Light)
+    property string fontName:rtl?"Arial":doc.appearance?.font==="system"?"Malgun Gothic":"Pretendard Variable"
+    property var prefs:doc.applicationPreferences?.[address]||{}
+    property var presetItem: (doc.presets||[]).find(p=>p.id===presetEditor.editId)||{}
+    property string lastError:""
+    function appPref(id,key){
+        let d=clone()
+        d.applicationPreferences=d.applicationPreferences||{}
+        let p=d.applicationPreferences[address]||{}
+        if(key==="hidden"){
+            let a=p.hidden||[]
+            p.hidden=a.includes(id)?a.filter(x=>x!==id):a.concat([id])
+        }else if(p.direct===id)delete p.direct
+        else p.direct=id
+        d.applicationPreferences[address]=p
+        save(d)
+    }
+    function fetchCovers(offlineOnly){
+        for(let item of apps)bridge.send(JSON.stringify({op:"cover",address:address,appId:item.id,offline:offlineOnly}))
+    }
+    function pinPanel(i){
+        let v=panelFlags.slice();v[i]=!v[i]
+        if(call("panels",{values:v}).ok)panelFlags=v
+    }
+    function showPreset(id){presetEditor.editId=id;presetName.query=presetItem.name||"";presetKey.query=presetItem.shortcut||"";presetEditor.open()}
+    function updatePreset(replace,remove){
+        let d=clone(),p=d.presets.find(x=>x.id===presetEditor.editId)
+        if(!p)return
+        if(remove)d.presets=d.presets.filter(x=>x.id!==p.id)
+        else{
+            let t=presetKey.query.trim()
+            if(t){
+                let r=call("shortcut",{text:t})
+                if(!r.ok||[binding(d.menuShortcut||""),binding(d.fullscreenShortcut||""),"83/1","115/2"].includes(binding(t))||d.presets.some(x=>x.id!==p.id&&binding(x.shortcut||"")===binding(t))){presetHelp.text=tx("사용 중이거나 예약된 단축키입니다.");return}
+                p.shortcut=t
+            }else delete p.shortcut
+            p.name=presetName.query.trim()||p.id
+            if(replace)Object.assign(p,{layout:d.layout,panes:d.panes,defaults:d.defaults,activePane:chosen})
+        }
+        if(!save(d))return false
+        presetEditor.close();return true
+    }
+    Timer{interval:Math.max(15000,(doc.discoveryIntervalSeconds||60)*1000);repeat:true;running:!!doc.discoverOnLan&&!offline
+        onTriggered:if(!pending)request("scan")
+    }
+    Shortcut{sequence:"F2";enabled:!!host(pane(chosen))&&!app.active;onActivated:{openHost(host(pane(chosen)));page=8}}
+    Shortcut{sequence:"F3";enabled:!app.active;onActivated:page=2}
+    Shortcut{sequence:"F4";enabled:!app.active;onActivated:{if(directMode){page=2;Qt.callLater(()=>search.takeFocus())}else page=page===7?1:7}}
+    Shortcut{sequence:"/";enabled:!app.active&&page<2;onActivated:{page=2;search.takeFocus()}}
+    Shortcut{sequence:"F5";autoRepeat:false;enabled:!app.active&&(page===6?!!address:!!host(pane(chosen)));onActivated:{
+        if(page!==6)openHost(host(pane(chosen)))
+        beginPair()
+    }}
+    Shortcut{sequence:"F7";enabled:!app.active;onActivated:call("disconnect",{id:chosen})}
+    Shortcut{sequence:"F8";enabled:!app.active;onActivated:call("connect",{id:chosen})}
+    Shortcut{sequence:"F9";autoRepeat:false;enabled:!app.active&&page<2&&!technical.visible;onActivated:activate()}
+    Shortcut{sequence:"Ctrl+S";enabled:!app.active;onActivated:editsPending?saveDraft():save(doc)}
+    Instantiator{model:doc.presets||[];delegate:Shortcut{enabled:!!modelData.shortcut&&!app.active;sequence:modelData.shortcut||"";onActivated:edit("preset",{presetId:modelData.id})}}
+    Popup{id:presetEditor;property string editId:"";modal:true;focus:true;anchors.centerIn:parent;width:500;height:310
+        background:Rectangle{radius:14;color:panel}
+        Column{spacing:12
+            T{text:tx("저장한 배치 편집");font.pixelSize:24}
+            Search{id:presetName;hint:tx("배치 이름");width:462}
+            Search{id:presetKey;hint:tx("단축키 (예 · Ctrl+Shift+1)");width:462}
+            T{id:presetHelp;color:muted;text:tx("비우면 단축키를 해제합니다.")}
+            Row{spacing:4
+                Btn{label:tx("저장");primary:true;onTap:updatePreset(false,false)}
+                Btn{label:tx("현재 배치로 갱신");onTap:updatePreset(true,false)}
+                Btn{label:tx("삭제");onTap:confirm("deletePreset")}
+                Btn{label:tx("취소");onTap:presetEditor.close()}
+            }
+        }
+    }
+    property var requestedInput: null
+    property var foregroundHint: null
+    readonly property bool hintCurrent: !!foregroundHint && page<2 && !app.active &&
+        doc.absoluteMouseMode===false && chosen===foregroundHint.id &&
+        session(chosen).generation===foregroundHint.generation && !!session(chosen).ready
+    onHintCurrentChanged: if(!hintCurrent) foregroundHint=null
+    property bool isFull: false
+    property var activationPress:null
+    Connections{
+        target:app.Window.window
+        function onVisibilityChanged(){
+            if(!app.Window.window)return
+            let visibility=app.Window.window.visibility
+            isFull=visibility===Window.FullScreen
+            if(visibility===Window.Minimized&&doc.layout){
+                requestedInput=null
+                call("focus",{focused:false})
+            }
+        }
+        function onActiveChanged(){
+            if(!app.Window.window.active){requestedInput=null;edgeZones.abort();seamLayer.abort()}
+        }
+    }
+    function activate(press=null){
+        if(press&&(press.id!==chosen||press.generation!==session(chosen).generation)){warn(tx("세션이 변경됐습니다. 입력을 다시 시작하세요."));return}
+        if(bridge.holding()&&doc.holdTargetWhileKeysDown!==false){warn(tx("누르고 있는 키를 놓은 뒤 전환하세요."));return}
+        requestedInput={id:chosen,generation:session(chosen).generation}
+        if(active)bridge.unlock()
+        switchTimer.start()
+    }
+    property string wantInput:""
+    Timer{id:wantTimer;interval:30;repeat:true;property int n:0;onTriggered:{
+        if(!wantInput||page>1){stop();wantInput="";return}
+        if(chosen===wantInput){let id=wantInput,s=session(id);wantInput="";stop();if(s.ready)activate({id:id,generation:s.generation});return}
+        if(++n>40){stop();wantInput=""}
+    }}
+    Timer{id:switchTimer;interval:30;repeat:true;onTriggered:{
+        if(!requestedInput||page>1||requestedInput.id!==chosen||requestedInput.generation!==session(chosen).generation){stop();requestedInput=null;return}
+        if(engineState.releasing)return
+        let target=requestedInput;stop();requestedInput=null;bridge.chord(oneChord);oneChord=false
+        foregroundHint=null
+        bridge.useWindow(windowFor(target.id))
+        call("activate",target)
+    }}
+    Shortcut{sequence:"F11";enabled:!app.active;onActivated:{isFull=!isFull;bridge.window(isFull?"fullscreen":"windowed")}}
+    // ---- r22: content-only split view -------------------------------------------------
+    readonly property bool stage:page===1&&!directMode&&!welcome&&!!doc.layout
+    readonly property real dpr:Math.max(1,Screen.devicePixelRatio)
+    readonly property bool modalOpen:dialog.visible||keysDialog.visible||ratio.visible||picker.visible||presetEditor.visible||closeDraft.visible||help.visible||assignDialog.visible||technical.visible||commands.visible
+    property string zoomId:""
+    property string menuKind:""
+    property var menuOrigin:null
+    property var keepSet:({})
+    property int keepTarget:0
+    property string keepKind:""
+    property var detachItems:({})
+    property var detachWins:({})
+    property int detachRev:0
+    readonly property var stageData:stageCompute(width,height,dpr,doc.layout,zoomId)
+    readonly property var stageCells:stageData.cells
+    readonly property var stageSeams:stageData.seams
+    // Integer physical-pixel rectangles. Neighbours share the same edge, the last child takes the rounding remainder.
+    function stageCompute(w,h,r,layout,zoom){
+        let PW=Math.ceil(w*r-1e-6),PH=Math.ceil(h*r-1e-6),cells=[],seams=[]
+        function walk(n,l,t,rr,b,path){
+            if(!n)return
+            if(n.pane){cells.push({id:n.pane,l:l,t:t,r:rr,b:b});return}
+            let parts=n.children||[],sizes=n.sizes||parts.map(()=>1),total=sizes.reduce((a,c)=>a+c,0)
+            let horiz=n.direction==="horizontal",from=horiz?l:t,span=horiz?rr-l:b-t,acc=0,prev=from
+            parts.forEach((p,i)=>{
+                acc+=sizes[i]
+                let edge=i===parts.length-1?(horiz?rr:b):Math.round(from+span*acc/total)
+                if(i)seams.push({id:path,index:i,horiz:horiz,pos:prev,from:horiz?t:l,to:horiz?b:rr,a:sizes[i-1]/total,b:sizes[i]/total,w:rr-l,h:b-t})
+                if(horiz)walk(p,prev,t,edge,b,path.concat([i]))
+                else walk(p,l,prev,rr,edge,path.concat([i]))
+                prev=edge
+            })
+        }
+        walk(layout,0,0,PW,PH,[])
+        if(zoom&&cells.some(c=>c.id===zoom))return {cells:[{id:zoom,l:0,t:0,r:PW,b:PH}],seams:[],pw:PW,ph:PH}
+        return {cells:cells,seams:seams,pw:PW,ph:PH}
+    }
+    function stageGeom(id){
+        for(let i=0;i<stageCells.length;i++){let c=stageCells[i];if(c.id===id)return {x:c.l/dpr,y:c.t/dpr,w:(c.r-c.l)/dpr,h:(c.b-c.t)/dpr,shown:true,z:i}}
+        return {x:0,y:0,w:0,h:0,shown:false}
+    }
+    function isWeb(id){return !directMode&&pane(id).target?.kind==="web"}
+    function inputLine(){
+        let sel=chosen?tx("선택")+"  "+commandName(chosen,true):tx("선택 없음")
+        let inp=app.active?tx("입력")+"  "+commandName(app.active,true):tx("입력 대상 없음")
+        return sel+"    ·    "+inp
+    }
+    function guardCapture(){
+        if(!active||page!==1||!stage)return
+        if(!stageCells.some(c=>c.id===active)&&!detachItems[active])bridge.unlock()
+    }
+    onStageCellsChanged:guardCapture()
+    function openMenu(kind){
+        if(!stage||modalOpen)return
+        if(menuKind===kind)return
+        let keepOrigin=menuKind===""
+        bridge.unlock()
+        if(keepOrigin)menuOrigin=app.Window.window.activeFocusItem
+        menuKind=kind
+        Qt.callLater(()=>menuLayer.focusFirst())
+    }
+    function closeMenu(restore=true){
+        if(menuKind==="")return
+        menuKind="";keepSet={}
+        let o=menuOrigin;menuOrigin=null
+        if(restore&&o&&o.visible!==false&&o.enabled!==false)o.forceActiveFocus();else app.forceActiveFocus()
+    }
+    function toggleMenu(){
+        if(menuKind!==""){closeMenu();return}
+        if(stage)openMenu("layout")
+    }
+    function presetCount(kind){return {single:1,lr:2,tb:2,big:3,four:4}[kind]||1}
+    function presetTree(kind,ids){
+        let L=id=>({pane:id}),H=(s,c)=>({direction:"horizontal",sizes:s,children:c}),V=(s,c)=>({direction:"vertical",sizes:s,children:c})
+        if(kind==="single")return L(ids[0])
+        if(kind==="lr")return H([1,1],[L(ids[0]),L(ids[1])])
+        if(kind==="tb")return V([1,1],[L(ids[0]),L(ids[1])])
+        if(kind==="big")return H([2,1],[L(ids[0]),V([1,1],[L(ids[1]),L(ids[2])])])
+        return V([1,1],[H([1,1],[L(ids[0]),L(ids[1])]),H([1,1],[L(ids[2]),L(ids[3])])])
+    }
+    // Hidden sessions stay connected: only the layout changes. Fewer cells ask which ones to keep.
+    // r25: when a preset changes the cell count, refill missing cells at their original pane
+    // positions instead of appending them. A single-cell preset used to promote the chosen tile
+    // to pane1, and returning to 4-up then silently swapped it with the first tile.
+    function orderedIds(d,cur,n){
+        let order=d.panes.map(p=>p.id),ids=cur.slice()
+        for(let id of order){
+            if(ids.length>=n)break
+            if(ids.includes(id))continue
+            let at=0
+            for(let other of ids)if(order.indexOf(other)<order.indexOf(id))at++
+            ids.splice(at,0,id)
+        }
+        return ids
+    }
+    function applyPreset(kind,keep){
+        let n=presetCount(kind),cur=cells.map(c=>c.id)
+        if(n===1&&cur.length===1){closeMenu();return}
+        if(cur.length>n&&n>1&&!keep){beginKeep(kind,n);return}
+        let d=clone()
+        let ids=n===1?[chosen&&cur.includes(chosen)?chosen:cur[0]]:(keep?keep.slice():orderedIds(d,cur,n))
+        for(let id of cur)if(ids.length<n&&!ids.includes(id))ids.push(id)
+        let j=1
+        while(ids.length<n){
+            while(d.panes.some(p=>p.id==="pane"+j))j++
+            d.panes.push({id:"pane"+j});ids.push("pane"+j)
+        }
+        ids=ids.slice(0,n)
+        d.layout=presetTree(kind,ids)
+        // Only the preceding tree still carries the user's order and split ratios.
+        if(kind==="four"&&!keep&&cur.length===1&&undo&&undo.after===JSON.stringify(doc.layout)){
+            let previous=geometry(undo.before,0,0,1,1).map(c=>c.id)
+            if(previous.length===4&&previous.includes(cur[0])&&previous.every(id=>d.panes.some(p=>p.id===id))){
+                ids=previous
+                d.layout=clone(undo.before)
+            }
+        }
+        if(!ids.includes(d.activePane))d.activePane=ids[0]
+        let old=doc
+        zoomId=""
+        if(save(d))recordLayout(old)
+        closeMenu()
+    }
+    function beginKeep(kind,n){
+        keepKind=kind;keepTarget=n
+        let ids=cells.map(c=>c.id),set={},left=n
+        if(chosen&&ids.includes(chosen)){set[chosen]=true;left--}
+        for(let id of ids)if(left>0&&!set[id]){set[id]=true;left--}
+        keepSet=set
+        menuKind="keep"
+        Qt.callLater(()=>menuLayer.focusFirst())
+    }
+    function toggleKeep(id){
+        let s=Object.assign({},keepSet),count=Object.keys(s).length
+        if(s[id])delete s[id];else if(count<keepTarget)s[id]=true;else{warn(tx("남길 칸은 최대 ")+keepTarget+tx("개입니다."));return}
+        keepSet=s
+    }
+    function keepReady(){return Object.keys(keepSet).length===keepTarget}
+    function confirmKeep(){if(keepReady())applyPreset(keepKind,cells.map(c=>c.id).filter(id=>keepSet[id]))}
+    function toggleZoom(id){
+        if(!id)return
+        if(zoomId===id)zoomId="";else{zoomId=id;if(chosen!==id)select(id)}
+        closeMenu()
+    }
+    function showHidden(id){
+        // Put a hidden session in the selected cell; the replaced one becomes hidden. No reconnect.
+        let d=clone(),swap=n=>{if(n.pane===chosen)n.pane=id;else if(n.children)n.children.forEach(swap)}
+        swap(d.layout);d.activePane=id
+        let old=doc
+        if(save(d))recordLayout(old)
+        closeMenu()
+    }
+    function detachPane(id){
+        if(!id||detachItems[id]||!pane(id).id||directMode)return
+        bridge.unlock()
+        detachModel.append({pid:id})
+        closeMenu()
+    }
+    function mergePane(id){
+        if(!detachItems[id])return
+        if(app.active===id)bridge.unlock()
+        let d=Object.assign({},detachItems),w=Object.assign({},detachWins)
+        delete d[id];delete w[id]
+        detachItems=d;detachWins=w;detachRev++
+        Qt.callLater(()=>{for(let i=0;i<detachModel.count;i++)if(detachModel.get(i).pid===id){detachModel.remove(i);break}})
+    }
+    function windowFor(id){return detachWins[id]||null}
+    ListModel{id:detachModel}
+    ListModel{id:webModel}
+    readonly property string webKey:directMode?"":panes.filter(p=>p.target?.kind==="web"&&p.target?.url).map(p=>p.id+"\t"+p.target.url).join("\n")
+    onWebKeyChanged:syncWeb()
+    function syncWeb(){
+        let want=webKey?webKey.split("\n").map(s=>s.split("\t")):[]
+        for(let i=webModel.count-1;i>=0;i--)if(!want.some(w=>w[0]===webModel.get(i).pid))webModel.remove(i)
+        for(let w of want){
+            let j=-1
+            for(let i=0;i<webModel.count;i++)if(webModel.get(i).pid===w[0])j=i
+            if(j<0)webModel.append({pid:w[0],url:w[1]})
+            else if(webModel.get(j).url!==w[1])webModel.setProperty(j,"url",w[1])
+        }
+    }
+    function studioWebRect(){return {x:body.x,y:body.y,w:big.width,h:big.height,shown:true}}
+    property var temporaryPair:[]
+    function visibleLayout(){
+        if(page===1&&temporaryPair.length===2&&temporaryPair.every(id=>pane(id).id))
+            return temporaryPair.map((id,i)=>({id:id,x:i/2,y:0,w:.5,h:1}))
+        return geometry(doc.layout,0,0,1,1)
+    }
+    function showCommands(){
+        if(commands.opened){commands.close();return}
+        if(recovery.visible||dialog.visible||keysDialog.visible||ratio.visible||picker.visible||presetEditor.visible||closeDraft.visible||help.visible)return
+        commands.origin=app.Window.window.activeFocusItem
+        commandQuery.query=""
+        commands.open()
+    }
+    function runCommand(i){
+        if(i<0||i>=commands.matches.length)return
+        let op=commands.matches[i][0]
+        commands.restoreFocus=false
+        commands.close()
+        if(op==="zoom")page=0
+        else if(op==="two"){
+            let other=geometry(doc.layout,0,0,1,1).find(c=>c.id!==chosen)
+            if(other)temporaryPair=[chosen,other.id]
+            else warn(tx("두 화면 이상이 필요합니다."))
+            page=1
+        }else if(op==="reset"){temporaryPair=[];page=1}
+        else if(op==="rename"){if(host(pane(chosen))){openHost(host(pane(chosen)));page=8}else page=2}
+        else if(op==="devices"||op==="library"){page=2;Qt.callLater(()=>search.takeFocus())}
+        else if(op==="search"){page=2;Qt.callLater(()=>search.takeFocus())}
+        else if(op==="layout"||op==="presets")page=3
+        else if(op==="settings"){settings.local=true;page=4}
+        else if(op==="general"){settings.local=false;page=4}
+        else if(op==="connect"){for(let c of cells)if(host(pane(c.id))&&!session(c.id).id)call("connect",{id:c.id})}
+        else if(op==="chrome"){page=1;contentOnly=!contentOnly}
+        else if(op==="transfer"){page=7;Qt.callLater(()=>localPath.takeFocus())}
+        else if(op==="full"){isFull=!isFull;bridge.window(isFull?"fullscreen":"windowed")}
+        else if(op==="menu")page=7
+    }
+    Shortcut{sequence:"F10";autoRepeat:false;enabled:!app.active;onActivated:{if(directMode)showCommands();else page=page===4?0:4}}
+    Dialog{id:commands;modal:true;focus:true;anchors.centerIn:parent;width:520;height:Math.min(510,app.height-48);padding:20
+        property var origin
+        property bool restoreFocus:true
+        property var matches:[
+            ["zoom",tx("선택 칸 확대")],["two",tx("두 칸 보기")],["reset",tx("원래 배치로 복귀")],
+            ["rename",tx("표시 이름")+"    F2"],["devices",tx("기기")],["search",tx("PC 검색")+"    F4"],
+            ["settings",tx("화면 설정")],["general",tx("설정")],["layout",tx("배치 편집")],["presets",tx("저장한 배치")],
+            ["connect",tx("전체 연결")],["library",tx("PC 연결")+"    F3"],["transfer",tx("파일 및 텍스트 전송")],
+            ["chrome",tx("화면만 보기")],["full",tx("전체 화면")+"    F11"],["menu",tx("관리")]
+        ].filter(c=>c[1].toLowerCase().includes(commandQuery.query.trim().toLowerCase()))
+        onOpened:{restoreFocus=true;contentItem.parent.Accessible.name=tx("명령 검색");commandList.currentIndex=0;commandQuery.takeFocus()}
+        onClosed:if(restoreFocus&&origin)origin.forceActiveFocus()
+        background:Rectangle{color:panel;radius:16;border.color:outline}
+        contentItem:Column{spacing:12
+            Search{id:commandQuery;hint:tx("명령 검색");width:480;onAccepted:runCommand(commandList.currentIndex);onQueryChanged:commandList.currentIndex=0
+                Keys.onDownPressed:commandList.incrementCurrentIndex()
+                Keys.onUpPressed:commandList.decrementCurrentIndex()
+            }
+            ListView{id:commandList;width:480;height:commands.height-100;clip:true;model:commands.matches;ScrollBar.vertical:Rail{}
+                delegate:Btn{x:rtl?48:0;width:commandList.width-48;label:modelData[1];active:commandList.currentIndex===index;onTap:runCommand(index)}
+                T{visible:!commandList.count;text:tx("일치하는 명령이 없습니다");color:muted}
+            }
+        }
+    }
+    function template(n){
+        resizeMode=false
+        sourceId="";destId=""
+        if(n<=4){edit("template",{count:n});return}
+        let d=clone(),ids=cells.map(c=>c.id)
+        for(let p of panes)if(!ids.includes(p.id))ids.push(p.id)
+        let j=1
+        while(ids.length<n){
+            while(ids.includes("pane"+j))j++
+            let id="pane"+j;ids.push(id);d.panes.push({id:id})
+        }
+        let rows=[]
+        for(let i=0;i<n;i+=3)rows.push({direction:"horizontal",sizes:[1,1,1],children:ids.slice(i,i+3).map(id=>({pane:id}))})
+        d.layout={direction:"vertical",sizes:rows.map(()=>1),children:rows}
+        let old=doc
+        if(save(d))recordLayout(old)
+    }
+    function numberAt(id){let i=cells.findIndex(c=>c.id===id);return i<0?tx("미배치"):String(i+1).padStart(2,"0")}
+    function resolveEntry(raw,label){
+        addressError="";message=""
+        if(!raw.trim()||/[\s!?@#\/]/.test(raw.trim())){invalidAddress(tx("IP 주소 또는 호스트 이름을 확인하세요"));return}
+        if(/^[a-z0-9][a-z0-9.-]*(:\d+)?$/i.test(raw.trim())&&/[a-z]/i.test(raw.trim())){add(raw,label);return}
+        nickname.query=label;pending="resolve";call("resolve",{address:raw.trim()})
+    }
+    readonly property var hiddenPanes: panes.filter(p=>!cells.some(c=>c.id===p.id))
+    function hiddenLabel(p){
+        let label=name(p.id)
+        return label===p.id?label:p.id+"  ·  "+label
+    }
+    function deletionTargets(){
+        return hiddenPanes.map(p=>({pane:p,label:hiddenLabel(p),address:host(p)||p.target?.url||""}))
+    }
+    function askClearHidden(){
+        if(!hiddenPanes.length||page!==3)return
+        removeHidden.targets=clone(deletionTargets())
+        hiddenPicker.close()
+        removeHidden.open()
+    }
+    function clearHidden(){
+        let targets=removeHidden.targets
+        if(page!==3||!targets.length||JSON.stringify(deletionTargets())!==JSON.stringify(targets)){
+            warn(tx("삭제 대상이 바뀌었습니다. 숨긴 화면을 다시 확인하세요."))
+            return
+        }
+        let ids=new Set(targets.map(t=>t.pane.id))
+        let d=clone()
+        d.panes=d.panes.filter(p=>!ids.has(p.id))
+        if(d.panes.length+targets.length!==panes.length)return
+        delete d.nativeRestoreStack
+        if(save(d)){sourceId="";destId="";undo=null}
+    }
+    Dialog{id:removeHidden;modal:true;focus:true;anchors.centerIn:parent;width:560;padding:20
+        property var targets:[]
+        readonly property string actionLabel:tx("숨긴 화면 %1개 삭제").arg(targets.length)
+        height:clearContent.implicitHeight+40
+        background:Rectangle{color:panel;border.color:outline;radius:16}
+        onOpened:{contentItem.parent.Accessible.name=actionLabel;keepHidden.takeFocus();removalList.positionViewAtBeginning()}
+        onAccepted:clearHidden()
+        contentItem:Column{id:clearContent;spacing:16
+            T{text:removeHidden.actionLabel;font.weight:700;font.pixelSize:22}
+            T{width:parent.width;text:tx("삭제하면 즉시 저장되며 되돌릴 수 없습니다.");color:errorInk;wrapMode:Text.Wrap
+                Accessible.role:Accessible.StaticText;Accessible.name:text}
+            ListView{id:removalList;width:parent.width;height:Math.min(4,count)*58;spacing:4;clip:true;model:removeHidden.targets
+                ScrollBar.vertical:Rail{visible:removalList.count>4}
+                delegate:Rectangle{
+                    x:rtl&&removalList.count>4?48:0;width:removalList.width-(removalList.count>4?48:0);height:54;radius:8;color:chosenFill
+                    activeFocusOnTab:true;onActiveFocusChanged:if(activeFocus)removalList.positionViewAtIndex(index,ListView.Contain)
+                    border.color:focusColor;border.width:activeFocus?2:0
+                    Accessible.role:Accessible.ListItem;Accessible.name:modelData.label+" "+modelData.address
+                    T{x:12;width:parent.width-24;y:modelData.address?4:15;text:modelData.label;elide:Text.ElideMiddle;font.weight:650;Accessible.ignored:true}
+                    T{x:12;width:parent.width-24;y:29;font.pixelSize:14;color:muted;text:modelData.address;elide:Text.ElideMiddle;Accessible.ignored:true}
+                }
+            }
+            Row{anchors.right:parent.right;spacing:12
+                Btn{id:keepHidden;label:tx("취소");outlined:true;onTap:removeHidden.reject()}
+                Btn{label:removeHidden.actionLabel;repeatKeys:false;outlined:true;onTap:removeHidden.accept()}
+            }
+        }
+    }
+    Dialog{id:hiddenPicker;modal:true;focus:true;anchors.centerIn:parent;width:500;height:360;padding:20
+        // restore_hidden replaces the selected leaf with [selected, restored].
+        readonly property int anchorIndex:cells.findIndex(c=>c.id===chosen)
+        readonly property string inserted:String(anchorIndex+2).padStart(2,"0")
+        readonly property string destination:tx("%1 옆에 복원 · %2에 추가").arg(numberAt(chosen)+" · "+shortName(chosen)).arg(inserted)
+        background:Rectangle{color:panel;border.color:outline;radius:12}
+        onOpened:{contentItem.parent.Accessible.name=destination;hiddenDismiss.takeFocus()}
+        contentItem:Column{spacing:12
+            T{text:hiddenPicker.destination;font.weight:700;font.pixelSize:20}
+            ListView{id:hiddenList;width:460;height:220;clip:true;spacing:4;model:hiddenPanes;ScrollBar.vertical:Rail{}
+                delegate:Rectangle{width:412;height:48;color:restoreHit.containsMouse?hoverFill:chosenFill;radius:8
+                    property string caption:hiddenLabel(modelData)+"   "+(host(modelData)||modelData.target?.url||"")
+                    T{anchors.verticalCenter:parent.verticalCenter;x:12;width:282;text:parent.caption;elide:Text.ElideMiddle}
+                    T{anchors.right:parent.right;anchors.rightMargin:12;anchors.verticalCenter:parent.verticalCenter;text:tx("복원")+" "+hiddenPicker.inserted;color:accent}
+                    Hit{id:restoreHit;objectName:parent.caption+" · "+hiddenPicker.destination;onActiveFocusChanged:if(activeFocus)hiddenList.positionViewAtIndex(index,ListView.Contain)
+                        onClicked:{
+                            if(page!==3||hiddenPicker.anchorIndex<0)return
+                            let id=modelData.id,anchor=chosen
+                            hiddenPicker.close()
+                            if(anchor===chosen)edit("restore",{other:id})
+                        }}
+                }
+            }
+            Row{spacing:12
+                Btn{id:hiddenDismiss;label:tx("취소");outlined:true;onTap:hiddenPicker.close()}
+                Btn{label:tx("숨긴 화면 모두 삭제");onTap:askClearHidden()}
+            }
+        }
+    }
+    function recordLayout(old){
+        undo={before:clone(old.layout),after:JSON.stringify(doc.layout)}
+    }
+    function undoLayout(){
+        if(!undo)return
+        if(JSON.stringify(doc.layout)!==undo.after || geometry(undo.before,0,0,1,1).some(c=>!pane(c.id).id)){
+            warn(tx("화면 구성이 변경되어 이전 배치를 복원할 수 없습니다."));return
+        }
+        let d=clone()
+        if(undo.from){
+            function reverse(n){
+                if(n.pane===undo.from)n.pane=undo.to
+                else if(n.pane===undo.to)n.pane=undo.from
+                else if(n.children)n.children.forEach(reverse)
+            }
+            reverse(d.layout)
+        }else d.layout=undo.before
+        let restored=geometry(d.layout,0,0,1,1)
+        if(!restored.some(c=>c.id===chosen))d.activePane=restored[0].id
+        if(save(d))undo=null
+    }
+    Rectangle{z:99;visible:!!engineState.releasing||!!app.active&&page>=2||!!backgroundTarget;anchors.horizontalCenter:parent.horizontalCenter;y:10;width:releaseText.width+48;height:52;radius:26;color:lime
+        T{id:releaseText;anchors.centerIn:parent;color:ink;font.weight:700;text:name(engineState.releasing||capturedId)+(engineState.releasing?tx(" 입력 해제 중"):backgroundTarget?tx(" 게임패드 전용 · 해제"):tx(" 입력 중 · 해제"))}
+        Hit{onClicked:bridge.unlock()}
+    }
+    property var doc: ({})
+    property var engineState: ({})
+    readonly property var hardwareCheck:engineState.hardwareProbe||{}
+    readonly property string decoderNotice:{
+        let status=hardwareCheck.status
+        if(!hardwareCheck.warning||doc.configurationWarnings===false)return ""
+        if(status==="timeout")return tx("H.264 디코더 검사 시간 초과 · 설정에서 디코더를 확인하세요.")
+        if(status==="failed")return tx("H.264 디코더 검사 실패 · 영상이 나오지 않으면 소프트웨어 디코더를 선택하세요.")
+        if(status==="error")return tx("H.264 디코더 검사 불가 · FFmpeg 설치를 확인하세요.")
+        return ""
+    }
+    onDecoderNoticeChanged:{if(decoderNotice)probeTimer.restart();else probeTimer.stop()}
+    Timer{id:probeTimer;interval:6500}
+
+    property var frames: ({})
+    property int page: directMode ? 1 : 0
+    property string message: ""
+    property string address: ""
+    property string detail: ""
+    property var apps: []
+    property var discovered: []
+    property int discoveryCount:-1
+    property int runningApp: 0
+    // One synchronous engine job. Keep the UI target separate from its canonical address.
+    property var pairOwner:null
+    property int pairSerial:0
+    readonly property bool pairBusy:engineState.pair?.status==="pending"
+    readonly property bool pairOwned:pairBusy&&!!pairOwner&&pairOwner.id===pairSerial&&pairOwner.canonical===engineState.pair.address
+    readonly property bool pairHere:page===6&&pairOwned&&pairOwner.target===address
+    readonly property string pin:pairHere?pairOwner.code:""
+    property var pairNotes:({})
+    // Normalize only the lookup key. Keep registered addresses and protocol input intact.
+    function pairKey(target){
+        let key=target.trim().toLowerCase()
+        let match=/^(\[[^\]]+\]|[^:]+)(?::([0-9]+))?$/.exec(key)
+        if(!match)return key
+        let port=match[2]===undefined?47989:Number(match[2])
+        return port>=1&&port<=65535?match[1]+":"+port:key
+    }
+    function needsReview(target){
+        return Array.isArray(doc.pairReviewHosts)&&doc.pairReviewHosts.includes(pairKey(target))
+    }
+    function markReview(target,required){
+        if(needsReview(target)===required)return true
+        let d=clone(), key=pairKey(target)
+        if(required){
+            if(d.pairReviewHosts===undefined)d.pairReviewHosts=[]
+            if(!Array.isArray(d.pairReviewHosts)){warn(tx("요청을 완료하지 못했습니다"));return false}
+            d.pairReviewHosts.push(key)
+        }else{
+            d.pairReviewHosts=d.pairReviewHosts.filter(k=>k!==key)
+            if(!d.pairReviewHosts.length)delete d.pairReviewHosts
+        }
+        return save(d)&&needsReview(target)===required
+    }
+    function finishPair(target,status){
+        notePair(target,status)
+        // A state notification can arrive inside another save. Use the latest document.
+        if(status==="paired")Qt.callLater(()=>{
+            if(!pairOwner||pairKey(pairOwner.target)!==pairKey(target))markReview(target,false)
+        })
+    }
+    onAddressChanged:if(pairRetry.visible&&pairRetry.target!==address)pairRetry.close()
+
+    function notePair(target,status){
+        pairNotes[target]=status
+        pairNotesChanged()
+    }
+    function syncPair(){
+        let owner=pairOwner
+        if(!owner||owner.id!==pairSerial||pairOwned)return
+        pairOwner=null
+        let job=engineState.pair
+        if(job?.address===owner.canonical&&(job.status==="paired"||job.status==="failed"))
+            finishPair(owner.target,job.status)
+        if(page===6&&((owner.target===address&&cancelPairBtn.lastFocused)||backToPair.lastFocused))pairBtn.takeFocus()
+    }
+    function beginPair(){
+        if(page!==6||!address||pairRetry.visible)return
+        if(pairBusy){
+            if(pairHere)pairBtn.takeFocus()
+            else if(pairOwned)backToPair.takeFocus()
+            return
+        }
+        let previous=needsReview(address)
+        if(previous){
+            pairRetry.target=address
+            pairRetry.previous=previous
+            pairRetry.open()
+            return
+        }
+        sendPair(address,false)
+    }
+    function sendPair(target,previous){
+        if(page!==6||!target||target!==address||pairBusy)return
+        // Write the guard before network I/O so closing the client cannot lose it.
+        if(needsReview(target)!==previous||!markReview(target,true))return
+        // send() polls synchronously before returning. Never replace an existing job on failure.
+        let result=JSON.parse(bridge.send(JSON.stringify({op:"pair",address:target})))
+        if(!result.ok){
+            if(!pairBusy)notePair(target,"failed")
+            return
+        }
+        let job=engineState.pair
+        detail=""
+        notePair(target,"")
+        if(job?.status==="pending"&&job.address&&result.pin){
+            pairOwner={id:++pairSerial,target:target,canonical:job.address,code:String(result.pin)}
+        }else finishPair(target,job?.status==="paired"?"paired":"failed")
+        pairBtn.takeFocus()
+    }
+    function cancelOwnedPair(id){
+        if(!pairHere||pairOwner.id!==id)return
+        let target=pairOwner.target
+        let result=call("cancelPair")
+        if(result.ok&&engineState.pair?.status==="idle"){
+            pairOwner=null
+            notePair(target,"cancelled")
+            pairBtn.takeFocus()
+        }
+    }
+    property string pending: ""
+    property string sourceId: ""
+    property string destId: ""
+    property var undo: null
+    property var hosts: Object.keys(doc.registeredHosts||{}).sort((a,b)=>(engineState.history?.[b]||0)-(engineState.history?.[a]||0)||Number(!!doc.registeredHosts[b].favorite)-Number(!!doc.registeredHosts[a].favorite)||(doc.registeredHosts[a].name||a).localeCompare(doc.registeredHosts[b].name||b))
+    property var panes: doc.panes||[]
+    property var cells:visibleLayout()
+    property string chosen: engineState.selected||doc.activePane||cells[0]?.id||""
+    property string active: engineState.active||""
+    property bool systemReduced:false
+    property bool reduced: !!doc.reducedMotion||systemReduced
+    property bool welcome: !!doc.layout && !doc.started && !hosts.length && !panes.some(p=>host(p)||p.target?.url) && page<2
+    function geometry(node,x,y,w,h){
+        if(!node) return []
+        if(node.pane) return [{id:node.pane,x:x,y:y,w:w,h:h}]
+        let horizontal=node.direction==="horizontal", parts=node.children||[], sizes=node.sizes||parts.map(()=>1)
+        let total=sizes.reduce((a,b)=>a+b,0), result=[], offset=0
+        parts.forEach((part,i)=>{
+            let f=sizes[i]/total
+            result=result.concat(horizontal?geometry(part,x+w*offset,y,w*f,h):geometry(part,x,y+h*offset,w,h*f))
+            offset+=f
+        })
+        return result
+    }
+    function pane(id,d=doc){return (d.panes||[]).find(p=>p.id===id)||{}}
+    function host(p){return p.target?.host||p.host||""}
+    function webName(p){let m=/^https?:\/\/([^\/?#]+)/i.exec(p.target?.url||"");return m?m[1]:""}
+    function webPathName(p){return String(p.target?.url||"").replace(/^https?:\/\//i,"").replace(/\/$/,"")}
+    function name(id){let p=pane(id),addr=host(p);return doc.registeredHosts?.[addr]?.name||p.name||addr||webName(p)||tx("빈 화면")}
+    function commandName(id,full=false){
+        if(!id)return ""
+        let pos=numberAt(id), n=name(id)
+        if(full)return pos+" · "+mappedName(id)
+        let limit=width<1100?((doc.appearance?.fontSize||16)>16||languageCode!=="ko"?3:5):7
+        let short=mappingLabels.get(id)||n
+        if(short.length>limit){
+            let peers=cells.filter(c=>c.id!==id).map(c=>mappingLabel(c.id))
+            let key=""
+            for(let i=0;i<=short.length-limit+1;i++){
+                let part=short.slice(i,i+limit-1).trim()
+                if(part&&!peers.some(x=>x.includes(part))){key=i?"…"+part:part+"…";break}
+            }
+            short=key||short.slice(0,1)+"…"+short.slice(2-limit)
+        }
+        return (rtl?"\u2066"+pos+"\u2069":pos)+" "+short
+    }
+    // Number plus a readable name for chips: no scheme, preserve path/tail for same-host pages.
+    function chipName(id){
+        let n=String(mappedName(id)||"").replace(/^https?:\/\//i,"").replace(/\/$/,"")
+        if(n.length>22){
+            let slash=n.indexOf("/")
+            if(slash>0&&slash<n.length-1){
+                let h=n.slice(0,slash),path=n.slice(slash)
+                let keepPath=path.length>12?"…"+path.slice(-11):path
+                let keepHost=h.slice(0,Math.max(4,21-keepPath.length))+"…"
+                n=keepHost+keepPath
+            }else n=n.slice(0,11)+"…"+n.slice(-9)
+        }
+        return numberAt(id)+"  "+n
+    }
+    function shortName(id){let n=name(id);return n.length>6?n.slice(0,5)+"…":n}
+    function num(id){return String(panes.findIndex(p=>p.id===id)+1).padStart(2,"0")}
+    function matchedTitle(a){
+        let needle=search.query.trim().toLowerCase()
+        if(!needle)return ""
+        let titles=(doc.cachedApplications?.[a]||[]).map(v=>v[1])
+        for(let p of panes)if(host(p)===a)titles.push(p.target?.app||p.app||"",session(p.id).app||"")
+        return titles.find(t=>t.toLowerCase().includes(needle))||""
+    }
+    function searchDevice(a){
+        let titles=(doc.cachedApplications?.[a]||[]).map(v=>v[1])
+        for(let p of panes)if(host(p)===a)titles.push(p.target?.app||p.app||"",session(p.id).app||"",p.name||"")
+        return [a,doc.registeredHosts?.[a]?.name||"",...titles].join(" ").toLowerCase().includes(search.query.trim().toLowerCase())
+    }
+    function session(id){return (engineState.sessions||[]).find(s=>s.id===id&&!s.finished)||{}}
+    function call(op,obj={}){
+        let r=JSON.parse(bridge.send(JSON.stringify(Object.assign({op:op},obj))))
+        if(op==="activate" && r.foregroundRejected && doc.absoluteMouseMode===false &&
+                !app.active && obj.id===chosen && obj.generation===session(chosen).generation && session(chosen).ready){
+            foregroundHint={id:obj.id,generation:obj.generation,reason:r.error}
+        }else if(r.ok===false) warn(r.error)
+        return r
+    }
+    function warn(s){message=s||tx("요청을 완료하지 못했습니다"); hide.restart()}
+    function clone(obj=doc){return JSON.parse(JSON.stringify(obj))}
+    function save(d){
+        let r=call("save",{doc:d})
+        if(!r.ok)return false
+        doc=r.doc||d
+        if(r.restarts?.length)warn(r.restarts.map(t=>name(t.id)+" · "+(t.error||tx("다시 연결 요청"))).join("\n"))
+        return true
+    }
+    function edit(op,o){
+        sourceId="";destId=""
+        let old=doc,r=call(op,Object.assign({id:chosen},o))
+        if(r.ok&&!save(r.doc))call("apply",{doc:old})
+        else if(r.ok)recordLayout(old)
+    }
+    function select(id){if(call("select",{id:id}).ok)doc.activePane=id}
+    function assign(addr,appName){
+        let d=clone(),p=pane(chosen,d)
+        p.host=addr;p.app=appName||"Desktop";p.target={kind:"stream",host:addr,app:p.app}
+        d.activePane=chosen
+        if(save(d)){page=directMode?1:0;return true}
+        return false
+    }
+    function add(raw,label){
+        let a=raw.trim()
+        if(!a){invalidAddress(tx("주소를 입력하세요"));return}
+        if(!a.includes(":"))a+=":47989"
+        if(!/^(\[[\da-fA-F:]+\]|[\w.-]+):\d+$/.test(a)||Number(a.split(":").pop())>65535||Number(a.split(":").pop())<1){invalidAddress(tx("주소와 포트 번호를 확인하세요"));return}
+        let d=clone();d.registeredHosts=d.registeredHosts||{}
+        d.registeredHosts[a]=Object.assign({},d.registeredHosts[a]||{},label?{name:label}:{})
+        if(save(d)){
+            let pair=pairAfterAdd;pairAfterAdd=false
+            addressError="";message="";firstAddress.query="";dlgAddress.query="";assignDialog.close();page=2;openHost(a);entry.query="";nickname.query=""
+            if(pair)Qt.callLater(beginPair)
+        }
+    }
+    readonly property string deviceName:doc.registeredHosts?.[address]?.name||discovered.find(h=>h.address===address)?.name||panes.find(p=>host(p)===address)?.name||""
+    component DeviceTitle:Column{
+        spacing:1
+        readonly property string slots:cells.filter(c=>host(pane(c.id))===address).map(c=>numberAt(c.id)).join(", ")
+        T{width:parent.width;text:(deviceName&&deviceName!==address?deviceName:tx("표시 이름 없음"))+"   ·   "+(parent.slots?tx("현재 칸 ")+parent.slots:tx("미배정"));elide:Text.ElideMiddle;font.pixelSize:24;font.weight:700;Accessible.role:Accessible.StaticText;Accessible.name:text}
+        T{LayoutMirroring.enabled:false;horizontalAlignment:rtl?Text.AlignRight:Text.AlignLeft;width:parent.width;text:"\u2066"+address+"\u2069";elide:Text.ElideMiddle;font.pixelSize:16;color:muted;Accessible.role:Accessible.StaticText;Accessible.name:address}
+    }
+    function openHost(a){
+        address=a;detail="";coverPaths={};apps=(doc.cachedApplications?.[a]||[]).map(v=>({id:v[0],name:v[1]}))
+        runningApp=0;page=6;fetchCovers(true)
+    }
+    property bool sourceInList:false
+    property bool destinationInList:false
+    function focusSlot(id,fromList){
+        if(page!==3||resizeMode)return
+        let i=cells.findIndex(c=>c.id===id)
+        if(i<0)return
+        if(!fromList&&tiles.itemAt(i)?.canFocus)tiles.itemAt(i).takeFocus()
+        else seek(mapping,i)
+    }
+    function layoutHit(id,fromList=false){
+        if(page!==3||resizeMode)return
+        focusSlot(id,fromList)
+        if(cells.length===1){select(id);page=2}
+        else if(!sourceId){sourceInList=fromList;select(id);sourceId=id}
+        else if(sourceId===id){sourceId="";destId=""}
+        else {destinationInList=fromList;destId=id}
+    }
+    function preview(id){return id===sourceId&&destId?destId:id===destId?sourceId:id}
+    function commit(){
+        let d=clone()
+        function swap(n){if(n.pane)n.pane=preview(n.pane);else n.children.forEach(swap)}
+        swap(d.layout)
+        let old=doc
+        if(save(d)){undo={from:sourceId,to:destId,before:clone(old.layout),after:JSON.stringify(doc.layout)};sourceId="";destId="";return true}return false
+    }
+    function cancel(){
+        if(edgeZones.origin){edgeZones.abort();return}
+        if(seamLayer.dragging){seamLayer.abort();return}
+        if(menuKind!==""){if(menuKind==="keep")menuKind="layout";else closeMenu();return}
+        if(stage&&!capturedId&&!contentOnly)return
+        if(contentOnly&&!capturedId){contentOnly=false;return}
+        if(capturedId) bridge.unlock()
+        else if(sourceId){let origin=sourceId;sourceId="";destId="";Qt.callLater(()=>focusSlot(origin,sourceInList))}
+        else if(page===8)page=6
+        else if(page>=5)page=2
+        else page=0
+    }
+    Keys.onEscapePressed: cancel()
+    property int previousPage: -1
+    property string carriedPane: ""
+    property real arrival: 1
+    NumberAnimation { id: followPane; target:app; property:"arrival"; from:0; to:1; duration:app.motion; easing.type:Easing.OutCubic }
+    function trackPage(){
+        followPane.stop()
+        arrival=1
+        carriedPane=""
+        if(!reduced && previousPage===3 && page===1 && chosen){
+            carriedPane=chosen
+            followPane.start()
+        }
+        if(previousPage===6 && page===2)Qt.callLater(()=>devices.restoreRow())
+        if(previousPage===8 && page===6)Qt.callLater(()=>{if(page===6)manageDevice.takeFocus()})
+        previousPage=page
+    }
+    onReducedChanged:if(reduced){followPane.stop();arrival=1}
+    onPageChanged: {trackPage();if(menuKind!=="")closeMenu(false);if(page!==1)temporaryPair=[];resizeMode=false;if(page!==6){if(pairRetry.visible)pairRetry.close();if(recovery.visible)recovery.close();if(launchRequest)pending="";launchRequest=null;waitingLaunch=null}message="";addressError="";if(page>1)contentOnly=false;requestedInput=null;bridge.unlock();app.forceActiveFocus();sourceId="";destId="";if(!reduced)fade.restart()}
+    Timer{id:hide;interval:6500;onTriggered:message=""}
+    Connections {
+        target: bridge
+        function onCloseRequested(){if(!closeDraft.visible)closeDraft.open()}
+        function onCommand(action){
+            if(removeHidden.visible||hiddenPicker.visible||pairRetry.visible||closeDraft.visible||keysDialog.visible||dialog.visible||help.visible||picker.visible||ratio.visible||presetEditor.visible)return
+            if(action==="localMenu"){toggleMenu();return}
+            if(action==="menuShortcut"){if(stage||menuKind!=="")toggleMenu();else page=page===7?1:7}
+            else if(action==="fullscreenShortcut"){isFull=!isFull;bridge.window(isFull?"fullscreen":"windowed")}
+            else {let p=doc.presets?.[Number(action)];if(p)edit("preset",{presetId:p.id})}
+        }
+        function onChanged(raw){
+            let old=engineState
+            engineState=JSON.parse(raw)
+            syncPair()
+            if(old.release?.status!==engineState.release?.status&&engineState.release?.status==="disconnected")warn(tx("입력 대상의 연결이 종료되었습니다"))
+        }
+        function onFailed(error){warn(error)}
+        function onMotionChanged(off){systemReduced=off}
+        function onFrame(id,url,w,h){frames[id]={url:url,w:w,h:h};app.framesChanged()}
+        function onCompleted(op,raw){
+            let r=JSON.parse(raw)
+            if(op==="hostStatus"){
+                if(r.requestId!==checkBatch||hostChecks[r.address]!=="pending")return
+                checksRunning--
+                if(hosts.includes(r.address))hostChecks[r.address]=r.ok&&r.ready?"ok":"failed"
+                else delete hostChecks[r.address]
+                hostChecksChanged()
+                pollNext()
+                return
+            }
+            if(op==="cover"){
+                if(r.ok&&address===r.address){coverPaths[r.appId]="file:///"+r.path.replace(/\\/g,"/");app.coverPathsChanged()}
+                return
+            }
+            // A launch probe must not write the app cache or clear another request.
+            if(r.requestId){
+                let t=launchRequest
+                if(!t||r.requestId!==t.requestId)return
+                pending="";launchRequest=null
+                if(page!==6||t.address!==address||t.pane!==chosen)return
+                if(!r.ok){recovery.failed(t,op,r);return}
+                if(t.verifying){recovery.verified(t,r);return}
+                finishApplicationRequest(t,op,r)
+                return
+            }
+            pending=""
+            if(!r.ok){if(op==="init")lastError=r.error;warn(r.error);if(op==="resolve"){message="";invalidAddress(tx("주소를 확인할 수 없습니다. IP와 포트를 확인하세요."))}if(op!=="init")detail=r.error;return}
+            if(op==="resolve"){add(r.address,nickname.query);return}
+            if(op==="init"){
+                lastError=""
+                let d=r.doc
+                if(!d.registeredHosts){d.registeredHosts={};for(let p of d.panes)if(host(p))d.registeredHosts[host(p)]={name:p.name||""}}
+                doc=d
+
+                if(doc.launchWindow)bridge.window(doc.launchWindow)
+                if(!directMode&&panes.some(p=>p.target?.kind==="web"))page=1
+                else if(hosts.length&&!panes.some(p=>host(p)))page=2
+                else if(!directMode&&doc.started&&!hosts.length)page=1
+                panelFlags=call("panels").values||[false,false]
+                if(!offline&&(doc.connectOnOpen||connectVisible))for(let c of cells)if(host(pane(c.id)))call("connect",{id:c.id})
+            }else if(op==="scan") {discovered=r.hosts;discoveryCount=r.hosts.length}
+            else if(r.address===address){
+                if(op==="apps"){apps=r.apps;runningApp=r.current||0;detail=tx("앱 ")+apps.length+tx("개");let d=clone();d.cachedApplications=d.cachedApplications||{};d.cachedApplications[address]=apps.map(a=>[a.id,a.name]);save(d);fetchCovers(false)}
+                if(op==="ready")detail=tx("호스트가 응답했습니다")
+                if(op==="probe")detail=(r.paired?tx("페어링됨 · "):"")+r.details
+                if(op==="quitApp"){runningApp=0;detail=tx("종료 요청 완료")}
+            }
+        }
+    }
+    property int requestNumber:0
+    property var launchRequest:null
+    property var waitingLaunch:null
+    // Compare only session identity. Frame counters and status strings change during a prompt.
+    function launchSessions(a,id){
+        let state=call("state")
+        if(!state.ok)return null
+        return state.sessions.filter(s=>!s.finished&&(s.address===a||host(pane(s.id))===a||s.id===id))
+            .map(s=>({id:s.id,address:s.address,generation:s.generation,appId:s.appId,app:s.app}))
+            .sort((a,b)=>a.id.localeCompare(b.id))
+    }
+    function launchValid(t,afterQuit=false){
+        if(!t||page!==6)return false
+        if(t.address!==address||t.pane!==chosen){
+            warn(tx("앱 실행 상태가 변경됐습니다. 목록을 다시 확인하세요."));return false
+        }
+        let live=launchSessions(t.address,t.pane)
+        // The confirmed host quit may have removed the corresponding session.
+        if(!live||JSON.stringify(t.assignment)!==JSON.stringify(pane(chosen))||
+            !(afterQuit?live.every(s=>t.local.some(p=>JSON.stringify(s)===JSON.stringify(p))):
+              JSON.stringify(t.local)===JSON.stringify(live))){
+            warn(tx("앱 실행 상태가 변경됐습니다. 목록을 다시 확인하세요."))
+            return false
+        }
+        return true
+    }
+    function launchStep(t,op){
+        t.requestId=++requestNumber;launchRequest=t;pending=op
+        call(op,{address:t.address,appId:op==="quitApp"?t.current:undefined,requestId:t.requestId})
+    }
+    function startApp(item){
+        if(pending||waitingLaunch||!item.id)return
+        let local=launchSessions(address,chosen)
+        if(!local)return
+        launchStep({address:address,pane:chosen,id:item.id,name:item.name,
+                    assignment:clone(pane(chosen)),local:local},"apps")
+    }
+    function assignOnly(appKey,title){
+        if(pending||waitingLaunch)return
+        let local=launchSessions(address,chosen)
+        if(!local)return
+        let live=local.find(s=>s.id===chosen)
+        if(!live){assign(address,appKey);return}
+        if(live.address===address&&(String(live.appId)===appKey||live.app===appKey)){
+            page=directMode?1:0;return
+        }
+        waitingLaunch={address:address,pane:chosen,assignment:clone(pane(chosen)),
+                       local:local,assignKey:appKey,name:title,
+                       localName:num(chosen)+" · "+(live.app||tx("앱 미확인"))}
+        confirm("replace")
+    }
+    function connectRequested(t){
+        if(assign(t.address,String(t.id)))call(session(chosen).id?"reconnect":"connect",{id:chosen})
+    }
+    function confirmReplacement(){
+        let t=waitingLaunch;waitingLaunch=null
+        if(!launchValid(t))return
+        if(t.assignKey){assign(t.address,t.assignKey);return}
+        t.approved=true
+        // An authenticated zero is not a quit target. Recheck credentials and state first.
+        launchStep(t,t.current>0&&t.current!==t.id?"quitApp":"apps")
+    }
+    function finishApplicationRequest(t,op,r){
+        if(r.address!==t.address||!launchValid(t,op==="quitApp"))return
+        if(op==="quitApp"){runningApp=0;connectRequested(t);return}
+        if(op!=="apps"||!Number.isInteger(r.current)||r.current<0||
+           !r.apps.some(i=>i.id===t.id&&i.name===t.name)||(t.approved&&t.current!==r.current)){
+            warn(tx("앱 실행 상태가 변경됐습니다. 목록을 다시 확인하세요."));return
+        }
+        runningApp=r.current
+        if(t.approved){connectRequested(t);return}
+        let same=t.local.find(s=>s.id===t.pane&&s.address===t.address&&s.appId===t.id)
+        if(same&&(!r.current||r.current===t.id)){
+            // Reuse a live stream. Some hosts would relaunch the same app on another launch.
+            page=directMode?1:0;return
+        }
+        // A remembered assignment is a reason to ask, never proof of a running ID.
+        let prior=t.assignment.target?.app||t.assignment.app
+        let uncertain=!r.current&&host(t.assignment)===t.address&&prior&&
+                      String(prior)!==String(t.id)&&prior!==t.name
+        if(!t.local.length&&!uncertain&&(!r.current||r.current===t.id)){connectRequested(t);return}
+        if(uncertain&&!t.local.length)
+            t.priorName=r.apps.find(a=>String(a.id)===String(prior))?.name||String(prior)
+        t.current=r.current
+        let remote=r.apps.find(a=>a.id===r.current)
+        t.runningName=r.current?(remote?.name||String(r.current)):tx("호스트 상태 미확인")
+        t.localName=t.local.map(s=>num(s.id)+" · "+(s.app||tx("앱 미확인"))).join(", ")
+        waitingLaunch=t
+        confirm("replace")
+    }
+    property var hostChecks:({})
+    property var checkQueue:[]
+    property int checkBatch:0
+    property int checksRunning:0
+    function pollNext(){
+        while(checksRunning<2 && checkQueue.length){
+            let a=checkQueue.shift()
+            if(!hosts.includes(a))continue
+            checksRunning++
+            call("hostStatus",{address:a,requestId:checkBatch})
+        }
+    }
+    function refreshHosts(){
+        if(checksRunning)return
+        ++checkBatch
+        let checks={}
+        for(let a of hosts)checks[a]="pending"
+        hostChecks=checks
+        checkQueue=hosts.slice()
+        pollNext()
+    }
+    function checkLabel(a){
+        let v=hostChecks[a]
+        return v==="pending"?tx("확인 중…"):v==="ok"?tx("응답 확인"):v==="failed"?tx("응답 확인 불가"):""
+    }
+    function request(op){
+        if(!pairBusy&&page===6&&["probe","apps","ready"].includes(op))notePair(address,"")
+        pending=op;call(op,{address:address,appId:runningApp,loopbackOnly:!!doc.discoverLoopbackOnly})
+    }
+        component T: Text {
+        textFormat:Text.PlainText; color: bright?"#161b17":"#f4f6f8"; font.family: app.fontName; font.pixelSize:doc.appearance?.fontSize||16
+        font.weight: 500; renderType: Text.QtRendering
+    }
+    component Icon: Image {
+        Accessible.ignored:true
+        property string glyph
+        property int tone: 0
+        width: 20; height: width
+        source: glyph ? "assets/"+glyph+(bright?2:tone)+".svg" : ""
+        sourceSize: Qt.size(width*2,height*2)
+    }
+    component Hit: MouseArea {
+        anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
+        activeFocusOnTab:enabled;Accessible.ignored:!enabled;Accessible.name:objectName;Accessible.role:Accessible.Button
+        Accessible.pressed:pressed
+        Accessible.onPressAction:if(enabled&&visible)clicked(null)
+        property bool pressOverlay:true
+        Rectangle{anchors.fill:parent;color:app.pressedFill;visible:parent.pressOverlay&&parent.pressed;radius:8}
+        property bool repeatKeys:true
+        Keys.onReturnPressed:event=>{if(enabled&&visible&&(repeatKeys||!event.isAutoRepeat))clicked(null)}
+        Keys.onSpacePressed:event=>{if(enabled&&visible&&(repeatKeys||!event.isAutoRepeat))clicked(null)}
+        Rectangle { anchors.fill: parent; color: "transparent"; radius: 7; border.color:app.focusColor; visible: parent.activeFocus ;border.width:2 }
+    }
+    function seek(list,index){
+        if(index<0||index>=list.count||capturedId)return
+        list.currentIndex=index
+        list.positionViewAtIndex(index,ListView.Contain)
+        let row=list.itemAtIndex(index)
+        if(row)row.takeFocus();else Qt.callLater(()=>{if(list.visible&&list.currentIndex===index&&!capturedId)list.itemAtIndex(index)?.takeFocus()})
+    }
+    component LayoutHit: Hit {
+        property bool inList:false
+        repeatKeys:false
+        Keys.onTabPressed:e=>{if(page===3&&destId)swapCancel.takeFocus();else e.accepted=false}
+        Keys.onPressed:e=>{
+            if(!enabled||capturedId||resizeMode||e.modifiers!==Qt.NoModifier)return
+            let i=cells.findIndex(c=>c.id===slotId), step=0
+            if(e.key===Qt.Key_Down||e.key===Qt.Key_Right)step=1
+            else if(e.key===Qt.Key_Up||e.key===Qt.Key_Left)step=-1
+            else if(e.key===Qt.Key_Home)step=-i
+            else if(e.key===Qt.Key_End)step=cells.length-1-i
+            else return
+            e.accepted=true
+            let j=Math.min(cells.length-1,Math.max(0,i+step))
+            if(!inList&&[Qt.Key_Up,Qt.Key_Down,Qt.Key_Left,Qt.Key_Right].includes(e.key)){
+                let vertical=e.key===Qt.Key_Up||e.key===Qt.Key_Down, here=cells[i],best=Infinity
+                j=i
+                cells.forEach((c,k)=>{
+                    let dx=c.x+c.w/2-here.x-here.w/2,dy=c.y+c.h/2-here.y-here.h/2
+                    let forward=(vertical?dy:dx)*step
+                    let cost=forward+Math.abs(vertical?dx:dy)*3
+                    if(forward>0.0001&&cost<best){best=cost;j=k}
+                })
+            }
+            if(inList)seek(mapping,j)
+            else if(tiles.itemAt(j)?.canFocus)tiles.itemAt(j).takeFocus()
+            else if(page===3)seek(mapping,j)
+        }
+        required property string slotId
+        readonly property string mapped:preview(slotId)
+        readonly property string endpoint:host(pane(mapped))
+        readonly property string prior:host(pane(slotId))
+        objectName:layoutDescription(slotId)
+        ToolTip.text:(prior&&prior!==endpoint?numberAt(slotId)+"  "+prior+"   →   ":"")+mappedName(mapped)
+        ToolTip.delay:activeFocus?650:450
+        ToolTip.visible:page===3&&visible&&enabled&&containsMouse&&!!endpoint&&!destId
+    }
+    component Rail: ScrollBar {
+        width:44;implicitWidth:44;minimumSize:Math.min(1,44/Math.max(1,height));padding:0
+        contentItem:Item{implicitWidth:44;implicitHeight:44;Rectangle{anchors.horizontalCenter:parent.horizontalCenter;width:8;height:parent.height;radius:4;color:parent.parent.pressed?accent:outline}}
+    }
+    component LayoutGlyph: Item {
+        property string kind: "single"
+        property color ink: buttonInk
+        width: 24; height: 16
+        readonly property var rects: ({single:[[0,0,1,1]],lr:[[0,0,.5,1],[.5,0,.5,1]],tb:[[0,0,1,.5],[0,.5,1,.5]],big:[[0,0,.62,1],[.62,0,.38,.5],[.62,.5,.38,.5]],four:[[0,0,.5,.5],[.5,0,.5,.5],[0,.5,.5,.5],[.5,.5,.5,.5]]})
+        Accessible.ignored: true
+        Repeater { model: rects[kind]||[]
+            Rectangle { x:Math.round(modelData[0]*parent.width)+1; y:Math.round(modelData[1]*parent.height)+1
+                width:Math.round(modelData[2]*parent.width)-2; height:Math.round(modelData[3]*parent.height)-2
+                color:"transparent"; border.color:ink; border.width:1.5; radius:1.5 }
+        }
+    }
+    component Btn: Rectangle {
+        id: btn
+        function takeFocus(){hit.forceActiveFocus()}
+        readonly property bool keyFocused:hit.activeFocus
+        property alias repeatKeys:hit.repeatKeys
+        property string accessibilityLabel:""
+        property alias hitItem:hit
+        ToolTip.text:accessibilityLabel
+        ToolTip.delay:hit.activeFocus?150:450
+        ToolTip.visible:visible&&enabled&&!!accessibilityLabel&&!label&&hit.containsMouse
+        property string label
+        property string glyph
+        property bool primary: false
+        property bool active: false
+        property bool outlined: false
+        property string shape
+        signal beginPress()
+        signal tap()
+        width: Math.max(targetSize,content.width+(app.width<1080?20:32)); height: targetSize; radius: height/2
+        color: primary ? (hit.containsMouse?primaryHover:lime) : hit.containsMouse?hoverFill:active?chosenFill:"transparent"
+        border.color:app.outline; border.width: outlined?1:0
+        opacity: enabled?1:0.39
+        scale:1
+        Behavior on color { ColorAnimation { duration: app.motion } }
+        Row {
+            id: content; anchors.centerIn: parent; spacing:2*unit
+            LayoutGlyph { kind: btn.shape; visible: !!btn.shape; ink: primary?app.ink:active?accent:buttonInk; anchors.verticalCenter: parent.verticalCenter }
+            Icon { glyph: btn.glyph; visible: !!glyph; tone: primary?2:active?1:0; anchors.verticalCenter: parent.verticalCenter }
+            T { text: label; visible: !!label; color: primary?ink:active?accent:buttonInk; font.weight: 650; anchors.verticalCenter: parent.verticalCenter }
+        }
+        Hit { id: hit; objectName: btn.accessibilityLabel||label||({left:tx("이전 화면"),right:tx("다음 화면"),close:tx("입력 지우기")})[btn.glyph]||btn.glyph;Accessible.selected:btn.active; onPressed:btn.beginPress();onClicked: btn.tap() }
+    }
+    component Search: Rectangle {
+        id: box
+        signal accepted()
+        function takeFocus(){field.forceActiveFocus()}
+        property bool numeric:false
+        property bool identifier:false
+        function selectText(){takeFocus();field.selectAll()}
+        property string hint
+        property string errorText:""
+        property string symbol: "search"
+        property alias query: field.text
+        width: 300; height: 48; radius: 9; color: panel
+        border.color: field.activeFocus?accent:outline
+        Icon { x: 15; y: 14; glyph: box.symbol }
+        T { x: 46; width:parent.width-90;elide:Text.ElideRight;anchors.verticalCenter: parent.verticalCenter; text: box.hint; visible: !field.text; color: muted }
+        TextInput {
+            id: field;LayoutMirroring.enabled:false;horizontalAlignment:box.identifier?TextInput.AlignLeft:(app.rtl?TextInput.AlignRight:TextInput.AlignLeft);inputMethodHints:box.numeric?Qt.ImhFormattedNumbersOnly:Qt.ImhNone;height:44;verticalAlignment:TextInput.AlignVCenter;activeFocusOnTab:true;Accessible.name:box.hint;Accessible.description:box.errorText
+            onAccepted:if(!inputMethodComposing)box.accepted()
+             objectName: box.hint; x: 46; width: parent.width-90; anchors.verticalCenter: parent.verticalCenter
+            font.family:app.fontName; font.pixelSize: 16; color: bright?ink:"white"; clip: true
+            selectByMouse: true; Keys.onEscapePressed: { if(commands.opened)commands.close();else if(box.numeric)ratio.close();else if(keysDialog.opened)keysDialog.close();else {text=""; app.focus=true} }
+        }
+        Btn { width:targetSize;x:parent.width-46;y:2; visible: !!field.text; glyph: "close"; onTap: field.clear() }
+    }
+
+
+    Item{anchors.top:parent.top;width:parent.width;height:80;HoverHandler{id:peek;enabled:contentOnly;blocking:false}}
+    Item{id:studioOverlay;z:6;visible:page===0&&!welcome&&!!doc.layout;x:body.x;y:body.y;width:big.width;height:big.height
+        Rectangle{width:parent.width;height:92;gradient:Gradient{GradientStop{position:0;color:"#e6000000"}GradientStop{position:0.62;color:"#b8000000"}GradientStop{position:1;color:"transparent"}}}
+        T{anchors.left:parent.left;anchors.leftMargin:24;y:20;width:parent.width-375;elide:Text.ElideRight;color:"white";text:tx("칸 ")+numberAt(chosen)+"    "+name(chosen);font.pixelSize:24;font.weight:700}
+        Telemetry{anchors.right:parent.right;anchors.rightMargin:16;y:16;streamInfo:big.s;visible:big.playing&&!!big.s.overlay}
+        Rectangle{width:tools.width+24;height:62;radius:31;color:toolsSurface;anchors.horizontalCenter:parent.horizontalCenter;y:parent.height-78;visible:!app.active&&cells.length>1
+                    Row{id:tools;x:12;y:10;spacing:2*unit
+                        Btn{glyph:"left";onTap:step(-1)}
+                        T{y:11;text:numberAt(chosen)+"   /   "+cells.length}
+                        Btn{glyph:"right";onTap:step(1)}
+                        Btn{primary:true;label:tx("분할 열기");glyph:"grid";onTap:page=1}
+                    }
+                }
+    }
+    Item {
+        id:header;x:gutter;width:parent.width-2*gutter;height:78;visible:!compactSettings&&!!doc.layout&&!welcome&&expanded&&!stage
+        Icon{anchors.left:parent.left;glyph:"moon";tone:1;width:34;y:22}
+        T{anchors.left:parent.left;anchors.leftMargin:43;anchors.verticalCenter:parent.verticalCenter;text:"Moonlight";font.pixelSize:27;font.weight:720;font.letterSpacing:-0.8}
+        Row{id:nav;anchors.centerIn:parent;spacing:4
+            Repeater{model:[tx("스튜디오"),tx("분할"),tx("기기"),tx("배치"),tx("설정")]
+                Btn{label:modelData;glyph:app.width<1140&&languageCode!=="ko"&&languageCode!=="en"?"":["screen","grid","devices","plan","settings"][index];active:page===index||(page>=5&&index===2);onTap:page=index}
+            }
+        }
+        T{anchors.right:parent.right;anchors.verticalCenter:parent.verticalCenter;font.pixelSize:engineState.systemCapture?13:16;text:(engineState.systemCapture?"Win · ":"")+tx("연결 ")+(engineState.sessions||[]).filter(s=>s.ready&&!s.finished).length+tx("대");color:accent}
+    }
+    function failedAv1(s){return !!s?.finished&&/does not advertise av1|av1.*(unsupported|unavailable)/i.test(s.status||"")}
+    function retryAuto(s){
+        let current=(engineState.sessions||[]).find(c=>c.id===s.id&&c.generation===s.generation)
+        if(!failedAv1(current))return
+        let d=clone(), p=pane(s.id,d)
+        p.overrides=p.overrides||{}
+        p.overrides["video-codec"]="auto"
+        if(save(d))call("connect",{id:s.id})
+    }
+    Dialog{id:technical;modal:true;focus:true;anchors.centerIn:parent;width:520;height:280;padding:20
+        property string reason:""
+        property bool fromInput:false
+        onClosed:{if(fromInput && hintCurrent)focusDetails.takeFocus();fromInput=false}
+        onOpened:{contentItem.parent.Accessible.name=tx("기술 상세");rawReason.forceActiveFocus()}
+        background:Rectangle{color:panel;border.color:outline;radius:16}
+        contentItem:Column{spacing:12
+            T{text:tx("기술 상세");font.weight:700;font.pixelSize:20}
+            TextEdit{id:rawReason;textFormat:TextEdit.PlainText;width:476;height:136;text:technical.reason;readOnly:true;selectByMouse:true;wrapMode:TextEdit.Wrap;color:buttonInk;font.pixelSize:16;clip:true}
+            Btn{label:tx("닫기");onTap:technical.close()}
+        }
+    }
+    component Failure: Rectangle{
+        required property var stateInfo
+        visible:failedAv1(stateInfo)
+        color:videoCanvas
+        Column{anchors.centerIn:parent;spacing:4
+            T{anchors.horizontalCenter:parent.horizontalCenter;text:parent.parent.height<120?tx("AV1 미지원"):tx("이 PC는 AV1을 지원하지 않습니다.");color:videoError;font.pixelSize:15;font.weight:650}
+            Row{spacing:8
+                Btn{label:numberAt(stateInfo.id)+" · "+tx("자동 코덱 재시도");primary:true;onTap:retryAuto(stateInfo)}
+                Btn{label:tx("상세");outlined:true;onTap:{technical.reason=stateInfo.status;technical.open()}}
+            }
+        }
+    }
+    component StreamNotice: Rectangle {
+        required property var streamInfo
+        readonly property bool recovery:streamInfo.qualityWarning===true&&doc.connectionWarnings!==false
+        readonly property bool relative:!!engineState.rawMouse&&app.active===streamInfo.id
+        visible:page<2&&streamInfo.ready===true&&!streamInfo.finished&&(recovery||(relative&&!stage))&&parent.width>=90
+        enabled:false
+        anchors.left:parent.left;anchors.leftMargin:8
+        anchors.bottom:parent.bottom;anchors.bottomMargin:8
+        width:Math.min(parent.width-16,statusText.implicitWidth+18)
+        height:28;radius:6;color:"#ed101416"
+        T{id:statusText;objectName:"streamNotice";x:9;y:5;width:parent.width-18
+            color:parent.recovery?"#ffe397":lime;font.pixelSize:14;font.weight:650;elide:Text.ElideRight
+            text:parent.recovery?tx("영상 복구 요청")+" · "+(streamInfo.recoveries??"–"):tx("상대 마우스")
+            Accessible.role:Accessible.StaticText;Accessible.name:name(streamInfo.id)+" · "+text
+        }
+    }
+    component Telemetry: Rectangle{
+        required property var streamInfo
+        visible:!!streamInfo?.overlay&&streamInfo.ready&&!streamInfo.finished
+        color:"#eb101416";radius:6;height:compact?t1.implicitHeight+8:t1.implicitHeight+t2.implicitHeight+12
+        readonly property bool compact:parent.width<500
+        clip:true
+        Accessible.role:Accessible.StaticText
+        Accessible.name:t1.text+" · "+t2.text
+        width:Math.min(parent.width-16,(compact?t1.implicitWidth:Math.max(t1.implicitWidth,t2.implicitWidth))+20)
+        T{id:t1;x:10;y:3;width:parent.width-20;elide:Text.ElideRight;font.pixelSize:14;color:"white";text:(parent.parent.width<280?"":(streamInfo.width||"–")+"×"+(streamInfo.height||"–"))+(compact?"   "+tx("디코딩")+" "+(streamInfo.decodedFps??"–")+" FPS · "+tx("목표")+" "+(streamInfo.fps??"–"):"   "+tx("목표")+" "+(streamInfo.fps??"–")+" FPS   "+tx("디코딩")+" "+(streamInfo.decodedFps??"–")+" FPS")}
+        T{id:t2;visible:!compact;x:10;y:t1.implicitHeight+8;width:parent.width-20;elide:Text.ElideRight;font.pixelSize:14;color:"white";text:(streamInfo.frames??"–")+tx(" 프레임")+"    "+tx("복구 요청")+" "+(streamInfo.recoveries??"–")+"    #"+(streamInfo.generation??"–")}
+    }
+    // Register a drawn generation once per visible image, including duplicate thumbnails.
+    property int surfaceSerial:0
+    component StreamImage: Image{
+        property int token:0
+        property bool inViewport:true
+        readonly property string stream:visible && inViewport && width>0 && height>0 && status===Image.Ready
+            ? String(source).split("/").slice(3,5).join("/") : ""
+        onStreamChanged:if(token)bridge.surface(token,stream)
+        Component.onCompleted:{token=++app.surfaceSerial;bridge.surface(token,stream)}
+        Component.onDestruction:if(token&&bridge)bridge.surface(token,"")
+    }
+    component Video: Item{
+        id:video
+        required property string pid
+        property var s: (engineState.sessions||[]).find(item=>item.id===pid)||{}
+        property var f: frames[pid]||{}
+        property bool playing: !s.finished&&!!s.ready&&!!f.url&&f.url.includes("/"+s.slot+"/"+s.generation+"/")
+        property bool captured: app.active===pid&&playing&&enabled
+        clip:!playing
+        Rectangle{anchors.fill:parent;color:videoCanvas}
+        readonly property real density: Screen.devicePixelRatio
+        readonly property real pixels: density*app.scale
+        readonly property point origin: {
+            // Track position as well as size when a tile or the zoom viewport moves.
+            for(let item=video;item;item=item.parent){void item.x;void item.y}
+            let p=mapToItem(null,0,0)
+            return Qt.point(p.x*density,p.y*density)
+        }
+        readonly property bool stretch:(pane(pid).overrides?.["video-fit"]||doc.defaults?.["video-fit"])==="stretch"
+        readonly property var rectPx:Pixels.bounds(origin.x,origin.y,width*pixels,height*pixels,f.w,f.h,stretch)
+        property bool inViewport:true
+        readonly property bool web:!directMode&&pane(pid).target?.kind==="web"
+        StreamImage{id:screen;inViewport:video.inViewport;cache:false;source:video.playing?video.f.url:"";fillMode:Image.Stretch
+            x:(video.rectPx.l-video.origin.x)/video.pixels;y:(video.rectPx.t-video.origin.y)/video.pixels
+            width:video.rectPx.w/video.pixels;height:video.rectPx.h/video.pixels
+        }
+        Column{
+            id:notice;anchors.centerIn:parent;width:parent.width-32;spacing:10;visible:!video.playing&&!video.web&&parent.width>=110
+            T{width:parent.width;horizontalAlignment:Text.AlignHCenter;wrapMode:Text.Wrap;maximumLineCount:2;elide:Text.ElideRight;font.pixelSize:video.s.finished?18:16;font.weight:video.s.finished?700:500;color:video.s.finished?videoError:videoHint
+                text:video.s.finished?(video.s.retry?tx("자동 재연결 대기"):tx("연결 종료")):video.s.status||(host(pane(video.pid))?tx("연결 대기"):tx("기기 미지정"))}
+            T{visible:!!video.s.finished&&!!video.s.status&&notice.parent.height>=170;width:parent.width;horizontalAlignment:Text.AlignHCenter;wrapMode:Text.Wrap;maximumLineCount:4;elide:Text.ElideRight;font.pixelSize:14;color:videoHint;text:video.s.status}
+            Btn{visible:!!video.s.finished&&!video.s.retry&&notice.parent.width>=200&&notice.parent.height>=120&&!!host(pane(video.pid));anchors.horizontalCenter:parent.horizontalCenter;primary:true;label:tx("다시 연결");accessibilityLabel:tx("다시 연결")+" "+numberAt(video.pid);onTap:{select(video.pid);call("connect",{id:video.pid})}}
+        }
+                MultiPointTouchArea{
+            anchors.fill:screen;z:2
+            enabled:video.captured&&doc.touchTrackpad===true;mouseEnabled:false
+            function forward(points,phase){for(let t of points)bridge.input(JSON.stringify({kind:"touch",finger:t.pointId,phase:phase,x:Math.round(t.x),y:Math.round(t.y),width:Math.round(width),height:Math.round(height)}))}
+            onPressed:points=>forward(points,"begin")
+            onUpdated:points=>forward(points,"move")
+            onReleased:points=>forward(points,"end")
+            onCanceled:bridge.unlock()
+        }
+        MouseArea{
+            anchors.fill:parent;anchors.margins:-1
+            enabled:video.captured;hoverEnabled:true;acceptedButtons:Qt.LeftButton|Qt.RightButton|Qt.MiddleButton|Qt.BackButton|Qt.ForwardButton
+            property int held:0
+            property double epoch:video.s.generation||0
+            onEpochChanged:held=0
+            onEnabledChanged:if(!enabled)held=0
+            function send(o){bridge.input(JSON.stringify(o))}
+            function pixel(m){return Pixels.pixel(video.rectPx,video.origin.x+(m.x+x)*video.pixels,video.origin.y+(m.y+y)*video.pixels)}
+            function move(m){
+                // WM_INPUT owns relative deltas for the captured HWND and generation.
+                if(doc.absoluteMouseMode===false||engineState.rawMouse)return
+                let p=pixel(m)
+                if(p)send({kind:"position",x:p.x,y:p.y})
+            }
+            function press(m,down){
+                let code=[Qt.LeftButton,Qt.MiddleButton,Qt.RightButton,Qt.BackButton,Qt.ForwardButton].indexOf(m.button)+1
+                if(!code || !enabled)return
+                if(down){
+                    if(!pixel(m)||(held&m.button))return
+                    held|=m.button
+                }else{
+                    // Only a forwarded press owns a release, even beyond the image.
+                    if(!(held&m.button))return
+                    held&=~m.button
+                }
+                move(m)
+                if(enabled)send({kind:"button",code:code,down:down})
+            }
+            onPositionChanged:m=>{if(bridge.mouseMotion()&&(held||(!m.buttons&&!m.button)))move(m)}
+            onPressed:m=>press(m,true)
+            onReleased:m=>press(m,false)
+            onCanceled:{if(held){held=0;bridge.unlock()}}
+            onWheel:w=>{if(pixel(w))send({kind:"wheel",horizontal:!!w.angleDelta.x,delta:w.angleDelta.x||w.angleDelta.y})}
+        }
+    }
+    Item{
+        id:body;visible:!welcome&&!!doc.layout;x:compactSettings?8:expanded?gutter:0;y:compactSettings?8:expanded?78:0;width:parent.width-2*x;height:compactSettings?parent.height-16:expanded?parent.height-(page<2||page===3?154:100)-(hintCurrent?focusBanner.height+12:0):app.height
+        NumberAnimation{id:fade;target:header;property:"opacity";from:0.74;to:1;duration:app.motion;easing.type:Easing.OutExpo}
+        Item{anchors.fill:parent;visible:page===0
+            Video{id:big;width:parent.width;height:parent.height-124;pid:chosen
+                StreamNotice{streamInfo:big.s}
+                Failure{anchors.fill:parent;stateInfo:big.s}
+            }
+            ListView{id:thumbList;cacheBuffer:2048;property int chosenIndex:cells.findIndex(c=>c.id===chosen)
+                function reveal(){if(visible&&chosenIndex>=0&&chosenIndex<count){currentIndex=chosenIndex;positionViewAtIndex(chosenIndex,ListView.Contain)}}
+                onChosenIndexChanged:Qt.callLater(reveal)
+                onCountChanged:Qt.callLater(reveal)
+                
+                onVisibleChanged:if(visible)Qt.callLater(reveal)
+                y:parent.height-104;width:parent.width;height:104;orientation:ListView.Horizontal;spacing:12;clip:true;model:page===0?cells:[]
+                delegate:Rectangle{function takeFocus(){thumbHit.forceActiveFocus()} width:(body.width-36)/4;height:104;radius:10;color:panel;border.width:chosen===modelData.id?2:0;border.color:accent
+                    Video{inViewport:parent.x+x+width>thumbList.contentX && parent.x+x<thumbList.contentX+thumbList.width;x:10;y:12;width:parent.width*.44;height:80;pid:modelData.id}
+                    T{x:parent.width*.44+20;y:24;width:parent.width-x-8;text:name(modelData.id);elide:Text.ElideMiddle}
+                    T{x:parent.width*.44+20;y:55;color:muted;text:tx("현재 칸 ")+numberAt(modelData.id)}
+                    Hit{id:thumbHit
+                        Keys.onRightPressed:seek(thumbList,index+(rtl?-1:1))
+                        Keys.onLeftPressed:seek(thumbList,index+(rtl?1:-1))
+                        Keys.onPressed:e=>{if(e.key===Qt.Key_Home||e.key===Qt.Key_End){e.accepted=true;seek(thumbList,e.key===Qt.Key_Home?0:thumbList.count-1)}}
+                        
+                        objectName:cellDescription(modelData.id);Accessible.selected:chosen===modelData.id;onClicked:select(modelData.id);onActiveFocusChanged:if(activeFocus)thumbList.positionViewAtIndex(index,ListView.Contain)}
+                }
+            }
+        }
+        Item{
+            id:grid;visible:(page===1&&!stage)||page===3;width:parent.width-(page===3?246:0);height:parent.height-y;y:page===3?108:0
+            Rectangle{
+                // An outline alone follows the selected slot. Video and input geometry never interpolate.
+                property var c:cells.find(v=>v.id===carriedPane)
+                property real t:1-arrival
+                visible:page===1&&!!c&&carriedPane===chosen&&t>0&&!reduced
+                z:2;enabled:false;Accessible.ignored:true;color:"transparent";border.color:accent;border.width:2;radius:9
+                x:(c?.x||0)*(grid.width+12-246*t)
+                y:108*t+(c?.y||0)*(grid.height+12-108*t)
+                width:Math.max(0,(c?.w||0)*(grid.width+12-246*t)-12)
+                height:Math.max(0,(c?.h||0)*(grid.height+12-108*t)-12)
+                opacity:Math.min(1,t*5)
+            }
+            Repeater{id:tiles;model:grid.visible?cells:[]
+                Rectangle{
+                    id:tile
+                    readonly property bool canFocus:tileHit.enabled
+                    function takeFocus(){tileHit.forceActiveFocus()}
+                    property string pid:preview(modelData.id)
+                    x:modelData.x*(grid.width+12);y:modelData.y*(grid.height+12)
+                    readonly property real availableWidth:modelData.w*(grid.width+12)
+                    readonly property real availableHeight:modelData.h*(grid.height+12)
+                    width:Math.max(0,Math.min(grid.width-x,availableWidth,Math.max(44,availableWidth-12)))
+                    height:Math.max(0,Math.min(grid.height-y,availableHeight,Math.max(44,availableHeight-12)))
+                    color:tileSurface;radius:9;clip:true
+                    Rectangle{anchors.fill:parent;color:"transparent";radius:9;border.width:(sourceId?sourceId===modelData.id||destId===modelData.id:chosen===tile.pid)?2:0;border.color:accent}
+                    Video{id:tileVideo;x:3;y:3;width:parent.width-6;height:Math.max(0,parent.height-44);pid:tile.pid;enabled:page===1}
+                    Rectangle{
+                        visible:page===3&&mappingLabels.has(tile.pid)&&tile.height>=90&&tile.width>=116
+                        x:8;y:8;radius:5;color:"#df101315";width:Math.min(tile.width-16,endpointText.implicitWidth+16);height:28
+                        T{id:endpointText;objectName:"layoutEndpoint";anchors.centerIn:parent;text:parent.visible?mappingLabel(tile.pid):"";color:"white";font.pixelSize:14;font.weight:650}
+                    }
+                    StreamNotice{parent:tileVideo;streamInfo:tileVideo.s}
+                    Telemetry{x:8;y:8;streamInfo:tileVideo.s;visible:page===1&&tileVideo.playing&&!!tileVideo.s.overlay}
+                    Rectangle{x:2;y:parent.height-41;width:parent.width-4;height:39;radius:6;color:app.active===tile.pid?lime:"transparent"
+                        readonly property real travel:page===1&&tile.pid===carriedPane&&chosen===tile.pid&&!reduced?1-arrival:0
+                        Rectangle{anchors.fill:parent;radius:6;color:lime;opacity:parent.travel*.28;Accessible.ignored:true}
+                        T{visible:parent.width>=184;anchors.left:parent.left;anchors.leftMargin:12;y:9;text:(page===3?String(index+1).padStart(2,"0"):numberAt(tile.pid))+"    "+name(tile.pid);width:parent.width-90;elide:Text.ElideRight;color:app.active===tile.pid?ink:"white";font.weight:650}
+                        T{anchors.centerIn:parent;visible:parent.width<184;text:numberAt(modelData.id);color:app.active===tile.pid?ink:"white"}
+                        T{visible:parent.width>=184;anchors.right:parent.right;anchors.rightMargin:12;y:9;text:app.active===tile.pid?tx("입력 중"):destId&&tile.pid!==modelData.id?tx("예정"):sourceId===modelData.id?tx("옮길 화면"):destId===modelData.id?tx("교환 대상"):chosen===tile.pid?tx("선택됨"):tx("보기");color:app.active===tile.pid?ink:"white"}
+                    }
+                    LayoutHit{id:tileHit;activeFocusOnTab:enabled&&(page!==3||chosen===tile.pid);slotId:modelData.id;Accessible.selected:chosen===tile.pid
+                        onActiveFocusChanged:if(activeFocus&&page===3)mapping.reveal(index)
+                        onPositionChanged:m=>{
+                            if(!isFull||page!==1||!doc.focusFollowsMouse||m.buttons||!bridge.mouseMotion()||chosen===tile.pid||!app.Window.window.active)return
+                            if(app.active){
+                                if(doc.absoluteMouseMode===false||!tileVideo.playing||engineState.rawMouse||bridge.holding()&&doc.holdTargetWhileKeysDown!==false)return
+                                let pos=mapToItem(tileVideo,m.x,m.y)
+                                if(!Pixels.pixel(tileVideo.rectPx,tileVideo.origin.x+pos.x*tileVideo.pixels,tileVideo.origin.y+pos.y*tileVideo.pixels))return
+                            }
+                            select(tile.pid)
+                        }
+                        enabled:!resizeMode&&tile.width>=44&&tile.height>=44&&app.active!==tile.pid&&!(chosen===tile.pid&&pane(tile.pid).target?.kind==="web"&&page===1);onClicked:{
+                        if(!enabled||!visible||resizeMode)return
+                        if(page===1)select(tile.pid)
+                        else layoutHit(modelData.id)
+                    }}
+                    Failure{x:3;y:3;width:tile.width-6;height:tile.height-44;stateInfo:tileVideo.s;visible:page===1&&failedAv1(tileVideo.s)}
+                    Rectangle{
+                        id:emptyChoice;objectName:"emptyChoice"
+                        visible:page===1&&!directMode&&isEmptyPane(tile.pid)&&tile.width>=216&&tile.height>=128
+                        x:3;y:3;width:tile.width-6;height:tile.height-44;color:videoCanvas;radius:6
+                        Column{anchors.centerIn:parent;spacing:8
+                            T{anchors.horizontalCenter:parent.horizontalCenter;text:tx("빈 칸 ")+numberAt(tile.pid);color:videoHint}
+                            Row{anchors.horizontalCenter:parent.horizontalCenter;spacing:8
+                                Btn{glyph:"network";label:tx("웹 연결");accessibilityLabel:tx("웹 연결")+" "+numberAt(tile.pid);primary:true;onTap:openAssign(tile.pid,"web")}
+                                Btn{glyph:"devices";label:tx("PC 연결");accessibilityLabel:tx("PC 연결")+" "+numberAt(tile.pid);outlined:true;onTap:openAssign(tile.pid,"pc")}
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        Repeater{model:page===3&&resizeMode?dividers(doc.layout,[],0,0,grid.width+12,grid.height+12):[]
+            MouseArea{id:divider;property real start:0;property real delta:0
+                x:grid.x+modelData.x+(modelData.horiz?-6:modelData.w/2-6)-targetSize/2
+                y:grid.y+modelData.y+(modelData.horiz?modelData.h/2-6:-6)-targetSize/2
+                width:targetSize;height:targetSize
+                Rectangle{anchors.centerIn:parent;width:32;height:32;radius:16;color:divider.pressed||divider.activeFocus||divider.containsMouse?lime:panel;border.color:divider.activeFocus?focusColor:outline
+                    T{anchors.centerIn:parent;text:modelData.horiz?"↔":"↕";color:divider.pressed||divider.activeFocus||divider.containsMouse?ink:buttonInk;font.pixelSize:18}
+                }
+                                cursorShape:modelData.horiz?Qt.SplitHCursor:Qt.SplitVCursor
+                hoverEnabled:true;activeFocusOnTab:true;Accessible.role:Accessible.Button;Accessible.name:tx("분할 비율 조절")+" "+(index+1);Accessible.onPressAction:{ratio.edge=modelData;ratio.open()}
+                onPressed:m=>{start=modelData.horiz?m.x:m.y;delta=0}
+                onPositionChanged:m=>{if(pressed)delta=(modelData.horiz?m.x:m.y)-start}
+                onReleased:if(Math.abs(delta)>2)adjust(modelData,delta);else {ratio.edge=modelData;ratio.open()}
+                Keys.onReturnPressed:{ratio.edge=modelData;ratio.open()}
+                Rectangle{visible:divider.containsMouse||divider.activeFocus||divider.pressed;color:lime;radius:2
+                    width:modelData.horiz?3:parent.width;height:modelData.horiz?parent.height:3
+                    x:modelData.horiz?4+divider.delta:0;y:modelData.horiz?0:4+divider.delta}
+            }
+        }
+        ListView{id:mapping
+            readonly property bool dense:cells.length>=9 && app.width>=960
+            function reveal(i){if(visible&&i>=0&&i<count){currentIndex=i;positionViewAtIndex(i,ListView.Contain)}}
+            function follow(){reveal(cells.findIndex(c=>c.id===(destId||chosen)))}
+            onVisibleChanged:if(visible)Qt.callLater(follow)
+            onCountChanged:if(visible)Qt.callLater(follow)
+            Connections{target:app
+                function onChosenChanged(){if(mapping.visible)Qt.callLater(mapping.follow)}
+                function onDestIdChanged(){if(mapping.visible)Qt.callLater(mapping.follow)}
+            }
+            visible:page===3;x:parent.width-230;y:dense?54:108;width:230;height:parent.height-y;clip:true;spacing:dense?4:8;model:cells
+            keyNavigationEnabled:false
+            cacheBuffer:720
+            delegate:Rectangle{
+                function takeFocus(){listHit.forceActiveFocus()}
+                width:230;height:mapping.dense?44:62;color:chosen===preview(modelData.id)?chosenFill:panel;radius:8;border.width:chosen===preview(modelData.id)?2:0;border.color:accent
+                readonly property string incoming:preview(modelData.id)
+                readonly property bool moved:incoming!==modelData.id
+                readonly property bool distinguish:mappingLabels.has(incoming)
+                T{id:route;x:13;y:!mapping.dense&&(moved||distinguish)?8:(parent.height-height)/2;text:moved?numberAt(incoming)+" → "+numberAt(modelData.id):String(index+1).padStart(2,"0");color:accent}
+                T{objectName:"layoutRow";x:moved?route.x+route.implicitWidth+12:54;y:route.y;width:218-x;text:mappingLabel(incoming);font.pixelSize:distinguish?15:(doc.appearance?.fontSize||16);elide:Text.ElideMiddle}
+                T{visible:!mapping.dense&&(moved||distinguish);x:moved?13:54;y:34;width:218-x;font.pixelSize:14;color:muted;text:moved?tx("현재 칸 ")+numberAt(modelData.id)+" · "+mappingLabel(modelData.id):name(incoming);elide:Text.ElideMiddle}
+                LayoutHit{id:listHit;inList:true;activeFocusOnTab:enabled&&chosen===incoming;slotId:modelData.id;enabled:!resizeMode;onActiveFocusChanged:if(activeFocus)mapping.reveal(index);Accessible.selected:chosen===preview(modelData.id);onClicked:if(enabled&&visible)layoutHit(modelData.id,true)}
+            }
+        }
+        Item{visible:page===3;width:parent.width;height:100
+            Row{spacing:2*unit
+                Repeater{model:[1,2,3,4,6,9];Btn{label:modelData===3?"1 + 2":modelData+tx("면");outlined:true;onTap:template(modelData)}}
+                Btn{label:tx("배치 도구");outlined:true;onTap:layoutTools.open()}
+                Popup{id:layoutTools;modal:true;focus:true;width:360;height:230;padding:16;background:Rectangle{color:panel;border.color:outline;radius:12}
+                Grid{columns:2;spacing:4
+                Repeater{model:[tx("가로 분할"),tx("세로 분할"),tx("분리"),tx("복원"),tx("배치 저장"),tx("독립 열"),tx("독립 행"),tx("숨긴 화면")+" "+hiddenPanes.length];Btn{width:158;enabled:index!==7||(!resizeMode&&!sourceId&&hiddenPanes.length>0);label:modelData;onTap:{layoutTools.close();if(index===7){hiddenPicker.open();return}index<5?edit("edit",{command:"HVMRP"[index]}):edit("independent",{rows:index===6})}}}
+                }}
+            }
+            Btn{y:50;visible:cells.length>1;label:resizeMode?tx("비율 편집 완료"):tx("비율 조절");active:resizeMode;outlined:true;onTap:{resizeMode=!resizeMode;sourceId="";destId=""}}
+            ListView{x:150;y:50;height:48;width:parent.width-x-(mapping.dense?246:0);orientation:ListView.Horizontal;clip:true;spacing:8;model:doc.presets||[]
+                delegate:Row{Btn{label:modelData.name||modelData.id;outlined:true;onTap:edit("preset",{presetId:modelData.id})}Btn{label:tx("편집");onTap:showPreset(modelData.id)}}
+            }
+            T{x:164;y:60;width:parent.width-x-(mapping.dense?246:0);elide:Text.ElideRight;color:muted;visible:cells.length>1&&!(doc.presets||[]).length;text:resizeMode?tx("조절점을 끌거나 선택해 비율을 입력하세요."):tx("두 화면을 차례로 선택하면 바뀔 위치를 미리 볼 수 있습니다.")}
+        }
+        Item{anchors.fill:parent;visible:page===2
+            T{anchors.left:parent.left;text:tx("기기");font.pixelSize:32;font.weight:700}
+            T{anchors.left:parent.left;y:52;color:muted;text:search.query?tx("검색 결과 ")+devices.count+tx("대   /   등록 ")+hosts.length+tx("대"):tx("등록 기기 ")+hosts.length+tx("대")+(discoveryCount<0?"":"  ·  LAN "+discoveryCount)}
+            Row{anchors.right:parent.right;spacing:12
+                Search{id:search;width:Math.max(145,Math.min(300,body.width-(directMode?595:715)));hint:tx("이름, 주소 또는 앱 검색")}
+                Btn{label:checksRunning?tx("확인 중…"):tx("전체 상태 확인");enabled:hosts.length>0&&!checksRunning;outlined:true;onTap:refreshHosts()}
+                Btn{label:pending==="scan"?tx("검색 중…"):tx("LAN 검색");enabled:!pending;outlined:true;onTap:request("scan")}
+                Btn{label:tx("PC 추가");outlined:true;onTap:page=5}
+                Btn{visible:!directMode;label:tx("화면 추가");primary:true;onTap:addScreen()}
+            }
+            ListView{id:devices
+                function restoreRow(){if(page===2&&visible)seek(devices,model.indexOf(address))}
+                LayoutMirroring.enabled:false;LayoutMirroring.childrenInherit:true;y:96;height:parent.height-y;width:parent.width;spacing:8;clip:true;ScrollBar.vertical:Rail{}
+                model:hosts.concat(discovered.map(x=>x.address).filter(a=>!hosts.includes(a))).filter(a=>searchDevice(a))
+                delegate:Rectangle{function takeFocus(){rowHit.forceActiveFocus()} LayoutMirroring.enabled:false;LayoutMirroring.childrenInherit:true;width:devices.width-44;height:84;radius:10;color:rowHit.pressed?(bright?"#cedfc9":"#393f41"):rowHit.containsMouse?hoverFill:panel
+                    property string slotId:panes.find(p=>host(p)===modelData)?.id||""
+                    property string matchText:matchedTitle(modelData)
+                    property bool live:app.width>=1100&&!!session(slotId).ready
+                    StreamImage{inViewport:parent.y+y+height>devices.contentY && parent.y+y<devices.contentY+devices.height;visible:live;x:8;y:7;width:102;height:57;cache:false;source:live&&frames[slotId]?.url.includes("/"+session(slotId).slot+"/"+session(slotId).generation+"/")?frames[slotId].url:"";fillMode:Image.PreserveAspectFit}
+                    T{x:20;y:live?61:31;font.pixelSize:live?14:16;text:slotId?tx("현재 칸 ")+numberAt(slotId):tx("미배정");color:muted}
+                    T{x:122;y:17;width:parent.width-440;elide:Text.ElideRight;text:doc.registeredHosts?.[modelData]?.name||discovered.find(h=>h.address===modelData)?.name||modelData;font.weight:680}
+                    T{x:122;y:47;width:parent.width-280;elide:Text.ElideMiddle;text:(doc.registeredHosts?.[modelData]?.favorite?tx("즐겨찾기   "):"")+(doc.registeredHosts?.[modelData]?.name||discovered.find(x=>x.address===modelData)?.name?(rtl?"\u2066"+modelData+"\u2069":modelData):tx("표시 이름 없음"));color:muted}
+                    T{x:parent.width-410;y:17;width:280;elide:Text.ElideRight;text:checkLabel(modelData)+(matchText?"  "+tx("앱 일치 · ")+matchText:"");color:accent}
+                    T{anchors.right:parent.right;anchors.rightMargin:26;y:30;text:hosts.includes(modelData)?(session(slotId).ready?tx("연결됨   ›"):tx("관리   ›")):tx("등록   ›");color:accent}
+                    Hit{id:rowHit;Keys.onUpPressed:seek(devices,index-1);Keys.onDownPressed:seek(devices,index+1);pressOverlay:false;objectName:(doc.registeredHosts?.[modelData]?.name||tx("기기"))+" "+modelData+" "+checkLabel(modelData)+" "+matchText+" "+(slotId?cellDescription(slotId):tx("미배정"));onActiveFocusChanged:if(activeFocus)devices.positionViewAtIndex(index,ListView.Contain);onClicked:hosts.includes(modelData)?openHost(modelData):add(modelData,discovered.find(x=>x.address===modelData)?.name||"")}
+                }
+                T{visible:!devices.count;y:60;anchors.horizontalCenter:parent.horizontalCenter;color:muted;text:search.query?tx("일치하는 기기가 없습니다"):tx("PC를 추가하거나 네트워크에서 검색하세요")}
+            }
+        }
+        Column{visible:page===5;anchors.centerIn:parent;spacing:20
+            T{text:tx("PC 추가");font.pixelSize:30;font.weight:700}
+            T{text:tx("PC 주소와 포트 (기본 47989)");color:muted}
+            Search{id:entry;identifier:true;errorText:addressError;width:460;hint:tx("IP 주소 또는 호스트 이름");symbol:"network";onAccepted:resolveEntry(query,nickname.query)}
+            T{visible:!!addressError;text:addressError;color:errorInk;font.pixelSize:14;width:460;wrapMode:Text.Wrap}
+            Search{id:nickname;width:460;hint:tx("표시 이름 (선택)");symbol:"devices";onAccepted:resolveEntry(entry.query,query)}
+            Row{spacing:2*unit;Btn{label:tx("취소");onTap:page=2}Btn{primary:true;label:tx("등록");onTap:resolveEntry(entry.query,nickname.query)}}
+            onVisibleChanged:if(visible)entry.takeFocus()
+        }
+        Item{anchors.fill:parent;visible:page===6
+            DeviceTitle{id:hostTitle;anchors.left:parent.left;anchors.right:backDevices.left;anchors.rightMargin:12}
+            Btn{id:backDevices;anchors.right:parent.right;label:tx("기기 목록");glyph:"left";onTap:page=2}
+            Row{id:hostActions;anchors.left:parent.left;y:Math.max(60,hostTitle.implicitHeight+8);spacing:8
+                Btn{enabled:!pending;label:tx("상태 확인");outlined:true;onTap:request("probe")}
+                Btn{id:pairBtn;repeatKeys:false;objectName:"pairAction";label:tx("페어링");outlined:true;enabled:!pairBusy||pairHere
+                    accessibilityLabel:pairHere?label+" · "+tx("호스트 승인 대기 중"):label
+                    onTap:beginPair()
+                }
+                Btn{enabled:!pending;label:tx("앱 목록");outlined:true;onTap:request("apps")}
+                Btn{enabled:!pending;label:tx("화면 ")+numberAt(chosen)+tx("에 배정");primary:true;onTap:assignOnly("Desktop","Desktop")}
+                Btn{id:manageDevice;enabled:!pending;label:tx("등록 관리");onTap:page=8}
+            }
+            Rectangle{
+                id:pairInfo;y:hostActions.y+hostActions.height+12;width:parent.width
+                readonly property string note:pairNotes[address]||""
+                readonly property bool showNote:!pairBusy&&(note==="cancelled"||note==="failed")
+                readonly property bool expandedInfo:pairBusy||showNote
+                height:expandedInfo?Math.max(84,pairText.implicitHeight+28):48
+                color:expandedInfo?panel:"transparent";radius:10
+                Row{
+                    id:pairDigits;objectName:"pairDigits";visible:!!pin;anchors.left:parent.left;anchors.leftMargin:16;anchors.verticalCenter:parent.verticalCenter
+                    LayoutMirroring.enabled:false
+                    Accessible.role:Accessible.StaticText;Accessible.name:visible?"PIN "+pin.split("").join(" "):"";Accessible.ignored:!visible
+                    Repeater{model:pin.length
+                        T{width:24;height:44;font.pixelSize:28;font.weight:650;color:accent;horizontalAlignment:Text.AlignHCenter;verticalAlignment:Text.AlignVCenter;text:pin.charAt(index);Accessible.ignored:true}
+                    }
+                }
+                T{
+                    id:pairText;objectName:"pairStatus";anchors.left:parent.left;anchors.leftMargin:pairHere?132:pairInfo.expandedInfo?16:0
+                    anchors.right:parent.right;anchors.rightMargin:pairBusy?(pairHere?cancelPairBtn.width:backToPair.width)+32:pairInfo.expandedInfo?16:0
+                    anchors.verticalCenter:parent.verticalCenter;wrapMode:Text.Wrap;maximumLineCount:pairInfo.expandedInfo?8:2;elide:Text.ElideRight
+                    color:pairInfo.expandedInfo?buttonInk:accent
+                    text:pairHere?tx("호스트 승인 대기 중")+" · "+tx("호스트에서 PIN 입력    ").trim()+"\n"+tx("Esc는 뒤로만 이동합니다. 취소는 이 PC의 대기를 종료하며 호스트에는 요청이 남을 수 있습니다."):
+                        pairBusy?tx("다른 PC의 페어링이 진행 중입니다. 해당 PC에서 요청을 확인하세요."):
+                        pairInfo.showNote?(pairInfo.note==="cancelled"?tx("이 PC에서 페어링을 취소했습니다. 호스트에서는 승인을 기다리고 있을 수 있습니다.")+"\n"+tx("호스트에서 이전 요청을 취소하거나 만료를 기다린 뒤, 다시 페어링하고 새 PIN으로 승인하세요."):
+                            tx("페어링을 완료하지 못했습니다.")+"\n"+tx("이전 요청을 이미 정리했다면 잠시 후 호스트 상태를 확인하세요. 다시 시도하려면 페어링을 누르고 새 요청 시작을 선택하세요.")):
+                        pending?tx("응답 대기 중…"):detail||(pairInfo.note==="paired"?tx("페어링 완료"):tx("연결할 앱을 선택하거나 기본 데스크톱을 배정하세요."))
+                    Accessible.role:Accessible.StaticText;Accessible.name:text
+                }
+                Btn{id:cancelPairBtn;repeatKeys:false;objectName:"pairCancel";visible:pairHere;anchors.right:parent.right;anchors.rightMargin:16;anchors.verticalCenter:parent.verticalCenter
+                    property int request:0
+                    property bool lastFocused:false
+                    onKeyFocusedChanged:if(visible)lastFocused=keyFocused
+                    label:tx("취소");outlined:true;accessibilityLabel:tx("페어링")+" · "+label
+                    onBeginPress:request=pairOwner?.id||0
+                    onTap:{let id=request||pairOwner?.id;request=0;cancelOwnedPair(id)}
+                    onVisibleChanged:{request=0;if(visible)lastFocused=false}
+                }
+                Btn{id:backToPair;objectName:"pairReturn";visible:pairBusy&&!pairHere&&pairOwned;anchors.right:parent.right;anchors.rightMargin:16;anchors.verticalCenter:parent.verticalCenter
+                    property bool lastFocused:false
+                    onKeyFocusedChanged:if(visible)lastFocused=keyFocused
+                    onVisibleChanged:if(visible)lastFocused=false
+                    label:tx("대기 중인 PC");outlined:true;onTap:if(pairOwned){openHost(pairOwner.target);pairBtn.takeFocus()}
+                }
+            }
+            Row{id:appActions;anchors.left:parent.left;y:pairInfo.y+pairInfo.height+6;spacing:2*unit
+                Btn{label:revealHidden?tx("숨긴 앱 제외"):tx("숨긴 앱 표시");onTap:revealHidden=!revealHidden}
+                Btn{label:tx("응답 확인");enabled:!pending;onTap:request("ready")}
+                Btn{label:tx("기본 앱 연결");visible:!!prefs.direct;enabled:!pending;onTap:startApp(apps.find(a=>a.id===prefs.direct)||{id:prefs.direct,name:String(prefs.direct)})}
+            }
+            ListView{y:appActions.y+50;width:parent.width;height:Math.max(0,parent.height-y);clip:true;model:apps.filter(a=>revealHidden||!(prefs.hidden||[]).includes(a.id));spacing:8
+                delegate:Rectangle{height:62;width:body.width;radius:10;color:panel
+                    Image{x:8;y:4;width:44;height:54;source:coverPaths[modelData.id]||"";fillMode:Image.PreserveAspectFit}
+                    T{x:62;y:20;text:modelData.name;width:parent.width-555;elide:Text.ElideRight}
+                    Row{y:10;anchors.right:parent.right;spacing:8
+                        Btn{label:(prefs.hidden||[]).includes(modelData.id)?tx("보기"):tx("숨기기");onTap:appPref(modelData.id,"hidden")}
+                        Btn{label:prefs.direct===modelData.id?tx("기본 해제"):tx("기본 앱");onTap:appPref(modelData.id,"direct")}
+                        Btn{visible:modelData.id===runningApp;label:tx("앱 종료");onTap:confirm("quitApp")}
+                        Btn{label:tx("배정");onTap:assignOnly(String(modelData.id),modelData.name)}
+                        Btn{label:tx("연결");primary:true;enabled:!pending;onTap:startApp(modelData)}
+                    }
+                }
+            }
+        }
+        Flickable{id:manager;objectName:"managementView";visible:page===7;anchors.fill:parent;contentWidth:width;contentHeight:management.height+24;clip:true
+            flickableDirection:Flickable.VerticalFlick
+            boundsBehavior:Flickable.StopAtBounds
+            ScrollBar.vertical:Rail{id:manageRail;objectName:"managementRail"}
+            Column{id:management;objectName:"managementContent";spacing:12
+                readonly property real inset:manageRail.width+2*unit
+                x:rtl?inset:0;width:manager.width-inset
+                Row{spacing:12
+                    T{width:Math.min(implicitWidth,management.width-keyButton.width-helpButton.width-24);elide:Text.ElideMiddle;text:tx("현재 칸 ")+numberAt(chosen)+"    "+name(chosen);font.pixelSize:28;font.weight:700}
+                    Btn{id:keyButton;label:tx("관리 단축키");outlined:true;onTap:showKeys()}
+                    Btn{id:helpButton;objectName:"helpTrigger";label:tx("도움말");outlined:true;onTap:showHelp()}
+                }
+                Row{spacing:8
+                    Btn{label:tx("전체 연결");onTap:{for(let c of cells)if(host(pane(c.id))&&!session(c.id).id)call("connect",{id:c.id})}}
+                    Btn{label:tx("전체 연결 해제");onTap:{for(let c of cells)if(session(c.id).id)call("disconnect",{id:c.id})}}
+                    Btn{label:tx("화면 설정");onTap:{settings.local=true;page=4}}
+                    Btn{label:tx("전체 화면");onTap:{page=1;isFull=true;bridge.window("fullscreen")}}
+                }
+                T{text:tx("파일 및 텍스트 전송");font.pixelSize:22}
+                Row{spacing:8
+                    Search{id:localPath;identifier:true;hint:tx("로컬 파일 경로");width:386}
+                    Search{id:remotePath;identifier:true;hint:tx("원격 파일 이름");width:382}
+                }
+                Row{spacing:8
+                    Search{id:transferString;hint:tx("보낼 텍스트 또는 수신한 내용");width:Math.max(160,management.width-clipSend.width-clipGet.width-16)}
+                    Btn{id:clipSend;label:tx("클립보드 보내기");enabled:!!session(chosen).ready&&engineState.transfer?.status!=="running";onTap:confirmTransfer("sendText",label,true)}
+                    Btn{id:clipGet;label:tx("클립보드 받기");enabled:clipSend.enabled;onTap:confirmTransfer("receiveText",label,true)}
+                }
+                Row{spacing:unit
+                    Repeater{model:[tx("보내기"),tx("받기"),tx("호스트로 이동"),tx("이 PC로 이동"),tx("텍스트 보내기"),tx("텍스트 받기")]
+                        Btn{label:modelData;enabled:!!session(chosen).ready&&engineState.transfer?.status!=="running";onTap:confirmTransfer(["send","receive","moveTo","moveFrom","sendText","receiveText"][index],label,false)}
+                    }
+                }
+                Row{
+                    T{y:9;width:Math.min(580,management.width-cancelSend.width-showText.width);elide:Text.ElideRight;text:engineState.transfer?.message||tx("전송할 대상과 경로를 확인하세요.");color:muted}
+                    Btn{id:cancelSend;label:tx("전송 취소");enabled:engineState.transfer?.status==="running";onTap:call("cancelTransfer")}
+                    Btn{id:showText;label:tx("수신 확인");onTap:{let r=call("transferText");if(r.ok)transferString.query=r.text}}
+                }
+                T{text:tx("작업 공간");font.pixelSize:22}
+                Row{spacing:8
+                    Search{id:sourcePath;identifier:true;hint:tx("가져올 원본");width:386}
+                    Search{id:destPath;identifier:true;hint:tx("새 파일 저장 경로");width:382}
+                }
+                Row{spacing:8
+                    Btn{outlined:true;label:tx("가져온 사본 저장");onTap:if(call("import",{path:sourcePath.query,dest:destPath.query}).ok)warn(tx("새 사본을 저장했습니다"))}
+                    Btn{outlined:true;label:tx("현재 작업 내보내기");onTap:if(call("export",{path:destPath.query}).ok)warn(tx("내보내기를 마쳤습니다"))}
+                    Btn{outlined:true;label:tx("이전 형식으로 내보내기");onTap:if(call("export",{path:destPath.query,legacy:true}).ok)warn(tx("내보내기를 마쳤습니다"))}
+                }
+                Row{spacing:8
+                    Btn{label:tx("다른 이름으로 저장");outlined:true;enabled:!!destPath.query.trim()&&!pairBusy&&!pending&&!editsPending
+                        onTap:{newProfilePath=destPath.query.trim();confirm("saveAs")}}
+                    T{width:Math.max(200,management.width-245);height:44;verticalAlignment:Text.AlignVCenter;text:savedLocation;elide:Text.ElideMiddle;Accessible.name:text}
+                }
+                Row{visible:!directMode;spacing:8
+                    Search{id:webUrl;identifier:true;hint:tx("웹 주소 (https://…)");width:495}
+                    Btn{label:tx("웹 화면 배정");onTap:{let u=webCandidate(webUrl.query);if(!u){warn(tx("http:// 또는 https:// 웹 주소를 확인하세요"));return}let d=clone(),p=pane(chosen,d);p.target={kind:"web",url:u};delete p.host;delete p.app;d.started=true;if(save(d))page=1}}
+                }
+                Row{spacing:8
+                    Btn{label:tx("화면만 보기");onTap:{page=1;contentOnly=true}}
+                    Btn{label:panelFlags[0]?tx("상단 고정 해제"):tx("상단 고정");onTap:pinPanel(0)}
+                    Btn{label:panelFlags[1]?tx("하단 고정 해제"):tx("하단 고정");onTap:pinPanel(1)}
+                    Btn{label:tx("단축키 한 번 보내기");enabled:!!session(chosen).ready;onTap:{page=1;oneChord=true;activate()}}
+                }
+                Row{spacing:8
+                    Repeater{model:["dark","light","system"]
+                        Btn{label:[tx("어둡게"),tx("밝게"),tx("시스템")][index];active:(doc.appearance?.theme||"dark")===modelData;onTap:setAppearance("theme",modelData)}
+                    }
+                    Btn{label:fontName==="Malgun Gothic"?"Pretendard":tx("맑은 고딕");onTap:setAppearance("font",fontName==="Malgun Gothic"?"pretendard":"system")}
+                    Btn{label:tx("글자 작게");onTap:setAppearance("fontSize",Math.max(14,(doc.appearance?.fontSize||16)-1))}
+                    Btn{label:tx("글자 크게");onTap:setAppearance("fontSize",Math.min(18,(doc.appearance?.fontSize||16)+1))}
+                }
+                T{text:"Moonlight  "+buildId+"    /    "+(directMode?"Direct":"Default")+tx("    ·    SDR 출력 전용");color:muted}
+                T{text:tx("메뉴 열기")+"  "+(doc.hostKey||"F12")+" + M  "+(doc.menuShortcut||"")+"      "+tx("전체 화면")+"  "+(doc.hostKey||"F12")+" + F  "+(doc.fullscreenShortcut||"");color:muted}
+                T{text:tx("Moonlight 151    ·    F11 전체 화면    ·    Esc 입력 해제");color:muted}
+            }
+        }
+        Column{visible:page===8;spacing:20
+            DeviceTitle{width:body.width}
+            Search{id:aliasName;hint:tx("표시 이름");width:420}
+            Search{id:mac;identifier:true;hint:tx("Wake-on-LAN MAC 주소");width:420}
+            onVisibleChanged:if(visible){aliasName.query=doc.registeredHosts[address]?.name||"";mac.query=doc.registeredHosts[address]?.wakeMac||""}
+            Row{spacing:2*unit
+                Btn{primary:true;label:tx("저장");onTap:{if(saveAlias())page=6}}
+                Btn{outlined:true;label:tx("PC 깨우기");onTap:if(call("wake",{address:address,mac:mac.query}).ok)warn(tx("깨우기 패킷을 전송했습니다"))}
+                Btn{label:doc.registeredHosts?.[address]?.favorite?tx("즐겨찾기 해제"):tx("즐겨찾기");onTap:{let d=clone();d.registeredHosts[address].favorite=!d.registeredHosts[address].favorite;save(d)}}
+                Btn{label:tx("뒤로");onTap:page=6}
+            }
+            Btn{label:tx("주소 복사");accessibilityLabel:label+" · "+deviceName+" · "+address;outlined:true;onTap:warn(bridge.copyEndpoint(address)?tx("주소를 복사했습니다"):tx("주소를 복사하지 못했습니다"))}
+            Row{enabled:!(pairOwned&&pairOwner.target===address);Btn{label:tx("페어링 해제");onTap:confirm("forget")}Btn{label:tx("등록 삭제");onTap:confirm("remove")}}
+        }
+        Item{anchors.fill:parent;visible:page===4;id:settings
+            property bool savedNote:false
+            property var failedSessions:(engineState.sessions||[]).filter(s=>s.finished&&s.status)
+            property int category:0
+            property bool local:false
+            property var effects:[tx("화면의 가로와 세로 픽셀 수"),tx("초당 표시할 영상 수"),tx("영상에 할당할 전송 대역폭"),tx("호스트에 요청할 압축 방식"),tx("영상 복호화에 사용할 장치"),tx("원본 비율 유지 또는 화면 채우기"),tx("SDR 출력 전용 · HDR 미지원"),tx("작은 글자와 색상 경계 선명도"),tx("화면 주사율과 표시 시점 맞추기"),tx("영상 표시 간격을 일정하게 유지"),tx("연결 중 원격 디스플레이 전환"),tx("스트리밍 중 절전 방지"),tx("실시간 영상 정보 표시"),tx("재생할 오디오 채널 구성"),tx("원격 PC 스피커로 함께 듣기"),tx("마우스 기본 버튼 변경"),tx("휠 입력 방향 바꾸기"),tx("한 번에 전송할 데이터 크기")]
+            property var initial:["1280x720",30,4000,"auto","auto","contain",false,false,false,false,false,false,false,"stereo",false,false,false,1024,"all",false,true,true,false,false,"local","F1",false,false,false,false,false,false,false,2,false,false,30,3,true,true,2000,10,5000,5000,"windowed",false,"system",true,false,false,false]
+            function effect(row){
+                if(row[1]==="configurationWarnings"){
+                    let states={checking:tx("H.264 디코더 검사 중"),verified:tx("H.264 디코더 검사 통과"),failed:tx("H.264 디코더 검사 실패"),timeout:tx("H.264 디코더 검사 시간 초과"),error:tx("H.264 디코더 검사 불가")}
+                    return doc.configurationWarnings!==false&&states[hardwareCheck.status]||tx("시작할 때 하드웨어 디코더 확인")
+                }
+                if(row[1]==="connectionWarnings")return tx("영상 복구 요청 시 해당 화면에 표시")
+                if(row[1]==="detectBlockedConnections")return tx("연결 실패 시 포트 차단 여부 확인")
+                if(row[1]==="absoluteMouseMode")return tx("끄면 마우스 이동량을 전송합니다")
+                return effects[catalog.findIndex(t=>t[1]===row[1])]||groups[row[0]]
+            }
+            function shown(row){
+                let v=value(row),i=catalog.findIndex(t=>t[1]===row[1])
+                if(v===undefined||v===null)v=(local&&row[4]?doc.defaults?.[row[1]]:undefined)??initial[i]??false
+                return label(v)
+            }
+            property var catalog:[[0,"resolution",tx("해상도"),["1280x720","1920x1080","2560x1440","3840x2160"],true],[0,"fps",tx("프레임 속도"),["24","30","60","90","120","144"],true],[0,"bitrate",tx("비트레이트 (kbps)"),["4000","8000","15000","30000","50000","100000"],true],[0,"video-codec",tx("비디오 코덱"),["auto","H.264","HEVC","AV1"],true],[0,"video-decoder",tx("비디오 디코더"),["auto","hardware","software"],true],[0,"video-fit",tx("화면 맞춤"),["contain","stretch"],true],[0,"hdr",tx("HDR 출력"),["false"],true],[0,"yuv444",tx("전체 색차 해상도 (4:4:4)"),["true","false"],true],[0,"vsync",tx("수직 동기화"),["true","false"],true],[0,"frame-pacing",tx("프레임 간격 조정"),["true","false"],true],[0,"host-display-changes",tx("호스트 화면 변경 허용"),["true","false"],true],[0,"keep-awake",tx("디스플레이 켜기 유지"),["true","false"],true],[0,"performance-overlay",tx("스트리밍 통계"),["true","false"],true],[1,"audio-config",tx("스피커 구성"),["stereo","5.1","7.1"],true],[1,"audio-on-host",tx("호스트에서도 소리 재생"),["true","false"],true],[2,"mouse-buttons-swap",tx("좌우 버튼 교환"),["true","false"],true],[2,"reverse-scroll-direction",tx("스크롤 방향 반전"),["true","false"],true],[3,"packet-size",tx("패킷 크기 (바이트)"),["512","1024","1200","1392"],true],[1,"audioPolicy",tx("오디오 대상"),["selected","all","muted"],false],[1,"muteInBackground",tx("백그라운드 음소거"),[true,false],false],[2,"absoluteMouseMode",tx("절대 마우스 좌표"),[true,false],false],[2,"holdTargetWhileKeysDown",tx("키를 누르는 동안 입력 대상 고정"),[true,false],false],[2,"focusFollowsMouse",tx("전체 화면에서 마우스로 포커스 이동"),[true,false],false],[2,"touchTrackpad",tx("터치패드 모드"),[true,false],false],[2,"systemKeys",tx("시스템 단축키"),["remote","fullscreen","local"],false],[2,"hostKey",tx("관리 단축키"),["F1","F2","F3","F4","F5","F6","F7","F8","F9","F10","F11","F12","F13","F14","F15","F16","F17","F18","F19","F20","F21","F22","F23","F24"],false],[2,"controllerInput",tx("컨트롤러 입력"),[true,false],false],[2,"forceGamepad",tx("게임패드 연결 유지"),[true,false],false],[2,"swapGamepadButtons",tx("게임패드 버튼 교환"),[true,false],false],[2,"gamepadMouse",tx("게임패드 마우스"),[true,false],false],[2,"backgroundGamepad",tx("백그라운드 게임패드 입력"),[true,false],false],[3,"connectOnOpen",tx("시작할 때 연결"),[true,false],false],[3,"autoReconnect",tx("자동 재연결"),[true,false],false],[3,"reconnectDelaySeconds",tx("재연결 대기 (초)"),[1,2,5,10,30,60],false],[3,"presetKeepConnections",tx("숨긴 화면 연결 유지"),[true,false],false],[3,"discoverOnLan",tx("LAN 자동 검색"),[true,false],false],[3,"discoveryIntervalSeconds",tx("검색 간격 (초)"),[15,30,60,120,300],false],[3,"connectionTimeoutSeconds",tx("연결 제한 시간 (초)"),[1,3,5,8,15,30,60],false],[3,"connectionWarnings",tx("연결 품질 경고"),[true,false],false],[3,"detectBlockedConnections",tx("포트 차단 검사"),[true,false],false],[3,"discoveryTimeoutMs",tx("주소 확인 제한 (ms)"),[200,1000,2000,5000,30000],false],[3,"discoveryRetries",tx("주소 확인 재시도"),[0,1,5,10,30],false],[3,"discoveryRetryMs",tx("준비 대기 (ms)"),[0,1000,5000,10000,60000],false],[3,"processStopTimeoutMs",tx("종료 대기 (ms)"),[100,1000,5000,10000,60000],false],[4,"launchWindow",tx("시작 창"),["windowed","borderless","maximized","fullscreen"],false],[4,"reducedMotion",tx("동작 줄이기"),[true,false],false],[4,"language",tx("언어"),["system","English","Français","简体中文","Deutsch","Norwegian Bokmål","русский","Español","日本語","Tiếng Việt","ภาษาไทย","한국어","Magyar","Nederlands","Svenska","Türkçe","Українська","繁體中文","Português","Português do Brasil","Ελληνικά","Italiano","हिन्दी, हिंदी","Język polski","Čeština","עִבְרִית","کرمانجیی خواروو","Lietuvių kalba","Eesti","Български","Esperanto","தமிழ்"],false],[4,"configurationWarnings",tx("설정 경고"),[true,false],false],[4,"quitAppAfter",tx("연결 해제 시 앱 종료"),[true,false],false],[4,"richPresence",tx("Discord 상태 표시"),[true,false],false],[4,"unlockBitrate",tx("비트레이트 제한 해제"),[true,false],false],[3,"discoverLoopbackOnly",tx("이 PC에서만 검색"),[true,false],false]]
+            property var groups:[tx("영상"),tx("오디오"),tx("입력 장치"),tx("네트워크"),tx("작업 공간")]
+            function value(row){return row[4]?(local?pane(chosen).overrides:doc.defaults)?.[row[1]]:doc[row[1]]}
+            function label(v){let names={auto:tx("자동"),hardware:tx("하드웨어"),software:tx("소프트웨어"),contain:tx("원본 비율"),stretch:tx("화면 채우기"),stereo:tx("스테레오"),system:tx("시스템"),all:tx("전체"),selected:tx("선택 화면"),muted:tx("음소거"),windowed:tx("창 모드"),fullscreen:tx("전체 화면"),local:tx("이 PC"),remote:tx("원격 PC")};if(names[v])return names[v];return v===undefined||v===null?tx("기본값"):String(v)==="true"?tx("켜기"):String(v)==="false"?tx("끄기"):String(v)}
+            function apply(row,value){
+                if(row[1]==="absoluteMouseMode"&&capturedId)bridge.unlock()
+                let d=clone(),obj=d
+                if(row[4]){
+                    if(local){let p=pane(chosen,d);p.overrides=p.overrides||{};obj=p.overrides}
+                    else {d.defaults=d.defaults||{};obj=d.defaults}
+                }
+                if(value===null)delete obj[row[1]]
+                else obj[row[1]]=value
+                if(save(d)&&!message)settings.savedNote=true
+            }
+            T{visible:!compactSettings;anchors.left:parent.left;anchors.leftMargin:154;y:12;width:220;elide:Text.ElideRight;text:settings.failedSessions.length?shortName(settings.failedSessions[0].id)+" · "+tx("연결 종료"):settings.savedNote?tx("저장됨"):"";color:settings.failedSessions.length?errorInk:accent;font.pixelSize:14}
+            T{x:0;y:366;width:202;height:Math.max(0,parent.height-y);visible:!compactSettings&&!!settings.failedSessions.length;wrapMode:Text.WrapAnywhere;color:errorInk;font.pixelSize:14;elide:Text.ElideRight;text:settings.failedSessions.map(s=>shortName(s.id)+" · "+s.status).join("\n")}
+            T{anchors.left:parent.left;visible:!compactSettings;text:tx("설정");font.pixelSize:32;font.weight:720}
+            Row{visible:!compactSettings;anchors.right:parent.right;spacing:2*unit
+                Btn{label:tx("공통");active:!settings.local;onTap:settings.local=false}
+                Btn{label:tx("화면 ")+numberAt(chosen);active:settings.local;onTap:settings.local=true}
+                Search{id:find;hint:tx("설정 검색")}
+            }
+            Row{visible:compactSettings;spacing:4
+                Btn{glyph:"left";accessibilityLabel:tx("뒤로");onTap:page=0}
+                Btn{label:settings.local?tx("화면 ")+numberAt(chosen):tx("공통");outlined:true;onTap:{settings.local=!settings.local;settings.category=0}}
+                Btn{label:settings.groups[settings.category]+"  ▾";active:true;onTap:categories.open()}
+                Btn{glyph:"search";accessibilityLabel:tx("설정 검색");onTap:compactSearch.open()}
+            }
+            Popup{id:categories;modal:true;focus:true;width:224;height:Math.min(256,settings.height);padding:8
+                anchors.centerIn:parent;background:Rectangle{color:panel;radius:12;border.color:outline}
+                Column{spacing:4;Repeater{model:settings.groups
+                    Btn{width:204;visible:!settings.local||index<4;label:modelData;active:settings.category===index;onTap:{find.query="";settings.category=index;categories.close()}}
+                }}
+            }
+            Popup{id:compactSearch;modal:true;focus:true;width:348;height:92;anchors.centerIn:parent
+                background:Rectangle{color:panel;radius:12;border.color:outline}
+                onOpened:{mini.query=find.query;mini.takeFocus()}
+                Search{id:mini;hint:tx("설정 검색");onAccepted:{find.query=query;compactSearch.close()}}
+            }
+            Column{anchors.left:parent.left;visible:!compactSettings;y:82;spacing:8
+                Repeater{model:settings.groups
+                    Btn{width:184;visible:!settings.local||index<4;label:modelData;active:settings.category===index&&!find.query;onTap:{find.query="";settings.category=index}}
+                }
+            }
+            ListView{id:options;LayoutMirroring.enabled:false;LayoutMirroring.childrenInherit:true;x:compactSettings||rtl?0:212;y:compactSettings?56:76;width:parent.width-(compactSettings?0:212);height:parent.height-y;clip:true;spacing:2*unit;cacheBuffer:5000
+                function followScroll(){
+                    if(!visible||picker.visible)return
+                    let focusItem=Window.window.activeFocusItem
+                    if(!focusItem||focusItem.parent?.parent!==contentItem)return
+                    let top=focusItem.parent.y-contentY
+                    if(top>=0&&top+focusItem.height<=height)return
+                    let i=indexAt(1,contentY+(top<0?0:height-1))
+                    if(i<0)i=indexAt(1,contentY+(top<0?spacing+1:height-spacing-1))
+                    let next=itemAtIndex(i)
+                    if(next&&next.y<contentY)next=itemAtIndex(i+1)
+                    else if(next&&next.y+next.height>contentY+height)next=itemAtIndex(i-1)
+                    if(next){following=true;next.focusRow();following=false}
+                }
+                property bool following:false
+                onContentYChanged:followScroll()
+                ScrollBar.vertical:Rail{}
+                model:settings.catalog.filter(r=>(!settings.local||r[4])&&(find.query?(r[2]+" "+r[1]).toLowerCase().includes(find.query.toLowerCase()):r[0]===settings.category))
+                onModelChanged:positionViewAtBeginning()
+                delegate:Rectangle{
+                    LayoutMirroring.enabled:app.rtl;LayoutMirroring.childrenInherit:true;width:options.width-44;height:compactSettings?104:68;radius:9;color:opt.containsMouse?hoverFill:panel
+                    T{anchors.left:parent.left;anchors.leftMargin:18;y:compactSettings?8:13;width:parent.width-(compactSettings?26:220);elide:Text.ElideRight;text:modelData[2];font.weight:650}
+                    T{anchors.left:parent.left;anchors.leftMargin:18;y:compactSettings?36:39;width:parent.width-(compactSettings?26:216);elide:Text.ElideRight;color:muted;font.pixelSize:14;text:settings.effect(modelData)+"   ·   "+(settings.value(modelData)!=null?(settings.local?tx("화면별 지정"):tx("공통 지정")):settings.local?tx("공통값 사용"):tx("기본 설정"))}
+                    T{anchors.right:parent.right;anchors.rightMargin:44;y:compactSettings?68:22;color:accent;width:compactSettings?parent.width-62:154;horizontalAlignment:compactSettings?Text.AlignLeft:Text.AlignRight;elide:Text.ElideRight;text:settings.shown(modelData)}
+                    Icon{glyph:"down";anchors.right:parent.right;anchors.rightMargin:16;y:compactSettings?68:24;tone:1}
+                    function focusRow(){opt.forceActiveFocus()}
+                    Hit{id:opt;Accessible.expandable:true;Accessible.expanded:picker.visible&&picker.owner===opt;Accessible.description:Accessible.expanded?tx("선택 목록 열림"):tx("선택 목록 닫힘");objectName:modelData[2]+" · "+settings.shown(modelData);onActiveFocusChanged:if(activeFocus&&!options.following)options.positionViewAtIndex(index,ListView.Contain)
+                        onClicked:{picker.row=modelData;picker.owner=opt;picker.open()}
+                    }
+                }
+                T{visible:!options.count;text:tx("일치하는 설정이 없습니다");color:muted;y:16}
+            }
+            Dialog{id:picker;title:picker.row[2]+tx(" 선택");Accessible.name:picker.title;header:Item{implicitHeight:28;T{x:16;y:7;font.pixelSize:15;color:buttonInk;text:picker.title}}modal:true;focus:true;anchors.centerIn:parent;width:320;height:Math.min(settings.height,choices.contentHeight+56);padding:12
+                property var row:[0,"","",[],false]
+                property var owner:null
+                background:Rectangle{color:menuSurface;border.color:menuEdge;radius:12}
+                onOpened:{picker.contentItem.parent.Accessible.name=picker.title;choices.currentIndex=Math.max(0,choices.model.indexOf(settings.value(row)));choices.forceActiveFocus()}
+                onClosed:if(owner)owner.forceActiveFocus()
+                contentItem:ListView{id:choices;clip:true;model:[null].concat(picker.row[3])
+                    function choose(i){settings.apply(picker.row,model[i]);picker.close()}
+                    Keys.onReturnPressed:choose(currentIndex)
+                    Keys.onEnterPressed:choose(currentIndex)
+                    Keys.onTabPressed:incrementCurrentIndex()
+                    Keys.onBacktabPressed:decrementCurrentIndex()
+                    delegate:Rectangle{height:46;width:choices.width;radius:8;Accessible.role:Accessible.ListItem;Accessible.pressed:choiceHit.pressed;Accessible.name:settings.label(modelData);Accessible.selected:choices.currentIndex===index;Accessible.onPressAction:choices.choose(index);color:choices.currentIndex===index?lime:"transparent"
+                        T{anchors.centerIn:parent;width:parent.width-18;horizontalAlignment:Text.AlignHCenter;elide:Text.ElideRight;text:settings.label(modelData);color:choices.currentIndex===index?ink:buttonInk}
+                        T{x:10;y:10;visible:modelData===(settings.value(picker.row)??null);text:"✓";color:choices.currentIndex===index?ink:accent}
+                        MouseArea{id:choiceHit;anchors.fill:parent;hoverEnabled:true;onClicked:choices.choose(index)}
+                        Rectangle{anchors.fill:parent;radius:8;color:choiceHit.pressed?pressedFill:"transparent"}
+                    }
+                }
+            }
+        }
+    }
+    function step(dir){let i=cells.findIndex(c=>c.id===chosen);select(cells[(i+dir+cells.length)%cells.length].id)}
+    Dialog{
+        id:pairRetry;objectName:"pairRetry";modal:true;focus:true;anchors.centerIn:parent
+        property string target:""
+        property bool previous:false
+        readonly property string heading:tx("새 페어링 요청을 시작할까요?")
+        readonly property string explanation:tx("이전 페어링 요청이 호스트에 남아 있을 수 있습니다. 호스트에서 이전 요청을 취소하거나 만료된 것을 확인한 뒤 새 요청을 시작하세요.")
+        Accessible.name:heading
+        implicitWidth:Math.min(552,app.width-48);width:implicitWidth
+        height:Math.max(280,retryBody.implicitHeight+136);padding:24
+        closePolicy:Popup.CloseOnEscape
+        background:Rectangle{color:panel;radius:16;border.color:outline}
+        onOpened:{
+            contentItem.parent.Accessible.name=heading
+            retryDismiss.takeFocus()
+        }
+        onClosed:{
+            let same=page===6&&target===address
+            previous=false;target=""
+            if(same)pairBtn.takeFocus()
+        }
+        contentItem:FocusScope{
+            Keys.onBackPressed:pairRetry.close()
+            Column{
+                id:retryBody;width:parent.width;spacing:12
+                T{width:parent.width;text:pairRetry.heading;font.weight:700;font.pixelSize:22;wrapMode:Text.Wrap}
+                T{width:parent.width;text:"\u2066"+pairRetry.target+"\u2069";elide:Text.ElideMiddle;color:accent;Accessible.name:pairRetry.target}
+                T{objectName:"retryExplanation";width:parent.width;text:pairRetry.explanation;wrapMode:Text.Wrap;lineHeight:1.2;Accessible.role:Accessible.StaticText;Accessible.name:text}
+            }
+            Row{
+                anchors.bottom:parent.bottom;anchors.right:parent.right;spacing:12
+                Btn{id:retryDismiss;objectName:"retryDismiss";label:tx("취소");outlined:true;repeatKeys:false;onTap:pairRetry.close()}
+                Btn{id:retryStart;objectName:"retryStart";primary:true;repeatKeys:false;label:tx("새 요청 시작")
+                    enabled:pairRetry.opened&&pairRetry.previous&&page===6&&pairRetry.target===address&&!pairBusy
+                    onTap:{
+                        if(!enabled)return
+                        let target=pairRetry.target, previous=pairRetry.previous
+                        pairRetry.close()
+                        sendPair(target,previous)
+                    }
+                }
+            }
+        }
+    }
+    // A recovery check is read-only. A retry always starts a new request, without the old approval.
+    Dialog{
+        id:recovery;modal:true;focus:true;anchors.centerIn:parent
+        width:600;height:348;padding:24
+        property var target:null
+        property string reason:""
+        property string failureKind:""
+        property bool verifiedHost:false
+        property string observed:""
+        readonly property bool checking:!!launchRequest?.verifying
+        readonly property string heading:verifiedHost?tx("인증을 확인했습니다"):
+            failureKind==="identity_unavailable"?tx("이 기기의 인증 정보를 열 수 없습니다"):
+            failureKind==="authentication_failed"?tx("PC 인증에 실패했습니다"):
+            failureKind==="quit_unconfirmed"?tx("앱 종료를 확인하지 못했습니다"):
+            failureKind==="quit_denied"?tx("호스트가 앱 종료를 거절했습니다"):
+            failureKind==="target_changed"?tx("호스트의 실행 앱이 바뀌었습니다"):
+            tx("앱 요청을 완료하지 못했습니다")
+        function failed(t,op,r){
+            target=t;reason=r.error||tx("요청을 완료하지 못했습니다")
+            failureKind=r.errorCode||"response_unknown"
+            verifiedHost=false;observed=""
+            if(!visible)open()
+            else checkButton.takeFocus()
+        }
+        function verify(){
+            if(!launchValid(target)){close();return}
+            let t=clone(target)
+            t.verifying=true;t.approved=false
+            launchStep(t,"apps")
+        }
+        function verified(t,r){
+            if(!visible||!launchValid(t)){close();return}
+            if(!r.apps.some(a=>a.id===t.id&&a.name===t.name)){
+                close();warn(tx("앱 실행 상태가 변경됐습니다. 목록을 다시 확인하세요."));return
+            }
+            verifiedHost=true
+            observed=r.current>0?(r.apps.find(a=>a.id===r.current)?.name||String(r.current)):tx("호스트 상태 미확인")
+            checkButton.takeFocus()
+        }
+        function retry(){
+            let t=target
+            close()
+            if(launchValid(t))startApp({id:t.id,name:t.name})
+        }
+        onOpened:{contentItem.parent.Accessible.name=heading;dismissRecovery.takeFocus()}
+        onHeadingChanged:if(visible)contentItem.parent.Accessible.name=heading
+        onClosed:{if(launchRequest?.verifying){launchRequest=null;pending=""}target=null}
+        background:Rectangle{color:panel;border.color:outline;radius:16}
+        contentItem:Item{
+            Column{width:parent.width;spacing:12
+                T{width:parent.width;text:recovery.heading;font.weight:700;font.pixelSize:22;wrapMode:Text.Wrap}
+                T{width:parent.width;elide:Text.ElideMiddle;color:muted;text:(recovery.target?.address||"")+"    ·    "+(recovery.target?.name||"")}
+                T{width:parent.width;wrapMode:Text.Wrap;text:tx("이 클라이언트는 칸 배정을 바꾸거나 새 앱을 시작하지 않았습니다.")}
+                T{width:parent.width;wrapMode:Text.Wrap;color:accent;text:recovery.verifiedHost?tx("호스트 보고")+"   "+recovery.observed:tx("현재 원격 앱 상태는 확인되지 않았습니다.")}
+                T{width:parent.width;wrapMode:Text.Wrap;color:muted;text:recovery.verifiedHost?tx("다시 시도하면 앱 상태를 새로 확인합니다."):
+                    recovery.failureKind==="quit_denied"?tx("호스트에서 종료 권한을 확인한 뒤 다시 시도하세요."):
+                    recovery.failureKind==="identity_unavailable"?tx("이 기기의 인증 폴더와 읽기 권한을 확인하세요."):
+                    tx("연결과 페어링 정보를 확인한 뒤 인증을 다시 확인하세요.")}
+            }
+            Btn{anchors.left:parent.left;anchors.bottom:parent.bottom;label:tx("기술 상세");outlined:true;onTap:{technical.reason=recovery.failureKind+"\n"+recovery.reason;technical.open()}}
+            Row{anchors.right:parent.right;anchors.bottom:parent.bottom;spacing:12
+                Btn{id:dismissRecovery;label:tx("닫기");outlined:true;onTap:recovery.close()}
+                Btn{id:checkButton;label:recovery.checking?tx("응답 대기 중…"):recovery.verifiedHost?tx("다시 시도"):tx("인증 확인")
+                    primary:true;enabled:!recovery.checking
+                    onTap:if(recovery.verifiedHost)recovery.retry();else recovery.verify()
+                }
+            }
+        }
+    }
+    property string newProfilePath:""
+    property string savedLocation:""
+    property var transferIntent:null
+    function confirmTransfer(op,caption,clipboard){
+        transferIntent={id:chosen,generation:session(chosen).generation,clipboard:clipboard}
+        dialog.operation=op
+        dialog.caption=caption
+        confirm("transfer")
+    }
+    function confirm(op){dialog.action=op;dialog.open()}
+    Dialog{id:dialog;anchors.centerIn:parent;modal:true;focus:true;leftPadding:20;rightPadding:20;property string action;property string operation;property string caption
+        title:action==="saveAs"?tx("새 파일로 저장하고 저장 위치를 바꿀까요?"):action==="replace"?tx("앱 교체")+" · "+(doc.registeredHosts?.[address]?.name||address):action==="deletePreset"?tx("이 배치를 삭제할까요?"):action==="transfer"?name(chosen)+" · "+caption+tx(" 진행할까요?"):action==="forget"?tx("페어링을 해제할까요?"):action==="remove"?tx("등록된 PC를 삭제할까요?"):tx("실행 중인 앱을 종료할까요?")
+        readonly property bool forClipboard:action==="transfer"&&!!transferIntent?.clipboard
+        width:action==="replace"?600:forClipboard?560:action==="saveAs"?560:420; height:action==="replace"?356:forClipboard?252:action==="saveAs"?222:164
+        background:Rectangle{color:panel;radius:16;border.color:outline}
+        header:Item{implicitHeight:62;T{x:20;y:18;text:dialog.title;width:parent.width-40;elide:Text.ElideMiddle;font.weight:700;font.pixelSize:20}}
+        footer:Item{implicitHeight:72;Row{anchors.right:parent.right;anchors.rightMargin:20;spacing:12
+            Btn{id:cancelAction;label:tx("취소");outlined:true;onTap:dialog.reject()}
+            Btn{label:dialog.action!=="replace"?tx("계속"):waitingLaunch?.assignKey?tx("배정 변경"):tx("앱 교체");primary:true;onTap:dialog.accept()}
+        }}
+        onOpened:{contentItem.parent.Accessible.name=title;if(["replace","saveAs","transfer"].includes(action))cancelAction.takeFocus()}
+        contentItem:Column{
+        T{visible:dialog.forClipboard||dialog.action==="saveAs";width:dialog.width-40;elide:Text.ElideMiddle;wrapMode:Text.Wrap
+            text:dialog.forClipboard?tx("일반 텍스트만 복사합니다. 같은 원격 계정을 사용하는 화면은 클립보드를 공유합니다. 대상과 방향을 확인하세요."):newProfilePath;Accessible.name:text}
+            Column{width:parent.width;visible:dialog.action==="replace";spacing:8
+            T{visible:dialog.action==="replace";width:parent.width;elide:Text.ElideMiddle;text:waitingLaunch?.address||"";color:muted}
+            T{width:parent.width;elide:Text.ElideMiddle;visible:!!waitingLaunch?.localName;text:tx("연결된 칸")+"   "+(waitingLaunch?.localName||"")}
+            T{width:parent.width;elide:Text.ElideMiddle;visible:!!waitingLaunch?.priorName;text:tx("저장된 앱")+"   "+(waitingLaunch?.priorName||"")}
+            T{width:parent.width;elide:Text.ElideMiddle;visible:!waitingLaunch?.assignKey;text:tx("호스트 보고")+"   "+(waitingLaunch?.runningName||"")}
+            T{width:parent.width;elide:Text.ElideMiddle;text:(waitingLaunch?.assignKey?tx("배정"):tx("시작할 앱"))+"   "+(waitingLaunch?.name||"");color:accent}
+            Item{height:4;width:1}
+            T{width:parent.width;wrapMode:Text.Wrap;font.weight:650;text:waitingLaunch?.assignKey?
+                tx("배정을 바꾸면 현재 칸의 연결이 끊길 수 있습니다."):
+                tx("앱을 교체하면 기존 앱이 종료될 수 있습니다.")}
+            T{width:parent.width;wrapMode:Text.Wrap;color:muted;text:tx("저장하지 않은 작업이 있다면 취소하고 먼저 저장하세요.")}
+        }
+        }
+        onRejected:waitingLaunch=null
+        onAccepted:{
+            if(action==="saveAs"){
+                if(page!==7||pairBusy||pending||editsPending||newProfilePath!==destPath.query.trim())return
+                let r=call("saveAs",{path:newProfilePath,doc:doc})
+                if(r.ok){doc=r.doc;savedLocation=r.actualPath;destPath.query="";warn(tx("저장 위치를 변경했습니다"))}
+            }
+            else if(action==="replace")confirmReplacement()
+            else if(action==="deletePreset")updatePreset(false,true)
+            else if(action==="transfer"){
+                let t=transferIntent
+                if(page!==7||!t||chosen!==t.id||session(t.id).generation!==t.generation||!session(t.id).ready){warn(tx("세션이 변경됐습니다. 입력을 다시 시작하세요."));return}
+                call("transfer",{id:t.id,generation:t.generation,action:operation,path:localPath.query,remote:remotePath.query,text:t.clipboard?"":transferString.query,confirmed:true,clipboard:t.clipboard})
+            }
+            else if(action==="remove"){let d=clone();delete d.registeredHosts[address];if(save(d)){notePair(address,"");page=2}}
+            else if(action==="forget"){if(call("forget",{address:address}).ok){notePair(address,"");detail=""}}
+            else request("quitApp")
+        }
+    }
+    component PathCard: Rectangle {
+        default property alias content: cardBody.data
+        property string title
+        width: parent.width; height: cardBody.implicitHeight+28; radius: 12; color: panel; border.color: outline; border.width: 1
+        Column{id:cardBody;x:14;y:14;width:parent.width-28;spacing:8
+            T{text:title;font.pixelSize:20;font.weight:700}
+        }
+    }
+    Dialog{id:assignDialog;objectName:"assignDialog";anchors.centerIn:parent;width:Math.min(540,app.width-48);padding:20;modal:true;focus:true
+        property string pid:""
+        property string mode:"web"
+        onOpened:{contentItem.parent.Accessible.name=tx("화면 연결");if(mode==="web")dlgWeb.takeFocus();else dlgAddress.takeFocus()}
+        onClosed:{dlgWeb.query="";dlgAddress.query="";webError="";addressError=""}
+        background:Rectangle{color:panel;border.color:outline;radius:16}
+        contentItem:Column{spacing:10
+            T{text:tx("화면 ")+numberAt(assignDialog.pid)+tx(" 연결");font.pixelSize:21;font.weight:700}
+            T{text:tx("웹 UI 연결");font.weight:650}
+            Row{spacing:8
+                Search{id:dlgWeb;identifier:true;errorText:webError;hint:tx("웹 주소 (https://…)");symbol:"network";width:parent.parent.width-112;onAccepted:if(assignWeb(assignDialog.pid,query))assignDialog.close()}
+                Btn{width:104;label:tx("웹 연결");primary:true;enabled:!!dlgWeb.query.trim();onTap:if(assignWeb(assignDialog.pid,dlgWeb.query))assignDialog.close()}
+            }
+            T{visible:!!webError;width:parent.width;wrapMode:Text.Wrap;text:webError;color:errorInk;font.pixelSize:14}
+            T{text:tx("Sunshine PC 연결");font.weight:650}
+            Row{spacing:8
+                Search{id:dlgAddress;identifier:true;errorText:addressError;hint:tx("IP 주소 또는 호스트 이름");symbol:"devices";width:parent.parent.width-112;onAccepted:{pairAfterAdd=true;resolveEntry(query,"")}}
+                Btn{width:104;label:tx("PC 연결");primary:true;enabled:!!dlgAddress.query.trim()&&!pending;onTap:{pairAfterAdd=true;resolveEntry(dlgAddress.query,"")}}
+            }
+            T{visible:!!addressError;width:parent.width;wrapMode:Text.Wrap;text:addressError;color:errorInk;font.pixelSize:14}
+            Row{spacing:8
+                Btn{visible:hosts.length>0;outlined:true;label:tx("등록된 PC에서 선택");onTap:{assignDialog.close();page=2}}
+                Btn{label:tx("닫기");onTap:assignDialog.close()}
+            }
+        }
+    }
+    Item{visible:welcome;anchors.fill:parent
+        Icon{x:32;y:22;glyph:"moon";tone:1;width:34}
+        T{x:75;y:20;text:"Moonlight";font.pixelSize:27;font.weight:720}
+        Btn{LayoutMirroring.enabled:false;anchors.right:parent.right;anchors.rightMargin:32;y:16;glyph:"settings";label:tx("설정");onTap:page=4}
+        Rectangle{x:32;y:78;width:parent.width-540;height:parent.height-110;clip:true;radius:12;color:panel
+            Image{anchors.fill:parent;source:"assets/intro.jpg";fillMode:Image.PreserveAspectCrop}
+            Rectangle{anchors.fill:parent;radius:12;gradient:Gradient{GradientStop{position:0.45;color:"#000b1011"}GradientStop{position:0.75;color:"#660b1011"}GradientStop{position:1.0;color:"#cc0b1011"}}}
+            T{x:28;width:parent.width-56;anchors.bottom:parent.bottom;anchors.bottomMargin:44;wrapMode:Text.Wrap;color:"white";text:directMode?tx("여러 대의 PC를 한 화면에."):tx("웹과 PC를 한 화면에.");font.pixelSize:29;font.weight:700}
+        }
+        Column{x:parent.width-448;anchors.verticalCenter:parent.verticalCenter;width:396;spacing:12
+            T{text:tx("스튜디오 시작");font.pixelSize:34;font.weight:740}
+            T{width:parent.width;wrapMode:Text.Wrap;text:directMode?tx("PC 주소를 입력하거나 같은 네트워크에서 찾으세요."):tx("연결할 대상을 고르세요. 나중에 칸마다 바꿀 수 있습니다.");color:muted;font.pixelSize:15}
+            PathCard{objectName:"pathWeb";visible:!directMode;title:tx("웹 UI 연결")
+                Row{spacing:8
+                    Search{id:firstWeb;identifier:true;errorText:webError;hint:tx("웹 주소 (https://…)");symbol:"network";width:parent.parent.width-112;onAccepted:assignWeb(chosen,query)}
+                    Btn{width:104;label:tx("웹 연결");primary:true;enabled:!!firstWeb.query.trim();onTap:assignWeb(chosen,firstWeb.query)}
+                }
+                T{width:parent.width;elide:Text.ElideRight;text:webError||tx("PC 등록이나 페어링 없이 바로 표시됩니다.");color:webError?errorInk:muted;font.pixelSize:14}
+            }
+            PathCard{objectName:"pathPc";title:tx("Sunshine PC 연결")
+                Row{spacing:8
+                    Search{id:firstAddress;identifier:true;errorText:addressError;hint:tx("IP 주소 또는 호스트 이름");symbol:"devices";width:parent.parent.width-112;onAccepted:{pairAfterAdd=!directMode;resolveEntry(query,"")}}
+                    Btn{width:104;label:pending==="resolve"?tx("확인 중…"):directMode?tx("주소로 등록"):tx("PC 연결");primary:true;enabled:!!firstAddress.query.trim()&&!pending;onTap:{pairAfterAdd=!directMode;resolveEntry(firstAddress.query,"")}}
+                }
+                Row{spacing:8
+                    T{width:parent.parent.width-128;elide:Text.ElideRight;anchors.verticalCenter:parent.verticalCenter;text:addressError||(directMode?tx("예 · studio.local 또는 192.0.2.14:47989"):tx("연결하면 PC에 입력할 PIN이 표시됩니다."));color:addressError?errorInk:muted;font.pixelSize:14}
+                    Btn{width:120;label:tx("LAN 검색");glyph:"network";outlined:true;enabled:!pending;onTap:{page=2;request("scan")}}
+                }
+            }
+            PathCard{objectName:"pathEmpty";visible:!directMode;title:tx("빈 작업공간 시작")
+                Row{spacing:8
+                    T{width:parent.parent.width-128;wrapMode:Text.Wrap;anchors.verticalCenter:parent.verticalCenter;text:tx("빈 칸에서 웹과 PC를 나중에 고릅니다.");color:muted;font.pixelSize:14}
+                    Btn{width:120;label:tx("시작");outlined:true;onTap:startEmpty()}
+                }
+            }
+            T{objectName:"controlsHint";visible:!directMode;width:parent.width;wrapMode:Text.Wrap;lineHeight:1.35;color:muted;font.pixelSize:14;text:tx("위쪽 빠른 배치와 칸 추가, 왼쪽 소스를 클릭하세요. 칸 이동을 끌어 자리를 바꾸고 경계를 끌어 크기를 조절합니다. Ctrl+Alt+Space로 메뉴 열기 · F11 전체화면")}
+        }
+        onVisibleChanged:if(visible)Qt.callLater(()=>(directMode?firstAddress:firstWeb).takeFocus())
+    }
+    // ---- Stage: continuous content with independent controls ----------------------------------
+    Item{id:stageView;objectName:"stageView";anchors.fill:parent;visible:stage||(page===0&&!directMode);z:1
+        Rectangle{anchors.fill:parent;color:videoCanvas;visible:stage}
+        Repeater{model:stage?stageCells.length:0
+            Rectangle{
+                id:st
+                readonly property var c:stageCells[index]||({id:"",l:0,t:0,r:0,b:0})
+                readonly property string pid:c.id
+                readonly property bool web:isWeb(pid)
+                readonly property bool away:!!detachItems[pid]
+                objectName:"stageTile";z:index*2
+                x:c.l/dpr;y:c.t/dpr;width:(c.r-c.l)/dpr;height:(c.b-c.t)/dpr
+                color:videoCanvas;clip:true
+                Video{id:stv;anchors.fill:parent;pid:st.pid;enabled:true;visible:!st.away}
+                StreamNotice{parent:stv;streamInfo:stv.s}
+                Telemetry{parent:stv;x:8;y:8;streamInfo:stv.s;visible:stv.playing&&!!stv.s.overlay}
+                Failure{anchors.fill:parent;stateInfo:stv.s;visible:failedAv1(stv.s)}
+                Rectangle{
+                    objectName:"emptyChoice"
+                    visible:!directMode&&isEmptyPane(st.pid)&&st.width>=216&&st.height>=128
+                    anchors.fill:parent;color:videoCanvas
+                    Column{anchors.centerIn:parent;spacing:8
+                        T{anchors.horizontalCenter:parent.horizontalCenter;text:tx("빈 칸 ")+numberAt(st.pid);color:videoHint}
+                        Row{anchors.horizontalCenter:parent.horizontalCenter;spacing:8
+                            Btn{glyph:"network";label:tx("웹 연결");accessibilityLabel:tx("웹 연결")+" "+numberAt(st.pid);primary:true;onTap:openAssign(st.pid,"web")}
+                            Btn{glyph:"devices";label:tx("PC 연결");accessibilityLabel:tx("PC 연결")+" "+numberAt(st.pid);outlined:true;onTap:openAssign(st.pid,"pc")}
+                        }
+                    }
+                }
+                Rectangle{
+                    objectName:"detachedNote";visible:st.away;anchors.fill:parent;color:videoCanvas
+                    Column{anchors.centerIn:parent;spacing:10;width:parent.width-24
+                        T{width:parent.width;horizontalAlignment:Text.AlignHCenter;elide:Text.ElideRight;color:videoHint;text:tx("별도 창에서 표시 중")+"  ·  "+name(st.pid)}
+                        Btn{anchors.horizontalCenter:parent.horizontalCenter;primary:true;label:tx("합치기");accessibilityLabel:tx("합치기")+" "+numberAt(st.pid);onTap:mergePane(st.pid)}
+                    }
+                }
+                // A click on a remote screen selects it and starts input; the starting click is not forwarded.
+                MouseArea{
+                    objectName:"stageHit";anchors.fill:parent;z:3
+                    enabled:!st.web&&!st.away&&app.active!==st.pid&&!isEmptyPane(st.pid)&&!failedAv1(stv.s)&&menuKind===""
+                    acceptedButtons:Qt.LeftButton
+                    onPressed:{
+                        select(st.pid)
+                        // The engine reports the new selection a poll later; start input as soon as it does, so one click is enough.
+                        wantInput=st.pid;wantTimer.n=0;wantTimer.restart()
+                    }
+                }
+            }
+        }
+    // One live web page per pane. Moving or hiding a tile never reloads it; a detached window adopts the same item.
+        Repeater{model:webModel
+            WebPressScope{
+                id:wd
+                required property string pid
+                required property string url
+                readonly property var g:stage?stageGeom(pid):(page===0&&pid===chosen?studioWebRect():({x:0,y:0,w:0,h:0,shown:false}))
+                readonly property Item home:{void detachRev;return detachItems[pid]||stageView}
+                readonly property bool away:home!==stageView
+                property real lastW:640
+                property real lastH:420
+                onGChanged:if(g.shown&&g.w>1&&g.h>1){lastW=g.w;lastH=g.h}
+                objectName:"webPane:"+pid
+                parent:home
+                x:away?0:g.x;y:away?0:g.y
+                width:away?home.width:(g.shown?g.w:lastW);height:away?home.height:(g.shown?g.h:lastH)
+                visible:away||g.shown;z:away?0:(g.z||0)*2+1
+                onUrlChanged:if(webLoader.item&&webLoader.item.url.toString()!==url)webLoader.item.url=url
+                // The page view overscans one device-independent pixel right/below; the next cell (higher z) covers it.
+                Loader{id:webLoader;x:0;y:0;width:wd.width+(wd.away?0:1);height:wd.height+(wd.away?0:1);source:"Web.qml";onLoaded:item.url=wd.url}
+                function picked(){if(app.active){bridge.unlock();Qt.callLater(()=>{if(webLoader.item)webLoader.item.forceActiveFocus()})}if(!away&&chosen!==pid)select(pid)}
+                onPressedHere: picked()
+            }
+        }
+    }
+    Instantiator{
+        model:detachModel
+        delegate:Window{
+            id:dw
+            required property string pid
+            objectName:"detached:"+pid
+            visible:true;color:"#0b0e10"
+            width:Math.max(480,Math.round(app.width*.6));height:Math.max(320,Math.round(app.height*.6))
+            title:name(pid)+"  ·  Moonlight"
+            Item{id:dwBody;anchors.fill:parent
+                Video{anchors.fill:parent;pid:dw.pid;enabled:true}
+                MouseArea{
+                    anchors.fill:parent;z:3;acceptedButtons:Qt.LeftButton
+                    enabled:!isWeb(dw.pid)&&app.active!==dw.pid&&!!session(dw.pid).ready&&!failedAv1(session(dw.pid))
+                    onPressed:{select(dw.pid);let s=session(dw.pid);if(s.ready)activate({id:dw.pid,generation:s.generation})}
+                }
+            }
+            onClosing:close=>{close.accepted=false;mergePane(pid)}
+            Component.onCompleted:{
+                let d=Object.assign({},detachItems),w=Object.assign({},detachWins)
+                d[pid]=dwBody;w[pid]=dw
+                detachItems=d;detachWins=w;detachRev++
+                bridge.watch(dw)
+            }
+        }
+    }
+    Item{
+        visible:stage&&contentOnly&&!capturedId&&!modalOpen&&menuKind===""
+        anchors.top:parent.top;anchors.horizontalCenter:parent.horizontalCenter;width:180;height:44;z:10
+        HoverHandler{id:showControls;blocking:false}
+        StageTab{visible:showControls.hovered;anchors.horizontalCenter:parent.horizontalCenter;title:tx("조작 표시");onClicked:contentOnly=false}
+    }
+    // Keep the hit rectangle stationary as its face lifts.
+    component StageTab: MouseArea {
+        required property string title
+        property string kind:""
+        property bool edgeHot:false
+        readonly property bool hot:containsMouse||activeFocus||pressed||edgeHot
+        width:caption.implicitWidth+32;height:38
+        hoverEnabled:true;cursorShape:Qt.PointingHandCursor
+        activeFocusOnTab:true
+        Accessible.role:Accessible.Button
+        Accessible.name:title
+        Accessible.onPressAction:clicked(null)
+        Keys.onReturnPressed:clicked(null)
+        Keys.onSpacePressed:clicked(null)
+        onClicked:openMenu(kind)
+        Rectangle {
+            x:2;y:parent.hot?1:Math.min(4,parent.height-height);width:parent.width-4;height:Math.min(31,parent.height-2);radius:Math.min(9,height/2)
+            color:parent.hot?lime:"#ed202528";border.color:parent.hot?"#f0ffd7":"#879097"
+            T{id:caption;anchors.centerIn:parent;text:parent.parent.title;font.pixelSize:14;font.weight:680;color:parent.parent.hot?"#131910":"#ffffff"}
+        }
+    }
+    Item{id:edgeZones;objectName:"edgeZones";anchors.fill:parent;z:10
+        visible:stage&&!contentOnly&&menuKind===""&&!capturedId&&!modalOpen&&!seamLayer.dragging
+        property string origin:""
+        property string targetId:""
+        property point pointer:Qt.point(0,0)
+        function abort(){origin="";targetId=""}
+        onVisibleChanged:if(!visible)abort()
+        function track(p){
+            pointer=p
+            let x=p.x*dpr,y=p.y*dpr
+            let c=stageCells.find(c=>x>=c.l&&x<c.r&&y>=c.t&&y<c.b)
+            targetId=c&&c.id!==origin?c.id:""
+        }
+        function drop(){
+            let a=origin,b=targetId
+            abort()
+            if(!a||!b||!stageCells.some(c=>c.id===a)||!stageCells.some(c=>c.id===b))return
+            sourceId=a;destId=b
+            if(!commit()){sourceId="";destId=""}
+        }
+        MouseArea{
+            id:topLine;anchors.horizontalCenter:parent.horizontalCenter;width:Math.min(parent.width*.5,420);height:6
+            hoverEnabled:true;cursorShape:Qt.PointingHandCursor;visible:!edgeZones.origin;onClicked:openMenu("layout")
+            Rectangle{anchors.fill:parent;radius:3;color:lime;visible:parent.containsMouse}
+        }
+        MouseArea{
+            id:leftLine;anchors.verticalCenter:parent.verticalCenter;height:Math.min(parent.height*.5,420);width:6
+            hoverEnabled:true;cursorShape:Qt.PointingHandCursor;visible:!edgeZones.origin;onClicked:openMenu("source")
+            Rectangle{anchors.fill:parent;radius:3;color:lime;visible:parent.containsMouse}
+        }
+        StageTab{objectName:"topGrab";edgeHot:topLine.containsMouse;anchors.horizontalCenter:parent.horizontalCenter
+            y:stageSeams.reduce((offset,s)=>!s.horiz&&s.pos/dpr<height+6&&s.from/dpr<=parent.width/2+width/2&&s.to/dpr>=parent.width/2-width/2?Math.max(offset,s.pos/dpr+6):offset,0)
+            kind:"layout";title:tx("빠른 배치")+"  ▾";visible:!edgeZones.origin}
+        // Keep both the centre marker and its resize hit area clear.
+        StageTab{objectName:"leftGrab";edgeHot:leftLine.containsMouse
+            x:stageSeams.reduce((offset,s)=>s.horiz&&s.pos/dpr<width+8&&s.from/dpr<=parent.height/2+24&&s.to/dpr>=parent.height/2-24?Math.max(offset,s.pos/dpr+8):offset,0)
+            y:(parent.height-height)/2-(stageSeams.some(s=>!s.horiz&&s.from/dpr<x+width&&Math.abs(s.pos/dpr-parent.height/2)<height/2+6)?48:0)
+            kind:"source";title:tx("소스")+"  ›";visible:!edgeZones.origin}
+        StageTab{objectName:"addGrab";anchors.right:parent.right;kind:"add";title:"+  "+tx("칸 추가");visible:!edgeZones.origin}
+        readonly property bool docked:stageCells.some(c=>Math.min(c.r-c.l,c.b-c.t)/dpr<34)
+        Repeater{model:edgeZones.visible&&stageCells.length>1?stageCells:[]
+            delegate:Item{
+                id:tileHandle
+                required property int index
+                required property var modelData
+                readonly property string pid:modelData.id
+                readonly property bool source:edgeZones.origin===pid
+                readonly property bool target:edgeZones.targetId===pid
+                x:modelData.l/dpr;y:modelData.t/dpr
+                width:(modelData.r-modelData.l)/dpr;height:(modelData.b-modelData.t)/dpr
+                Rectangle{
+                    anchors.fill:parent;anchors.margins:2
+                    visible:tileHandle.source||tileHandle.target||grip.hot
+                    color:tileHandle.target?"#42bcfa52":tileHandle.source?"#44212729":"transparent"
+                    border.width:3;border.color:tileHandle.source?"white":lime
+                }
+                StageTab{
+                    id:grip;objectName:"move-"+tileHandle.pid
+                    readonly property bool compact:parent.width<110||parent.height<86
+                    readonly property bool dock:edgeZones.docked
+                    // When even a small grip cannot fit, offer numbered handles in screen order.
+                    x:dock?(app.width-stageCells.length*66)/2+tileHandle.index*66-parent.x:
+                        (parent.width-width)*(parent.height<86&&parent.width>240?0.25:0.5)
+                    y:dock?app.height-48-parent.y:parent.height-height-Math.min(6,(parent.height-height)/2)
+                    width:dock?64:Math.min(compact?42:96,Math.max(24,parent.width-12))
+                    height:dock?38:Math.min(38,Math.max(20,parent.height-12))
+                    Accessible.name:tx("칸 이동")+" "+(tileHandle.index+1)
+                    title:dock?"✥  "+(tileHandle.index+1):compact?"✥":tileHandle.target?tx("여기 놓기"):tileHandle.source?tx("이동 중"):"✥  "+tx("칸 이동")
+                    cursorShape:pressed?Qt.ClosedHandCursor:Qt.OpenHandCursor
+                    preventStealing:true
+                    property point start
+                    function updateDrag(m){
+                        let p=mapToItem(edgeZones,m.x,m.y)
+                        if(Math.abs(p.x-start.x)+Math.abs(p.y-start.y)<5)edgeZones.targetId=""
+                        else edgeZones.track(p)
+                    }
+                    onPressed:m=>{
+                        start=mapToItem(edgeZones,m.x,m.y)
+                        edgeZones.pointer=start
+                        edgeZones.origin=tileHandle.pid
+                    }
+                    onPositionChanged:m=>{if(pressed&&tileHandle.source)updateDrag(m)}
+                    onReleased:m=>{if(tileHandle.source){updateDrag(m);edgeZones.drop()}}
+                    onCanceled:edgeZones.abort()
+                    onClicked:{}
+                    Keys.onPressed:e=>{
+                        if(e.key===Qt.Key_Left||e.key===Qt.Key_Right||e.key===Qt.Key_Up||e.key===Qt.Key_Down){
+                            let n=stageCells.length,i=stageCells.findIndex(c=>c.id===tileHandle.pid)
+                            let j=stageCells.findIndex(c=>c.id===edgeZones.targetId)
+                            edgeZones.origin=tileHandle.pid
+                            let step=e.key===Qt.Key_Left||e.key===Qt.Key_Up?-1:1
+                            let k=((j<0?i:j)+step+n)%n
+                            if(k===i)k=(k+step+n)%n
+                            edgeZones.targetId=stageCells[k].id
+                            edgeZones.pointer=mapToItem(edgeZones,width/2,0)
+                            e.accepted=true
+                        }
+                    }
+                    Keys.onReturnPressed:edgeZones.drop()
+                    Keys.onSpacePressed:edgeZones.drop()
+                    onActiveFocusChanged:if(!activeFocus&&tileHandle.source&&!pressed)edgeZones.abort()
+                }
+            }
+        }
+        MouseArea{
+            anchors.fill:parent;visible:!!edgeZones.origin
+            acceptedButtons:Qt.NoButton;hoverEnabled:true;cursorShape:Qt.ClosedHandCursor
+        }
+        Rectangle{
+            visible:!!edgeZones.origin;color:"#13191c";radius:8;border.color:lime
+            width:dragText.width+24;height:34
+            x:Math.max(0,Math.min(parent.width-width,edgeZones.pointer.x-width/2))
+            y:Math.max(0,edgeZones.pointer.y-52)
+            T{id:dragText;anchors.centerIn:parent;color:"white";font.pixelSize:14;text:(edgeZones.targetId?tx("놓아서 교환"):tx("다른 칸으로 이동"))+"   ·   Esc "+tx("취소")}
+        }
+    }
+    Shortcut{sequence:"Escape";enabled:!!edgeZones.origin;onActivated:{bridge.menuEscape();edgeZones.abort()}}
+    // Resize without moving the surfaces until release.
+    Item{id:seamLayer;objectName:"seamLayer";anchors.fill:parent;z:9
+        visible:stage&&menuKind===""&&!capturedId&&!modalOpen&&!contentOnly&&!edgeZones.origin&&stageSeams.length>0
+        property var hot:[]
+        property var armed:[]
+        property string hotKey:""
+        property bool dragging:false
+        property real shiftX:0
+        property real shiftY:0
+        function reset(){hot=[];hotKey="";armed=[]}
+        onVisibleChanged:if(!visible){dragging=false;reset()}
+        function track(p){
+            if(dragging)return
+            let px=p.x*dpr,py=p.y*dpr,hit=Math.max(3,Math.round(3*dpr)),best={},list=[]
+            for(let s of stageSeams){
+                let d=s.horiz?Math.abs(px-s.pos):Math.abs(py-s.pos),along=s.horiz?py:px
+                if(d<=hit&&along>=s.from&&along<=s.to){let k=s.horiz?"v":"h";if(!best[k]||d<best[k].d)best[k]={d:d,s:s}}
+            }
+            if(best.v)list.push(best.v.s)
+            if(best.h)list.push(best.h.s)
+            let key=list.map(s=>JSON.stringify(s.id)+":"+s.index+":"+s.horiz).join("|")
+            if(key===hotKey)return
+            hotKey=key;hot=list;armed=list
+        }
+        function limit(s,delta){
+            let size=s.horiz?s.w:s.h,lo=-(s.a*size)+Math.max(24,0.1*size*(s.a+s.b)),hi=s.b*size-Math.max(24,0.1*size*(s.a+s.b))
+            return Math.max(lo,Math.min(hi,delta))
+        }
+        function percent(s,delta){
+            let size=s.horiz?s.w:s.h,f=(s.a*size+limit(s,delta))/((s.a+s.b)*size)
+            return Math.round(f*100)+" : "+(100-Math.round(f*100))
+        }
+        function abort(){dragging=false;shiftX=0;shiftY=0;reset()}
+        Repeater{model:stageSeams
+            delegate:Rectangle{
+                required property var modelData
+                readonly property var s:modelData
+                readonly property bool lit:seamLayer.hot.some(h=>h.horiz===s.horiz&&h.pos===s.pos&&h.from===s.from&&h.to===s.to)
+                x:s.horiz?s.pos/dpr-width/2:(s.from+s.to)/2/dpr-width/2
+                y:s.horiz?(s.from+s.to)/2/dpr-height/2:s.pos/dpr-height/2
+                width:s.horiz?6:lit?(s.to-s.from)/dpr:42
+                height:s.horiz?lit?(s.to-s.from)/dpr:42:6
+                radius:3;color:lit?lime:"#c2cbd0";border.color:"#252a2e"
+            }
+        }
+        HoverHandler{blocking:false;onPointChanged:seamLayer.track(point.position);onHoveredChanged:if(!hovered&&!seamLayer.dragging)seamLayer.reset()}
+        MouseArea{
+            id:seamGrab;objectName:"seamGrab"
+            readonly property var v:seamLayer.armed.find(s=>s.horiz)
+            readonly property var h:seamLayer.armed.find(s=>!s.horiz)
+            enabled:seamLayer.armed.length>0;visible:enabled;hoverEnabled:true;acceptedButtons:Qt.LeftButton
+            cursorShape:v&&h?Qt.SizeAllCursor:v?Qt.SizeHorCursor:Qt.SizeVerCursor
+            x:v?v.pos/dpr-5:(h?h.from/dpr:0)
+            y:h?h.pos/dpr-5:(v?v.from/dpr:0)
+            width:v&&h?10:v?10:(h?(h.to-h.from)/dpr:0)
+            height:v&&h?10:h?10:(v?(v.to-v.from)/dpr:0)
+            property point start:Qt.point(0,0)
+            onPressed:m=>{start=mapToItem(app,m.x,m.y);seamLayer.dragging=true;seamLayer.shiftX=0;seamLayer.shiftY=0}
+            onPositionChanged:m=>{
+                if(!seamLayer.dragging)return
+                let p=mapToItem(app,m.x,m.y)
+                seamLayer.shiftX=v?seamLayer.limit(v,(p.x-start.x)*dpr):0
+                seamLayer.shiftY=h?seamLayer.limit(h,(p.y-start.y)*dpr):0
+            }
+            onReleased:{
+                if(!seamLayer.dragging)return
+                let sx=seamLayer.shiftX,sy=seamLayer.shiftY,a=seamLayer.armed.slice()
+                seamLayer.abort()
+                for(let s of a){let d=s.horiz?sx:sy;if(Math.abs(d)>=1)adjust(s,d)}
+            }
+            onCanceled:seamLayer.abort()
+        }
+        Rectangle{objectName:"seamGuideV";visible:seamLayer.dragging&&!!seamGrab.v;color:lime;width:2;x:seamGrab.v?(seamGrab.v.pos+seamLayer.shiftX)/dpr-1:0;y:seamGrab.v?seamGrab.v.from/dpr:0;height:seamGrab.v?(seamGrab.v.to-seamGrab.v.from)/dpr:0}
+        Rectangle{objectName:"seamGuideH";visible:seamLayer.dragging&&!!seamGrab.h;color:lime;height:2;y:seamGrab.h?(seamGrab.h.pos+seamLayer.shiftY)/dpr-1:0;x:seamGrab.h?seamGrab.h.from/dpr:0;width:seamGrab.h?(seamGrab.h.to-seamGrab.h.from)/dpr:0}
+        Rectangle{
+            objectName:"seamRatio";visible:seamLayer.dragging
+            radius:8;color:menuSurface;border.color:menuEdge;width:ratioText.implicitWidth+20;height:ratioText.implicitHeight+12
+            x:Math.max(8,Math.min(app.width-width-8,(seamGrab.v?(seamGrab.v.pos+seamLayer.shiftX)/dpr:(seamGrab.h?seamGrab.h.from/dpr+(seamGrab.h.to-seamGrab.h.from)/dpr/2:0))-width/2))
+            y:Math.max(8,Math.min(app.height-height-8,(seamGrab.h?(seamGrab.h.pos+seamLayer.shiftY)/dpr:(seamGrab.v?seamGrab.v.from/dpr+(seamGrab.v.to-seamGrab.v.from)/dpr/2:0))-height/2))
+            T{id:ratioText;anchors.centerIn:parent;font.weight:700;text:seamLayer.dragging?(seamGrab.v?seamLayer.percent(seamGrab.v,seamLayer.shiftX):"")+(seamGrab.v&&seamGrab.h?"   ·   ":"")+(seamGrab.h?seamLayer.percent(seamGrab.h,seamLayer.shiftY):""):""}
+        }
+    }
+    Shortcut{sequence:"Escape";enabled:seamLayer.dragging;onActivated:seamLayer.abort()}
+    // Quick layout and source drawer. Overlays only; the content underneath never moves.
+    FocusScope{
+        id:menuLayer;objectName:"menuLayer";anchors.fill:parent;z:20;visible:menuKind!==""
+        function within(it){for(let p=it;p;p=p.parent)if(p===menuLayer)return true;return false}
+        function focusFirst(){let it=menuLayer.nextItemInFocusChain(true);if(it&&within(it))it.forceActiveFocus(Qt.TabFocusReason);else menuLayer.forceActiveFocus()}
+        function cycle(fwd){
+            let cur=app.Window.window.activeFocusItem,n=cur?cur.nextItemInFocusChain(fwd):null
+            if(!n||!within(n)||n===menuLayer){
+                if(fwd)n=menuLayer.nextItemInFocusChain(true)
+                else{n=cur;let k=cur;for(let i=0;i<200&&k;i++){k=k.nextItemInFocusChain(true);if(!k||!within(k)||k===menuLayer)break;n=k}}
+            }
+            if(n)n.forceActiveFocus(Qt.TabFocusReason)
+        }
+        Keys.onPressed:e=>{
+            if(e.key===Qt.Key_Escape){e.accepted=true;bridge.menuEscape();if(menuKind==="keep")menuKind="layout";else closeMenu()}
+            else if(e.key===Qt.Key_Tab||e.key===Qt.Key_Backtab){e.accepted=true;cycle(e.key===Qt.Key_Tab&&!(e.modifiers&Qt.ShiftModifier))}
+            else if(e.key>=Qt.Key_1&&e.key<=Qt.Key_9&&!(e.modifiers&(Qt.ControlModifier|Qt.AltModifier))&&menuKind==="layout"){
+                e.accepted=true
+                let c=cells[e.key-Qt.Key_1]
+                if(c){select(c.id);zoomChips.itemAt(e.key-Qt.Key_1)?.takeFocus()}
+            }
+        }
+        MouseArea{anchors.fill:parent;acceptedButtons:Qt.AllButtons;onPressed:closeMenu();onWheel:w=>w.accepted=true}
+        Rectangle{
+            visible:menuKind==="add";anchors.right:parent.right;anchors.rightMargin:8;y:8
+            width:addRow.width+24;height:addRow.height+24;radius:12;color:menuSurface;border.color:menuEdge
+            MouseArea{anchors.fill:parent;acceptedButtons:Qt.AllButtons}
+            Row{id:addRow;x:12;y:12;spacing:8
+                Btn{glyph:"network";label:tx("웹 추가");outlined:true;onTap:{closeMenu(false);addScreen("web")}}
+                Btn{glyph:"devices";label:tx("PC 추가");outlined:true;onTap:{closeMenu(false);addScreen("pc")}}
+                Btn{glyph:"close";accessibilityLabel:tx("닫기");onTap:closeMenu()}
+            }
+        }
+        Rectangle{
+            id:layoutPanel;objectName:"layoutPanel";visible:menuKind==="layout"||menuKind==="keep"
+            x:(parent.width-width)/2;y:10;width:Math.min(parent.width-20,800);height:layoutCol.height+28
+            radius:14;color:menuSurface;border.color:menuEdge
+            onVisibleChanged:if(visible&&app.motion>0)panelIn.restart()
+            NumberAnimation{id:panelIn;target:layoutPanel;property:"opacity";from:0;to:1;duration:app.motion;easing.type:Easing.OutCubic}
+            MouseArea{anchors.fill:parent;acceptedButtons:Qt.AllButtons;onWheel:w=>w.accepted=true}
+            Column{
+                id:layoutCol;x:14;y:14;width:parent.width-28;spacing:10
+                Item{width:parent.width;height:targetSize
+                    Icon{id:menuMoon;glyph:"moon";tone:1;width:28;anchors.verticalCenter:parent.verticalCenter}
+                    T{id:menuTitle;anchors.left:menuMoon.right;anchors.leftMargin:10;anchors.verticalCenter:parent.verticalCenter;font.weight:700;text:menuKind==="keep"?tx("남길 칸 선택"):tx("빠른 배치")}
+                    T{objectName:"inputLine";anchors.left:menuTitle.right;anchors.leftMargin:16;anchors.right:parent.right;anchors.verticalCenter:parent.verticalCenter;horizontalAlignment:Text.AlignRight;elide:Text.ElideMiddle;color:app.active?accent:muted;font.pixelSize:15;text:inputLine()}
+                }
+                Flow{
+                    width:parent.width;spacing:6;visible:menuKind==="layout"
+                    Repeater{model:[["single","단일"],["lr","좌우"],["tb","상하"],["big","큰 칸 + 2"],["four","4칸"]]
+                        Btn{shape:modelData[0];label:tx(modelData[1]);outlined:true;active:!zoomId&&layoutKind()===modelData[0];accessibilityLabel:tx("배치")+" "+tx(modelData[1]);onTap:applyPreset(modelData[0])}
+                    }
+                    Btn{label:tx("이전 배치");glyph:"reset";enabled:!!undo;onTap:{undoLayout();closeMenu()}}
+                    Btn{label:isFull?tx("창 모드"):tx("전체화면");glyph:"screen";onTap:{closeMenu();isFull=!isFull;bridge.window(isFull?"fullscreen":"windowed")}}
+                    Btn{label:contentOnly?tx("조작 표시"):tx("화면만 보기");onTap:{contentOnly=!contentOnly;closeMenu()}}
+                    Btn{label:tx("편집");glyph:"plan";onTap:{closeMenu(false);page=3}}
+                    Btn{label:tx("소스");glyph:"devices";onTap:openMenu("source")}
+                }
+                Flow{
+                    width:parent.width;spacing:6;visible:menuKind==="layout"&&cells.length>1
+                    T{height:targetSize;verticalAlignment:Text.AlignVCenter;color:muted;text:tx("한 칸 크게")+"  "}
+                    Repeater{id:zoomChips;model:menuKind==="layout"?cells:[]
+                        Btn{label:chipName(modelData.id);accessibilityLabel:(zoomId===modelData.id?tx("분할 복귀 ")+" ":tx("확대 "))+commandName(modelData.id,true);outlined:true;active:zoomId===modelData.id;glyph:isWeb(modelData.id)?"network":"devices";onTap:toggleZoom(modelData.id)}
+                    }
+                    Btn{visible:!!zoomId;label:tx("분할 복귀");primary:true;onTap:toggleZoom(zoomId)}
+                }
+                T{visible:menuKind==="keep";width:parent.width;wrapMode:Text.Wrap;color:muted;text:tx("남길 ")+keepTarget+tx("칸을 고르세요. 나머지는 숨김 목록으로 이동하며 연결은 유지됩니다.")}
+                Flow{
+                    width:parent.width;spacing:6;visible:menuKind==="keep"
+                    Repeater{model:menuKind==="keep"?cells:[]
+                        Btn{label:chipName(modelData.id);accessibilityLabel:tx("남기기 ")+commandName(modelData.id,true);outlined:true;active:!!keepSet[modelData.id];glyph:keepSet[modelData.id]?"check":"";onTap:toggleKeep(modelData.id)}
+                    }
+                }
+                Row{
+                    visible:menuKind==="keep";spacing:8
+                    Btn{label:tx("적용");primary:true;enabled:keepReady();onTap:confirmKeep()}
+                    Btn{label:tx("취소");outlined:true;onTap:menuKind="layout"}
+                }
+            }
+        }
+        Rectangle{
+            id:sourcePanel;objectName:"sourcePanel";visible:menuKind==="source"
+            x:10;y:10;width:Math.min(parent.width-20,360);height:parent.height-20
+            radius:14;color:menuSurface;border.color:menuEdge
+            onVisibleChanged:if(visible&&app.motion>0)drawerIn.restart()
+            NumberAnimation{id:drawerIn;target:sourcePanel;property:"opacity";from:0;to:1;duration:app.motion;easing.type:Easing.OutCubic}
+            MouseArea{anchors.fill:parent;acceptedButtons:Qt.AllButtons;onWheel:w=>w.accepted=true}
+            Flickable{
+                anchors.fill:parent;anchors.margins:14;contentHeight:srcCol.height;clip:true;boundsBehavior:Flickable.StopAtBounds
+                Column{
+                    id:srcCol;width:parent.width;spacing:12
+                    Item{width:parent.width;height:targetSize
+                        T{anchors.verticalCenter:parent.verticalCenter;font.weight:700;text:tx("소스")}
+                        Btn{anchors.right:parent.right;glyph:"close";accessibilityLabel:tx("닫기");onTap:closeMenu()}
+                    }
+                    T{width:parent.width;wrapMode:Text.Wrap;color:app.active?accent:muted;font.pixelSize:15;text:inputLine()}
+                    Flow{width:parent.width;spacing:6
+                        Btn{label:tx("입력 해제");outlined:true;enabled:!!app.active;onTap:{requestedInput=null;bridge.unlock()}}
+                        Btn{label:tx("선택 칸 입력");outlined:true;enabled:!!session(chosen).ready&&app.active!==chosen&&!isWeb(chosen);onTap:{closeMenu();activate({id:chosen,generation:session(chosen).generation})}}
+                    }
+                    T{width:parent.width;color:muted;font.pixelSize:14;text:tx("선택 칸")+"  ·  "+commandName(chosen,true)}
+                    Flow{width:parent.width;spacing:6
+                        Btn{glyph:"network";label:tx("웹으로 교체");primary:true;enabled:!!chosen;onTap:{closeMenu(false);openAssign(chosen,"web")}}
+                        Btn{glyph:"devices";label:tx("PC로 교체");outlined:true;enabled:!!chosen;onTap:{closeMenu(false);openAssign(chosen,"pc")}}
+                        Btn{label:tx("선택 칸 창 분리");outlined:true;enabled:!!chosen&&!detachItems[chosen];onTap:detachPane(chosen)}
+                    }
+                    T{width:parent.width;color:muted;font.pixelSize:14;text:tx("칸 추가")}
+                    Flow{width:parent.width;spacing:6
+                        Btn{glyph:"network";label:tx("웹 추가");outlined:true;onTap:{closeMenu(false);addScreen("web")}}
+                        Btn{glyph:"devices";label:tx("PC 추가");outlined:true;onTap:{closeMenu(false);addScreen("pc")}}
+                    }
+                    T{visible:hiddenPanes.length>0;width:parent.width;color:muted;font.pixelSize:14;text:tx("숨긴 세션")+"  "+hiddenPanes.length}
+                    Flow{visible:hiddenPanes.length>0;width:parent.width;spacing:6
+                        Repeater{model:hiddenPanes
+                            Btn{label:hiddenLabel(modelData);accessibilityLabel:tx("선택 칸에 표시 ")+hiddenLabel(modelData);outlined:true;onTap:showHidden(modelData.id)}
+                        }
+                    }
+                    T{visible:Object.keys(detachItems).length>0;width:parent.width;color:muted;font.pixelSize:14;text:tx("별도 창")}
+                    Flow{visible:Object.keys(detachItems).length>0;width:parent.width;spacing:6
+                        Repeater{model:{void detachRev;return Object.keys(detachItems)}
+                            Btn{label:tx("합치기")+" "+name(modelData);outlined:true;onTap:{mergePane(modelData)}}
+                        }
+                    }
+                    T{width:parent.width;color:muted;font.pixelSize:14;text:tx("이동")}
+                    Flow{width:parent.width;spacing:6
+                        Btn{label:tx("스튜디오");glyph:"screen";onTap:{closeMenu(false);page=0}}
+                        Btn{label:tx("기기");glyph:"devices";onTap:{closeMenu(false);page=2}}
+                        Btn{label:tx("배치");glyph:"plan";onTap:{closeMenu(false);page=3}}
+                        Btn{label:tx("설정");glyph:"settings";onTap:{closeMenu(false);settings.local=false;page=4}}
+                        Btn{label:tx("관리");onTap:{closeMenu(false);page=7}}
+                        Btn{label:tx("도움말");onTap:{closeMenu(false);showHelp()}}
+                    }
+                }
+            }
+        }
+    }
+    function layoutKind(){
+        let n=doc.layout
+        if(!n)return ""
+        if(n.pane)return "single"
+        let k=cells.length
+        if(k===2)return n.direction==="horizontal"?"lr":"tb"
+        if(k===3)return "big"
+        if(k===4)return "four"
+        return ""
+    }
+    Rectangle{
+        id:focusBanner;z:8;visible:hintCurrent && !welcome
+        anchors.right:parent.right;anchors.rightMargin:gutter
+        anchors.bottom:parent.bottom;anchors.bottomMargin:80
+        width:Math.min(app.width-2*gutter,660);height:Math.max(targetSize,focusAdvice.height)+24
+        radius:12;color:panel;border.color:outline
+        MouseArea{anchors.fill:parent;acceptedButtons:Qt.AllButtons;onWheel:wheel=>wheel.accepted=true}
+        T{id:focusAdvice;anchors.left:parent.left;anchors.leftMargin:16;anchors.verticalCenter:parent.verticalCenter
+            width:parent.width-focusDetails.width-44;wrapMode:Text.Wrap
+            text:tx("상대 입력을 시작하지 못했습니다. Moonlight 창을 클릭해 앞으로 가져온 뒤 입력 시작을 다시 누르세요.")
+            Accessible.role:Accessible.StaticText;Accessible.name:text
+        }
+        Btn{id:focusDetails;anchors.right:parent.right;anchors.rightMargin:12;anchors.verticalCenter:parent.verticalCenter
+            label:tx("상세");outlined:true;accessibilityLabel:label+" · "+tx("기술 상세")
+            onTap:if(hintCurrent){technical.fromInput=true;technical.reason=foregroundHint.reason;technical.open()}
+        }
+    }
+    Item{visible:!welcome&&page<2&&!stage&&!!doc.layout&&(expanded||panelFlags[1]||!!capturedId||hintCurrent);x:32;y:app.height-66;width:parent.width-64;height:62
+        T{Accessible.name:tx("선택    ")+commandName(chosen,true);anchors.left:parent.left;y:3;font.pixelSize:14;color:muted;text:tx("선택    ")+commandName(chosen);width:156;elide:Text.ElideMiddle}
+        T{Accessible.name:app.active?tx("입력    ")+commandName(app.active,true):text;anchors.left:parent.left;y:29;font.pixelSize:14;color:app.active?accent:muted;text:app.active?tx("입력    ")+commandName(app.active):tx("입력 대기");width:156;elide:Text.ElideMiddle}
+        Row{anchors.left:parent.left;anchors.leftMargin:160;spacing:unit
+            Btn{label:tx("관리");onTap:page=7}
+            Btn{label:tx("배정");visible:!app.active;onTap:page=2}
+            Btn{visible:!app.active||app.width>=1100;label:session(chosen).muted?tx("소리 켜기"):tx("음소거");enabled:!!session(chosen).ready;onTap:call("mute",{id:chosen,muted:!session(chosen).muted})}
+            Btn{accessibilityLabel:commandName(chosen,true)+(session(chosen).id?tx(" 연결 해제"):tx(" 연결"));label:commandName(chosen)+(session(chosen).id?tx(" 연결 해제"):tx(" 연결"));outlined:true;enabled:!!host(pane(chosen));onTap:call(session(chosen).id?"disconnect":"connect",{id:chosen})}
+            Btn{accessibilityLabel:commandName(chosen,true)+tx(" 재연결");label:commandName(chosen)+tx(" 재연결");enabled:!!host(pane(chosen));onTap:call("reconnect",{id:chosen})}
+            Item{width:12;height:44;visible:!!app.active}
+            Btn{primary:true;repeatKeys:false;accessibilityLabel:commandName(chosen,true)+(app.active?tx(" 입력 시작 또는 전환"):" "+label);label:app.active&&app.active!==chosen?commandName(chosen)+tx(" 입력 전환"):(languageCode==="en"&&doc.hostKey!=="F9"?"Input F9":tx("입력 시작"));enabled:!!session(chosen).ready&&app.active!==chosen&&!engineState.releasing;onBeginPress:activationPress={id:chosen,generation:session(chosen).generation};onTap:{activate(activationPress);activationPress=null}}
+            Btn{accessibilityLabel:commandName(app.active,true)+tx(" 입력 해제");label:app.active?commandName(app.active)+tx(" 입력 해제"):tx("입력 해제");outlined:true;enabled:!!app.active;onTap:{requestedInput=null;bridge.unlock()}}
+        }
+    }
+    Row{visible:page===3&&!directMode;x:app.width-width-32;y:app.height-59;spacing:2*unit
+        Btn{label:detachItems[chosen]?tx("합치기"):tx("선택 칸 창 분리");outlined:true;enabled:!!chosen&&!sourceId;onTap:{if(detachItems[chosen])mergePane(chosen);else detachPane(chosen)}}
+        Btn{label:tx("적용하고 보기");primary:true;glyph:"check";enabled:!sourceId;onTap:{sourceId="";destId="";resizeMode=false;page=1}}
+    }
+    Row{visible:page===3&&!resizeMode&&cells.length>1;x:32;y:app.height-59;spacing:2*unit
+        T{width:app.width-450;y:11;elide:Text.ElideRight;text:destId?swapLabel(sourceId)+" ↔ "+swapLabel(destId)+tx("  교환 미리보기"):sourceId?tx("교환할 화면을 선택하세요"):tx("이동할 화면을 선택하세요")}
+        Btn{label:tx("되돌리기");enabled:!!undo&&!sourceId;onTap:undoLayout()}
+        Btn{id:swapCancel;label:tx("취소");enabled:!!sourceId;onTap:cancel()
+            Connections{target:swapCancel.hitItem.Keys
+                function onBacktabPressed(event){if(destId){event.accepted=true;focusSlot(destId,destinationInList)}else event.accepted=false}
+            }
+        }
+        Btn{id:swapApply;label:tx("교환 적용");repeatKeys:false;primary:true;enabled:!!destId;onTap:{let origin=sourceId;if(commit())Qt.callLater(()=>focusSlot(origin,sourceInList))}}
+    }
+    Rectangle{
+        z:8;visible:probeTimer.running&&!!decoderNotice&&!message
+        enabled:false;color:errorSurface;radius:10;x:(app.width-width)/2;y:80
+        width:Math.min(app.width-48,decoderText.implicitWidth+32);height:decoderText.height+24
+        T{id:decoderText;objectName:"decoderNotice";x:16;y:12;width:parent.width-32;color:"white";wrapMode:Text.Wrap
+            text:decoderNotice;Accessible.role:Accessible.StaticText;Accessible.name:text}
+    }
+    Rectangle{z:8;visible:!!message;enabled:false;color:errorSurface;radius:10;x:app.width-width-20;width:Math.min(460,notice.implicitWidth+36);height:notice.height+20;y:8
+        T{id:notice;color:"white";x:15;y:13;width:parent.width-32;text:message;wrapMode:Text.WrapAnywhere;maximumLineCount:5;elide:Text.ElideRight}
+
+    }
+    Row{visible:!doc.layout&&!!lastError;anchors.horizontalCenter:parent.horizontalCenter;y:parent.height/2+95;spacing:12
+        Btn{outlined:true;label:tx("다시 시도");onTap:bridge.recover(false)}
+        Btn{primary:true;label:tx("기본 설정으로 시작");onTap:bridge.recover(true)}
+    }
+    T{visible:!doc.layout;anchors.centerIn:parent;text:lastError?tx("작업 공간을 열 수 없습니다\n")+lastError:tx("작업 공간 여는 중…");width:parent.width-80;wrapMode:Text.Wrap;horizontalAlignment:Text.AlignHCenter}
+}
