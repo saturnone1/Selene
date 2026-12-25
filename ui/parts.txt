@@ -1,0 +1,55 @@
+    component T: Text {
+        color: "#f4f6f8"; font.family: "Pretendard Variable"; font.pixelSize: 16
+        font.weight: 500; renderType: Text.QtRendering
+    }
+    component Icon: Image {
+        property string glyph
+        property int tone: 0
+        width: 20; height: width
+        source: glyph ? "assets/"+glyph+tone+".svg" : ""
+        sourceSize: Qt.size(width*2,height*2)
+    }
+    component Hit: MouseArea {
+        anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
+        activeFocusOnTab: true
+        Keys.onReturnPressed: clicked(null)
+        Keys.onSpacePressed: clicked(null)
+        Rectangle { anchors.fill: parent; color: "transparent"; radius: 7; border.color: "white"; visible: parent.activeFocus && !parent.pressed && !parent.containsMouse }
+    }
+    component Btn: Rectangle {
+        id: btn
+        property string label
+        property string glyph
+        property bool primary: false
+        property bool active: false
+        property bool outlined: false
+        signal tap()
+        width: content.width+32; height: 42; radius: height/2
+        color: primary ? (hit.containsMouse?"#d3ff86":lime) : hit.containsMouse?"#35393c":active?"#282e23":"transparent"
+        border.color: "#575d61"; border.width: outlined?1:0
+        opacity: enabled?1:0.39
+        scale: hit.pressed?0.97:1
+        Behavior on color { ColorAnimation { duration: 110 } }
+        Row {
+            id: content; anchors.centerIn: parent; spacing: 9
+            Icon { glyph: btn.glyph; visible: !!glyph; tone: primary?2:active?1:0; anchors.verticalCenter: parent.verticalCenter }
+            T { text: label; visible: !!label; color: primary?ink:active?lime:"#e8eaed"; font.weight: 650; anchors.verticalCenter: parent.verticalCenter }
+        }
+        Hit { id: hit; objectName: label||btn.glyph; onClicked: btn.tap() }
+    }
+    component Search: Rectangle {
+        id: box
+        property string hint
+        property string symbol: "search"
+        property alias query: field.text
+        width: 300; height: 48; radius: 9; color: panel
+        border.color: field.activeFocus?lime:"#393d40"
+        Icon { x: 15; y: 14; glyph: box.symbol }
+        T { x: 46; anchors.verticalCenter: parent.verticalCenter; text: box.hint; visible: !field.text; color: muted }
+        TextInput {
+            id: field; objectName: box.hint; x: 46; width: parent.width-90; anchors.verticalCenter: parent.verticalCenter
+            font.family: "Pretendard Variable"; font.pixelSize: 16; color: "white"; clip: true
+            selectByMouse: true; Keys.onEscapePressed: { text=""; app.focus=true }
+        }
+        Btn { width: 40; x: parent.width-44; y: 3; visible: !!field.text; glyph: "close"; onTap: field.clear() }
+    }

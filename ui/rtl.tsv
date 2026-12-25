@@ -1,0 +1,332 @@
+Search settings|חיפוש בהגדרות|گەڕان لە ڕێکخستنەکان
+Common|כללי|گشتی
+Pane |חלונית |پەنجەرەی 
+Online |מחוברים |پەیوەست 
+Video|וידאו|ڤیدیۆ
+Audio|שמע|دەنگ
+Input|קלט|تێخستن
+Network|רשת|تۆڕ
+Workspace|סביבת עבודה|شوێنی کار
+Common setting|הגדרה כללית|ڕێکخستنی گشتی
+Pane override|הגדרה לחלונית|ڕێکخستنی تایبەت
+Inherited|מההגדרות הכלליות|لە ڕێکخستنە گشتییەکانەوە
+Default|ברירת מחדל|بنەڕەتی
+Auto|אוטומטי|خۆکار
+Fit|התאמה|گونجاندن
+Stretch|מתיחה|ڕاکێشان
+On|פעיל|چالاک
+Off|כבוי|ناچالاک
+Resolution|רזולוציה|وردی وێنە
+Frame rate|קצב פריימים|ڕێژەی فریم
+Video bitrate (kbps)|קצב סיביות הווידאו|ڕێژەی بیتی ڤیدیۆ
+Video codec|מקודד וידאו|کۆدێکی ڤیدیۆ
+Video decoder|מפענח וידאו|کۆدکەرەوەی ڤیدیۆ
+Video fit|התאמת התמונה|گونجاندنی وێنە
+HDR output|פלט HDR|دەرچوونی HDR
+Full chroma resolution (4:4:4)|רזולוציית צבע מלאה (4:4:4)|وردی تەواوی ڕەنگ (4:4:4)
+Vertical sync|סנכרון אנכי|هاوکاتکردنی ستوونی
+Frame pacing|תזמון פריימים|کات‌بەندیی فریمەکان
+Allow host display changes|שינוי תצוגת המארח|گۆڕینی پیشاندەری میواندار
+Keep display awake during streaming|מניעת שינה בזמן שידור|بەئاگایی ڕاگرتنی شاشە
+Stream statistics|נתוני שידור|ئاماری پەخش
+Width and height in pixels|רוחב וגובה בפיקסלים|پانی و بەرزی بە پیکسڵ
+Frames per second|מספר פריימים בשנייה|ژمارەی فریم لە چرکەیەکدا
+Bandwidth for video|רוחב הפס לווידאו|پانی باندی ڤیدیۆ
+Preferred compression format|שיטת הדחיסה המועדפת|شێوازی پەستاندنی پەسەندکراو
+Device used for playback|התקן הפענוח|ئامێری لێدان
+Keep aspect ratio or stretch|שמירת יחס התמונה או מתיחה|پاراستنی ڕێژەی وێنە یان ڕاکێشان
+SDR only · HDR unavailable|רק SDR · אין תמיכה ב־HDR|تەنها SDR · HDR بەردەست نییە
+Improve small text and fine color detail|חידוד טקסט קטן ופרטי צבע|باشترکردنی دەقی بچووک و ڕەنگ
+Match the display refresh|התאמה לקצב רענון המסך|گونجان لەگەڵ نوێبوونەوەی شاشە
+Even out frame intervals|שמירה על מרווחי זמן אחידים|یەکسانکردنی ماوەی نێوان فریمەکان
+Allow remote display changes|מתן הרשאה לשינוי המסך המרוחק|ڕێگەدان بە گۆڕینی شاشەی دوور
+Prevent sleep when streaming|מניעת מצב שינה בעת שידור|ڕێگری لە خەوتن لە کاتی پەخش
+Display live stream details|הצגת נתוני השידור בזמן אמת|پیشاندانی وردەکاریی پەخش
+Speaker channel layout|פריסת ערוצי השמע|ڕێکخستنی کەناڵەکانی دەنگ
+Play sound at the host too|השמעת שמע גם במארח|لێدانی دەنگ لە میوانداریش
+Change primary mouse button|שינוי לחצן העכבר הראשי|گۆڕینی دوگمەی سەرەکی ماوس
+Reverse wheel scrolling|היפוך כיוון הגלילה|پێچەوانەکردنی ئاراستەی خولان
+Bytes per packet|מספר בתים בחבילה|ژمارەی بایت لە هەر پاکەتێک
+Speaker configuration|הגדרות רמקולים|ڕێکخستنی بڵندگۆ
+Play audio on host|שמע במארח|دەنگ لە میواندار
+Swap left and right mouse buttons|החלפת לחצני העכבר|گۆڕینەوەی دوگمەکانی ماوس
+Reverse scroll direction|היפוך כיוון הגלילה|پێچەوانەکردنی خولان
+Packet size (bytes)|גודל חבילה בבתים|قەبارەی پاکەت بە بایت
+Audio policy|מדיניות שמע|سیاسەتی دەنگ
+Mute in background|השתקה ברקע|بێدەنگکردن لە پاشبنەما
+Absolute mouse coordinates|קואורדינטות עכבר מוחלטות|شوێنی ڕەهای ماوس
+Keep input while keys are held|שמירת הקלט בעת לחיצה|پاراستنی تێخستن لە کاتی پەستان
+Focus follows mouse in fullscreen|מיקוד לפי העכבר במסך מלא|تەرکیز بەدوای ماوس لە پڕشاشە
+Touch trackpad|משטח מגע|تەختەی دەست‌لێدان
+System keys|מקשי מערכת|کلیلەکانی سیستەم
+Management host key|מקש ניהול|کلیلی بەڕێوەبردن
+Controller input|קלט מבקר|تێخستنی کۆنترۆڵەر
+Keep gamepad connected|שמירת חיבור הבקר|پاراستنی پەیوەندی گەیمپاد
+Swap gamepad buttons|החלפת לחצני הבקר|گۆڕینەوەی دوگمەکانی گەیمپاد
+Gamepad mouse|עכבר באמצעות הבקר|ماوس بە گەیمپاد
+Background gamepad|בקר ברקע|گەیمپاد لە پاشبنەما
+Connect on open|התחברות בפתיחה|پەیوەستبوون لە کاتی کردنەوە
+Auto reconnect|חיבור מחדש אוטומטי|پەیوەستبوونەوەی خۆکار
+Reconnect delay (s)|השהיית חיבור מחדש בשניות|دواکەوتنی پەیوەندی بە چرکە
+Keep hidden sessions connected|שמירת חיבורים מוסתרים|پاراستنی دانیشتنە شاراوەکان
+Automatic LAN discovery|איתור אוטומטי ברשת המקומית|دۆزینەوەی خۆکار لە تۆڕی ناوخۆ
+Discovery interval (s)|מרווח חיפוש בשניות|ماوەی گەڕان بە چرکە
+Connection timeout (s)|זמן המתנה לחיבור בשניות|کاتی چاوەڕوانی بە چرکە
+Quality warnings|אזהרות איכות|ئاگاداریی کوالێتی
+Check blocked connections|בדיקת חיבורים חסומים|پشکنینی پەیوەندییە گیراوەکان
+Address timeout (ms)|המתנה לכתובת באלפיות שנייה|چاوەڕوانی ناونیشان بە میلی‌چرکە
+Resolution retries|ניסיונות איתור כתובת|هەوڵی دووبارەی ناونیشان
+Host retry delay (ms)|המתנה למארח באלפיות שנייה|چاوەڕوانی میواندار بە میلی‌چرکە
+Shutdown grace (ms)|זמן לסגירה באלפיות שנייה|ماوەی داخستن بە میلی‌چرکە
+Launch window|חלון הפעלה|پەنجەرەی دەستپێک
+Reduced motion|הפחתת תנועה|کەمکردنەوەی جووڵە
+Language|שפה|زمان
+Configuration warnings|אזהרות הגדרה|ئاگاداریی ڕێکخستن
+Quit app after disconnect|סגירת היישום בניתוק|داخستنی بەرنامە دوای پچڕان
+Unlock bitrate|ביטול הגבלת קצב הסיביות|لابردنی سنووری ڕێژەی بیت
+Selected  |בחירה  |هەڵبژێردراو  
+Input  |קלט  |تێخستن  
+Input idle|ללא קלט|تێخستن وەستاوە
+Menu|תפריט|لیست
+Assign|שיוך|دیاریکردن
+Mute|השתקה|بێدەنگ
+Capture|הפעלת קלט|دەستپێکی تێخستن
+Release|שחרור|بەردان
+ Retry| חיבור מחדש| پەیوەستبوونەوە
+ Start| חיבור| پەیوەندی
+ Stop| ניתוק| پچڕان
+Selected|נבחר|هەڵبژێردراو
+System|מערכת|سیستەم
+Fullscreen|מסך מלא|پڕشاشە
+Search this PC only|חיפוש במחשב זה בלבד|تەنها لەم کۆمپیوتەرە بگەڕێ
+Saved|נשמר|پاشەکەوت کرا
+Disconnected|מנותק|پچڕا
+
+Slot |מיקום |شوێنی 
+ · pane | · חלונית | · پەنجەرەی 
+ · input active| · קלט פעיל| · تێخستن چالاکە
+ · selected| · נבחר| · هەڵبژێردراوە
+Leading pane (%)|חלונית ראשית (%)|پەنجەرەی سەرەکی (%)
+Balance|איזון|هاوسەنگکردن
+This shortcut is reserved or already in use.|קיצור זה שמור או כבר בשימוש.|ئەم کورتەکلیلە گیراوە یان بەکاردێت.
+Layout name|שם הפריסה|ناوی دابەشکردن
+Shortcut, e.g. Ctrl+Shift+1|קיצור, למשל Ctrl+Shift+1|کورتەکلیل، وەک Ctrl+Shift+1
+Leave blank to remove the shortcut.|להסרת הקיצור יש להשאיר ריק.|بۆ سڕینەوەی کورتەکلیل بە بەتاڵی بهێڵەوە.
+Update layout|עדכון פריסה|نوێکردنەوەی دابەشکردن
+Delete|מחיקה|سڕینەوە
+Release held keys before switching.|יש לשחרר מקשים לפני המעבר.|پێش گواستنەوە کلیلەکان بەربدە.
+Not placed|לא מוקצה|دیاری نەکراوە
+Check the IP address or host name.|נא לבדוק כתובת IP או שם מחשב.|ناونیشانی IP یان ناوی کۆمپیوتەر بپشکنە.
+Layout changed. Unable to restore the old positions.|הפריסה השתנתה. אי אפשר לשחזר את המיקומים.|دابەشکردن گۆڕاوە. شوێنەکان ناگەڕێنەوە.
+ releasing input| משחרר קלט| تێخستن دەوەستێت
+ gamepad only · release| בקר בלבד · שחרור| تەنیا کۆنترۆڵەر · وەستاندن
+ input active · release| קלט פעיל · שחרור| تێخستن چالاکە · وەستاندن
+Empty pane|חלונית ריקה|پەنجەرەی بەتاڵ
+Request failed|הבקשה נכשלה|داواکاری سەرکەوتوو نەبوو
+Reconnect requested|נשלחה בקשת חיבור מחדש|داوای پەیوەندیی دووبارە نێردرا
+Enter an address|יש להזין כתובת|ناونیشان بنووسە
+Check the address and port|נא לבדוק את הכתובת והיציאה|ناونیشان و پۆرت بپشکنە
+Input session ended|הקלט הסתיים|تێخستن کۆتایی هات
+Cannot resolve address. Check IP and port.|הכתובת לא נמצאה. נא לבדוק IP ויציאה.|ناونیشان نەدۆزرایەوە. IP و پۆرت بپشکنە.
+Results |תוצאות |ئەنجامەکان 
+ | | 
+Apps |יישומים |بەرنامەکان 
+Host responded|המחשב הגיב|کۆمپیوتەر وەڵامی دایەوە
+Paired · |מותאם · |جووتکراو · 
+Quit request completed|בקשת הסגירה הושלמה|داوای داخستن تەواو بوو
+Previous pane|החלונית הקודמת|پەنجەرەی پێشوو
+Next pane|החלונית הבאה|پەنجەرەی داهاتوو
+Clear input|ניקוי השדה|پاککردنەوە
+Unassigned|ללא הקצאה|دیاری نەکراوە
+ frames| פריימים| فریم
+Open split|פתיחת תצוגה מפוצלת|کردنەوەی دابەشکردن
+Active|פעיל|چالاک
+Preview|תצוגה מקדימה|پێشبینین
+Move|העברה|گواستنەوە
+Swap with|החלפה עם|گۆڕین لەگەڵ
+View|תצוגה|بینین
+Resize split|שינוי גודל החלוניות|گۆڕینی قەبارە
+Pane ID |מזהה חלונית |ناسنامەی پەنجەرە 
+ panes| חלוניות| پەنجەرە
+Split H|פיצול לרוחב|دابەشکردنی ئاسۆیی
+Split V|פיצול לאורך|دابەشکردنی ستوونی
+Restore|שחזור|گەڕاندنەوە
+Columns|עמודות|ستوونەکان
+Rows|שורות|ڕیزەکان
+Edit|עריכה|دەستکاری
+Select two panes to preview a swap.|יש לבחור שתי חלוניות לתצוגה מקדימה של ההחלפה.|دوو پەنجەرە هەڵبژێرە بۆ پێشبینینی گۆڕین.
+ / registered | / רשומים | / تۆمارکراو 
+Registered |רשומים |تۆمارکراو 
+Name or address|שם או כתובת|ناو یان ناونیشان
+Searching…|מחפש…|دەگەڕێت…
+Find PCs|חיפוש ברשת|گەڕان لە تۆڕ
+Add PC|הוספת מחשב|زیادکردنی کۆمپیوتەر
+Favorite   |מועדף   |دڵخواز   
+No alias|ללא כינוי|بێ نازناو
+Online   ›|מחובר   ›|پەیوەستە   ›
+Manage   ›|ניהול   ›|بەڕێوەبردن   ›
+Add   ›|הוספה   ›|زیادکردن   ›
+No matching devices|לא נמצאו מכשירים מתאימים|هیچ ئامێرێک نەدۆزرایەوە
+Add a PC or search the local network|הוספת מחשב או חיפוש ברשת המקומית|کۆمپیوتەر زیاد بکە یان لە تۆڕی ناوخۆیی بگەڕێ
+PC address and port (default 47989)|כתובת ויציאה של המחשב (ברירת מחדל 47989)|ناونیشان و پۆرتی کۆمپیوتەر (بنەڕەتی 47989)
+Alias (optional)|כינוי (לא חובה)|نازناو (ئارەزوومەندانە)
+Add|הוספה|زیادکردن
+Pair|התאמה|جووتکردن
+Apps|יישומים|بەرنامەکان
+ · Assign| · הקצאה| · دیاریکردن
+Manage|ניהול|بەڕێوەبردن
+Waiting…|ממתין…|چاوەڕوانە…
+Enter PIN on host    |יש להזין במחשב את הקוד    |کۆدەکە لە کۆمپیوتەر بنووسە    
+Paired|ההתאמה הושלמה|جووتکرا
+Select an app or assign the desktop.|בחירת יישום או הקצאת שולחן העבודה.|بەرنامەیەک هەڵبژێرە یان ڕوومێز دیاری بکە.
+Check host|בדיקת מחשב|پشکنینی کۆمپیوتەر
+Connect default|חיבור רגיל|پەیوەندیی بنەڕەتی
+Quit app|סגירת יישום|داخستنی بەرنامە
+Connect all|חיבור הכול|پەیوەستکردنی هەموو
+Disconnect all|ניתוק הכול|پچڕاندنی هەموو
+Files and text|קבצים וטקסט|پەڕگە و دەق
+Local path|נתיב מקומי|ڕێڕەوی ناوخۆیی
+Remote filename|שם הקובץ המרוחק|ناوی پەڕگەی دوور
+Text to send or received text|טקסט לשליחה או טקסט שהתקבל|دەقی ناردن یان دەقی وەرگیراو
+Send|שליחה|ناردن
+Receive|קבלה|وەرگرتن
+Move to host|העברה למארח|بۆ خانەخوێ
+Move to PC|העברה לכאן|بۆ ئێرە
+Get text|קבלת טקסט|وەرگرتنی دەق
+Check the destination and paths.|יש לבדוק את היעד והנתיבים.|شوێنی مەبەست و ڕێڕەوەکان بپشکنە.
+Show text|הצגת טקסט|پیشاندانی دەق
+Source file|קובץ מקור|پەڕگەی سەرچاوە
+New file path|נתיב לקובץ חדש|ڕێڕەوی پەڕگەی نوێ
+Import copy|ייבוא עותק|هاوردنی کۆپی
+Copy saved|העותק נשמר|کۆپی پاشەکەوت کرا
+Export|ייצוא|هەناردن
+Export complete|הייצוא הושלם|هەناردن تەواو بوو
+Legacy export|ייצוא בפורמט הישן|هەناردن بە شێوازی کۆن
+URL (https://…)|כתובת אתר (https://…)|ناونیشانی وێب (https://…)
+Assign web|הקצאת אתר|دیاریکردنی وێب
+Content only|תוכן בלבד|تەنیا ناوەڕۆک
+Unpin top|ביטול הצמדה למעלה|لابردنی جێگیری سەرەوە
+Pin top|הצמדה למעלה|جێگیرکردنی سەرەوە
+Unpin bar|ביטול הצמדת הסרגל|لابردنی جێگیری پەتی خوارەوە
+Pin bar|הצמדת הסרגל|جێگیرکردنی پەتی خوارەوە
+Send one chord|שליחת קיצור אחד|ناردنی یەک کورتەکلیل
+Dark|כהה|تاریک
+Light|בהיר|ڕووناک
+Malgun Gothic|Malgun Gothic|Malgun Gothic
+Smaller|הקטנת טקסט|بچووکتر
+Larger|הגדלת טקסט|گەورەتر
+  ·  SDR only|  ·  SDR בלבד|  ·  تەنیا SDR
+F2 Rename   F3 Devices   F4 Menu   F5 Pair   F7 Stop   F8 Connect   F9 Input|F2 שינוי שם   F3 מכשירים   F4 ניהול   F5 התאמה   F7 ניתוק   F8 חיבור   F9 קלט|F2 ناو   F3 ئامێرەکان   F4 بەڕێوەبردن   F5 جووتکردن   F7 پچڕاندن   F8 پەیوەندی   F9 تێخستن
+Moonlight 151   ·   F11 Fullscreen   ·   Esc Release|Moonlight 151   ·   F11 מסך מלא   ·   Esc שחרור|Moonlight 151   ·   F11 پڕشاشە   ·   Esc وەستاندن
+Alias|כינוי|نازناو
+Wake-on-LAN MAC address|כתובת MAC להפעלה מרחוק|ناونیشانی MAC بۆ هەڵکردنی دوور
+Wake PC|הפעלת מחשב|هەڵکردنی کۆمپیوتەر
+Wake packet sent|נשלחה בקשת הפעלה|داوای هەڵکردن نێردرا
+Unstar|הסרה מהמועדפים|لابردن لە دڵخوازەکان
+Unpair|ביטול התאמה|هەڵوەشاندنەوەی جووتکردن
+Remove PC|הסרת מחשב|سڕینەوەی کۆمپیوتەر
+Discord Rich Presence|Discord Rich Presence|Discord Rich Presence
+Hardware|חומרה|ڕەقەکاڵا
+Software|תוכנה|نەرمەکاڵا
+Stereo|סטריאו|ستێریۆ
+All|הכול|هەموو
+Windowed|בחלון|پەنجەرە
+Local|מקומי|ناوخۆیی
+Remote|מרוחק|دوور
+No matching settings|לא נמצאו הגדרות מתאימות|ڕێکخستن نەدۆزرایەوە
+ choice| אפשרות| هەڵبژاردە
+Delete this layout?|למחוק את הפריסה?|دابەشکردن بسڕیتەوە؟
+ · Continue?| · להמשיך?| · بەردەوام بیت؟
+Unpair this PC?|לבטל התאמה למחשב זה?|جووتکردن هەڵبوەشێنیتەوە؟
+Remove this PC?|להסיר מחשב זה?|ئەم کۆمپیوتەرە بسڕیتەوە؟
+Quit the running app?|לסגור את היישום הפעיל?|بەرنامەی چالاک دابخەیت؟
+Multiple PCs, one view.|כמה מחשבים בתצוגה אחת.|چەند کۆمپیوتەرێک لە یەک شاشەدا.
+Start your studio|התחלת העבודה|دەستپێکردن
+Enter an address or find a PC on your network.|הזנת כתובת או חיפוש מחשב ברשת.|ناونیشان بنووسە یان لە تۆڕ بۆ کۆمپیوتەر بگەڕێ.
+PC address|כתובת המחשב|ناونیشانی کۆمپیوتەر
+e.g. studio.local or 192.0.2.14:47989|למשל ⁦studio.local⁩ או ⁦192.0.2.14:47989⁩|وەک ⁦studio.local⁩ یان ⁦192.0.2.14:47989⁩
+Resolving…|מאתר…|دەگەڕێت…
+Add by address|הוספה לפי כתובת|زیادکردن بە ناونیشان
+Find PCs on LAN|חיפוש ברשת המקומית|گەڕان لە تۆڕی ناوخۆیی
+Unmute|ביטול השתקה|کردنەوەی دەنگ
+ Capture or switch| הפעלה או החלפה| چالاککردن یان گۆڕین
+ Switch| החלפה| گۆڕین
+ Release| שחרור| وەستاندن
+  Preview|  תצוגה מקדימה|  پێشبینین
+Select the second pane|בחירת חלונית שנייה|پەنجەرەی دووەم هەڵبژێرە
+Choose a pane to move|בחירת חלונית להעברה|پەنجەرەیەک بۆ گواستنەوە هەڵبژێرە
+Undo|ביטול פעולה|گەڕاندنەوە
+Swap|החלפה|گۆڕین
+Cannot open workspace\n|פתיחת סביבת העבודה נכשלה|شوێنی کار نەکرایەوە
+Opening workspace…|פותח את סביבת העבודה…|شوێنی کار دەکرێتەوە…
+Switch app|החלפת יישום|گۆڕینی بەرنامە
+Running app|יישום פעיל|بەرنامەی چالاک
+Launch app|הפעלת יישום|کردنەوەی بەرنامە
+Continue|המשך|بەردەوامبوون
+App state changed. Refresh the list.|מצב היישום השתנה. יש לרענן את הרשימה.|دۆخی بەرنامە گۆڕا. لیستەکە نوێ بکەوە.
+System keys active|מקשי מערכת פעילים|کلیلەکانی سیستەم چالاکن
+Open a fresh copy|פתיחת עותק חדש|کردنەوەی کۆپیی نوێ
+Recent|אחרונים|دواهەمین
+Retry|ניסיון חוזר|هەوڵی دووبارە
+Save changes?|לשמור שינויים?|گۆڕانکارییەکان پاشەکەوت بکەیت؟
+Waiting to reconnect automatically|בהמתנה לחיבור מחדש באופן אוטומטי|چاوەڕێی پەیوەندیی خۆکارە
+Disconnected · Check settings and press F8 to retry|החיבור נותק · בדיקת ההגדרות ולחיצה על F8|پەیوەندی پچڕا · ڕێکخستن بپشکنە و F8 دابگرە
+Use Ctrl or Alt. Leave blank to use only the host key.|יש להשתמש ב־Ctrl או Alt. השאירו ריק למקש המארח בלבד.|Ctrl یان Alt بەکاربهێنە. بۆ کلیلی خانەخوێ بەتاڵی بهێڵەوە.
+Details|פרטים|وردەکاری
+Layout tools|כלי פריסה|ئامرازەکانی دابەشکردن
+F7 Disconnect    F8 Connect    F9 Input    Esc Release|F7 ניתוק    F8 חיבור    F9 קלט    Esc שחרור|F7 پچڕاندن    F8 پەیوەندی    F9 تێخستن    Esc وەستاندن
+Resize|שינוי גודל|گۆڕینی قەبارە
+App match · |יישום תואם · |بەرنامەی گونجاو · 
+F2 Rename    F3 Devices    F4 Manage    F5 Pair|F2 שינוי שם    F3 מכשירים    F4 ניהול    F5 התאמה|F2 ناو    F3 ئامێرەکان    F4 بەڕێوەبردن    F5 جووتکردن
+This PC does not support AV1.|מחשב זה אינו תומך ב־AV1.|ئەم کۆمپیوتەرە AV1 پشتگیری ناکات.
+Technical details|פרטים טכניים|وردەکاری تەکنیکی
+Decoded|פוענחו|کۆدکراوەتەوە
+The host key overrides its usual function.|מקש המארח מחליף את הפעולה הרגילה שלו.|کلیلی خانەخوێ لە جیاتی کاری ئاسایی بەکاردێت.
+Discard|ביטול שינויים|پشتگوێخستن
+Recovery requests|בקשות שחזור|داواکاریی چاککردنەوە
+Target|יעד|ئامانج
+Done|סיום|تەواو
+Enter a number from 10 to 90.|יש להזין מספר בין 10 ל־90.|ژمارەیەک لە 10 تا 90 بنووسە.
+F10 Settings    F11 Fullscreen    Ctrl+S Save|F10 הגדרות    F11 מסך מלא    Ctrl+S שמירה|F10 ڕێکخستن    F11 پڕشاشە    Ctrl+S پاشەکەوت
+Save your changes?|לשמור את השינויים?|گۆڕانکارییەکان پاشەکەوت بکەیت؟
+Help|עזרה|یارمەتی
+Retry on Auto|ניסיון במצב אוטומטי|هەوڵی خۆکار
+Close|סגירה|داخستن
+Saved layouts|פריסות שמורות|دابەشکردنە پاشەکەوتکراوەکان
+AV1 unavailable|אין תמיכה ב־AV1|AV1 بەردەست نییە
+Drag a handle or choose one to enter a ratio.|גרירת ידית או בחירה בה להזנת יחס.|دەستکەکە ڕابکێشە یان بۆ نووسینی ڕێژە هەڵیبژێرە.
+Expanded|מורחב|کراوەتەوە
+Collapsed|מכווץ|داخراوە
+Session changed. Enable input again.|ההפעלה השתנתה. יש להפעיל קלט מחדש.|دانیشتن گۆڕا. تێخستن چالاک بکەرەوە.
+Zoom selected pane|הגדלת החלונית שנבחרה|گەورەکردنی پەنجەرەی هەڵبژێردراو
+Two panes|שתי חלוניות|دوو پەنجەرە
+Connect to a PC|חיבור למחשב|پەیوەندی بە کۆمپیوتەر
+Search PCs|חיפוש מחשבים|گەڕان بۆ کۆمپیوتەر
+F10 Commands    F11 Fullscreen    Ctrl+S Save|F10 פקודות    F11 מסך מלא    Ctrl+S שמירה|F10 فەرمان    F11 پڕشاشە    Ctrl+S پاشەکەوت
+At least two panes are needed.|דרושות לפחות שתי חלוניות.|لانی کەم دوو پەنجەرە پێویستە.
+No matching commands|לא נמצאו פקודות מתאימות|فەرمان نەدۆزرایەوە
+Name, address or app|שם, כתובת או יישום|ناو، ناونیشان یان بەرنامە
+F2 Rename    F3 Devices    F4 Search PCs    F5 Pair|F2 שינוי שם    F3 מכשירים    F4 חיפוש מחשבים    F5 התאמה|F2 ناو    F3 ئامێرەکان    F4 گەڕان    F5 جووتکردن
+Host state unknown|מצב המחשב אינו ידוע|دۆخی خانەخوێ نادیارە
+Unknown app|יישום לא ידוע|بەرنامەی نەناسراو
+Local session|חלונית מחוברת|پەنجەرەی پەیوەست
+Host report|דיווח המחשב|ڕاپۆرتی خانەخوێ
+Authentication verified|האימות הצליח|ڕەسەنایەتی پشتڕاست کرایەوە
+The host refused to quit the app|המחשב סירב לסגור את היישום|خانەخوێ داخستنی بەرنامەکەی ڕەتکردەوە
+The running app changed on the host|היישום הפעיל במחשב השתנה|بەرنامەی چالاکی خانەخوێ گۆڕا
+Could not complete the app request|לא ניתן להשלים את הבקשה|داواکاریی بەرنامە تەواو نەبوو
+This client did not change the pane assignment or start the new app.|יישום זה לא שינה את הקצאת החלונית ולא הפעיל את היישום החדש.|ئەم کڕیارە دیاریکردنی پەنجەرەی نەگۆڕی و بەرنامە نوێیەکەی نەکردەوە.
+The current remote app state is unknown.|מצב היישום המרוחק אינו ידוע כעת.|دۆخی ئێستای بەرنامەی دوور نادیارە.
+Retry checks the app state again.|ניסיון חוזר יבדוק שוב את מצב היישום.|هەوڵی دووبارە دۆخی بەرنامەکە دەپشکنێتەوە.
+Check permission to quit apps on the host before retrying.|יש לבדוק הרשאות סגירה במחשב לפני ניסיון חוזר.|پێش هەوڵی دووبارە مۆڵەتی داخستن لە خانەخوێ بپشکنە.
+Check the connection and pairing, then verify credentials again.|יש לבדוק את החיבור וההתאמה ולאמת שוב את הפרטים.|پەیوەندی و جووتکردن بپشکنە و ڕەسەنایەتی پشتڕاست بکەرەوە.
+Verify credentials|אימות פרטים|پشتڕاستکردنەوە
+Change assignment|שינוי הקצאה|گۆڕینی دیاریکردن
+Saved app|יישום שמור|بەرنامەی پاشەکەوتکراو
+Changing the assignment may disconnect this pane.|שינוי ההקצאה עלול לנתק את החלונית הזו.|گۆڕینی دیاریکردن لەوانەیە پەیوەندیی ئەم پەنجەرەیە بپچڕێنێت.
+Switching apps may close the current app.|מעבר ליישום אחר עלול לסגור את היישום הנוכחי.|گۆڕینی بەرنامە لەوانەیە بەرنامەی ئێستا دابخات.
+If you have unsaved work, cancel and save it first.|אם יש עבודה שלא נשמרה, יש לבטל ולשמור אותה תחילה.|ئەگەر کارت پاشەکەوت نەکردووە، هەڵیوەشێنەوە و سەرەتا پاشەکەوتی بکە.
+Cannot read credentials on this device|לא ניתן לקרוא את פרטי האימות במכשיר זה|ناتوانرێت زانیاریی پشتڕاستکردنەوەی ئەم ئامێرە بخوێنرێتەوە
+PC authentication failed|אימות המחשב נכשל|پشتڕاستکردنەوەی کۆمپیوتەر سەرکەوتوو نەبوو
+App closure not confirmed|סגירת היישום לא אושרה|داخستنی بەرنامە پشتڕاست نەکرایەوە
+Check the credentials folder and read permissions on this device.|יש לבדוק את תיקיית פרטי האימות ואת הרשאות הקריאה במכשיר זה.|بوخچەی پشتڕاستکردنەوە و مۆڵەتی خوێندنەوە لەم ئامێرە بپشکنە.

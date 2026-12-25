@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256">
+  <title>Moonlight</title>
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#262a2c"/><stop offset="1" stop-color="#121415"/></linearGradient>
+    <radialGradient id="sun" cx="0.36" cy="0.3" r="0.85"><stop offset="0" stop-color="#ffd883"/><stop offset="0.55" stop-color="#ffa646"/><stop offset="1" stop-color="#f27a2e"/></radialGradient>
+  </defs>
+  <rect x="8" y="8" width="240" height="240" rx="58" fill="url(#bg)"/>
+  <rect x="9.5" y="9.5" width="237" height="237" rx="56.5" fill="none" stroke="#bcfa52" stroke-opacity=".22" stroke-width="3"/>
+  <mask id="m" maskUnits="userSpaceOnUse" x="0" y="0" width="256" height="256"><rect width="256" height="256" fill="#fff"/><circle cx="154" cy="104" r="68" fill="#000"/></mask>
+  <circle cx="118" cy="138" r="82" fill="#bcfa52" mask="url(#m)"/>
+</svg>
