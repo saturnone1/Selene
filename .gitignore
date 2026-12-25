@@ -8,3 +8,6 @@ libs/
 config.tests/*/.qmake.stash
 config.tests/*/Makefile
 __pycache__/
+dist/
+dist-candidate/
+target/
