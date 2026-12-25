@@ -1,6 +1,13 @@
 import QtQuick
 import QtWebEngine
 WebEngineView {
+    readonly property string loadState: loading ? "불러오는 중" : lastResult
+    property string lastResult: "불러오는 중"
+    onLoadingChanged: request => {
+        if (request.status === WebEngineView.LoadSucceededStatus) lastResult = "연결됨"
+        else if (request.status === WebEngineView.LoadFailedStatus) lastResult = "연결 실패"
+        else if (request.status === WebEngineView.LoadStoppedStatus) lastResult = "중지됨"
+    }
     property real savedX: 0
     property real savedY: 0
     onScrollPositionChanged: if (visible) { savedX = scrollPosition.x; savedY = scrollPosition.y }
