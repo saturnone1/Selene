@@ -721,10 +721,16 @@ fn dispatch(r: V) -> R<V> {
                     .clone()
                     .ok_or("No authenticated transfer endpoint")?;
             let path = || string(&r, "path").map(PathBuf::from);
+            let remote_name = || {
+                r["remote"]
+                    .as_str()
+                    .filter(|name| !name.is_empty())
+                    .map(str::to_owned)
+            };
             let action = match string(&r, "action")? {
-                "send" => Send(path()?),
+                "send" => Send(path()?, remote_name()),
                 "receive" => Receive(path()?, string(&r, "remote")?.into()),
-                "moveTo" => MoveToHost(path()?),
+                "moveTo" => MoveToHost(path()?, remote_name()),
                 "moveFrom" => MoveFromHost(path()?, string(&r, "remote")?.into()),
                 "sendText" => {
                     let text = string(&r, "text")?;

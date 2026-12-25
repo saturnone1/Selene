@@ -3,6 +3,7 @@ import QtQml
 import Moonlight.Input 1.0
 import "assets/VideoBounds.js" as Pixels
 import QtQuick.Controls.Basic
+import QtQuick.Dialogs as Files
 
 Rectangle {
     id: app
@@ -250,6 +251,10 @@ Rectangle {
     }
     readonly property color lime:"#bcfa52"
     readonly property color accent:bright?"#315f09":lime
+    readonly property color well:bright?"#f1f4ef":"#171a1c"
+    readonly property color controlFill:bright?"#e4eae1":"#393e41"
+    readonly property color controlDisabled:bright?"#edf0ec":"#303436"
+    readonly property color lineColor:bright?"#d0d8cc":"#404649"
     readonly property color menuSurface:bright?panel:"#303436"
     readonly property color menuEdge:outline
     readonly property color tileSurface:"#2b2f31"
@@ -455,7 +460,7 @@ Rectangle {
     // ---- r22: content-only split view -------------------------------------------------
     readonly property bool stage:page===1&&!directMode&&!welcome&&!!doc.layout
     readonly property real dpr:Math.max(1,Screen.devicePixelRatio)
-    readonly property bool modalOpen:dialog.visible||keysDialog.visible||ratio.visible||picker.visible||presetEditor.visible||closeDraft.visible||help.visible||assignDialog.visible||technical.visible||commands.visible
+    readonly property bool modalOpen:dialog.visible||keysDialog.visible||ratio.visible||picker.visible||pathPicker.visible||presetEditor.visible||closeDraft.visible||help.visible||assignDialog.visible||technical.visible||commands.visible
     property string zoomId:""
     property string menuKind:""
     property var menuOrigin:null
@@ -648,7 +653,7 @@ Rectangle {
     }
     function showCommands(){
         if(commands.opened){commands.close();return}
-        if(recovery.visible||dialog.visible||keysDialog.visible||ratio.visible||picker.visible||presetEditor.visible||closeDraft.visible||help.visible)return
+        if(recovery.visible||dialog.visible||keysDialog.visible||ratio.visible||picker.visible||pathPicker.visible||presetEditor.visible||closeDraft.visible||help.visible)return
         commands.origin=app.Window.window.activeFocusItem
         commandQuery.query=""
         commands.open()
@@ -1147,7 +1152,7 @@ Rectangle {
         target: bridge
         function onCloseRequested(){if(!closeDraft.visible)closeDraft.open()}
         function onCommand(action){
-            if(removeHidden.visible||hiddenPicker.visible||pairRetry.visible||closeDraft.visible||keysDialog.visible||dialog.visible||help.visible||picker.visible||ratio.visible||presetEditor.visible)return
+            if(removeHidden.visible||hiddenPicker.visible||pairRetry.visible||closeDraft.visible||keysDialog.visible||dialog.visible||help.visible||picker.visible||pathPicker.visible||ratio.visible||presetEditor.visible)return
             if(action==="localMenu"){toggleMenu();return}
             if(action==="menuShortcut"){if(stage||menuKind!=="")toggleMenu();else page=page===7?1:7}
             else if(action==="fullscreenShortcut"){isFull=!isFull;bridge.window(isFull?"fullscreen":"windowed")}
@@ -1404,6 +1409,7 @@ Rectangle {
         contentItem:Item{implicitWidth:44;implicitHeight:44;Rectangle{anchors.horizontalCenter:parent.horizontalCenter;width:8;height:parent.height;radius:4;color:parent.parent.pressed?accent:outline}}
     }
     component LayoutGlyph: Item {
+        property bool filled:false
         property string kind: "single"
         property color ink: buttonInk
         width: 24; height: 16
@@ -1412,7 +1418,7 @@ Rectangle {
         Repeater { model: rects[kind]||[]
             Rectangle { x:Math.round(modelData[0]*parent.width)+1; y:Math.round(modelData[1]*parent.height)+1
                 width:Math.round(modelData[2]*parent.width)-2; height:Math.round(modelData[3]*parent.height)-2
-                color:"transparent"; border.color:ink; border.width:1.5; radius:1.5 }
+                color:filled?ink:"transparent"; border.color:ink; border.width:filled?0:1.5; radius:filled?3:1.5 }
         }
     }
     component Btn: Rectangle {
@@ -1423,6 +1429,7 @@ Rectangle {
         property string accessibilityLabel:""
         property alias hitItem:hit
         property bool fitLabel:false
+        readonly property bool labelClipped:buttonLabel.truncated
         ToolTip.text:accessibilityLabel
         ToolTip.delay:hit.activeFocus?150:450
         ToolTip.visible:visible&&enabled&&!!accessibilityLabel&&!label&&hit.containsMouse
@@ -1444,7 +1451,7 @@ Rectangle {
             id: content; anchors.centerIn: parent; spacing:2*unit
             LayoutGlyph { kind: btn.shape; visible: !!btn.shape; ink: primary?app.ink:active?accent:buttonInk; anchors.verticalCenter: parent.verticalCenter }
             Icon { glyph: btn.glyph; visible: !!glyph; tone: primary?2:active?1:0; anchors.verticalCenter: parent.verticalCenter }
-            T { text: label; visible: !!label
+            T { id:buttonLabel; text: label; visible: !!label
                 width:btn.fitLabel?Math.min(implicitWidth,btn.width-16-(btn.shape||btn.glyph?32:0)):implicitWidth
                 elide:Text.ElideRight; color: primary?ink:active?accent:buttonInk; font.weight: 650; anchors.verticalCenter: parent.verticalCenter }
         }
@@ -1454,6 +1461,8 @@ Rectangle {
         id: box
         signal accepted()
         function takeFocus(){field.forceActiveFocus()}
+        readonly property bool activeEditor:field.activeFocus
+        function pasteText(){takeFocus();field.paste()}
         property bool numeric:false
         property bool identifier:false
         function selectText(){takeFocus();field.selectAll()}
@@ -1471,9 +1480,9 @@ Rectangle {
             onAccepted:if(!inputMethodComposing)box.accepted()
              objectName: box.hint; x:box.textInset; width:parent.width-x-46; anchors.verticalCenter: parent.verticalCenter
             font.family:app.fontName; font.pixelSize: 16; color: bright?ink:"white"; clip: true
-            selectByMouse: true; Keys.onEscapePressed: { if(commands.opened)commands.close();else if(box.numeric)ratio.close();else if(keysDialog.opened)keysDialog.close();else {text=""; app.focus=true} }
+            selectByMouse: true; Keys.onEscapePressed: { if(commands.opened)commands.close();else if(box.numeric)ratio.close();else if(keysDialog.opened)keysDialog.close();else if(assignDialog.opened)assignDialog.close();else {text=""; app.focus=true} }
         }
-        Btn { width:targetSize;x:parent.width-46;y:2; visible: !!field.text; glyph: "close"; onTap: field.clear() }
+        Btn { width:targetSize;x:parent.width-46;anchors.verticalCenter:parent.verticalCenter; visible: !!field.text; glyph: "close"; onTap: field.clear() }
     }
 
 
@@ -1815,7 +1824,7 @@ Rectangle {
         }
         Item{anchors.fill:parent;visible:page===2
             T{anchors.left:parent.left;text:tx("기기");font.pixelSize:32;font.weight:700}
-            T{anchors.left:parent.left;y:52;color:muted;text:search.query?tx("검색 결과 ")+devices.count+tx("대   /   등록 ")+hosts.length+tx("대"):tx("등록 기기 ")+hosts.length+tx("대")+(discoveryCount<0?"":"  ·  LAN "+discoveryCount)}
+            T{anchors.left:parent.left;y:58;width:parent.width-260;elide:Text.ElideRight;color:muted;text:search.query?tx("검색 결과 ")+devices.count+tx("대   /   등록 ")+hosts.length+tx("대"):tx("등록 기기 ")+hosts.length+tx("대")+(discoveryCount<0?"":"  ·  LAN "+discoveryCount)}
             Row{anchors.right:parent.right;spacing:12
                 Search{id:search;symbol:"search";width:Math.max(145,Math.min(300,body.width-(directMode?595:715)));hint:tx("이름, 주소 또는 앱 검색")}
                 Btn{label:checksRunning?tx("확인 중…"):tx("전체 상태 확인");enabled:hosts.length>0&&!checksRunning;outlined:true;onTap:refreshHosts()}
@@ -1823,6 +1832,7 @@ Rectangle {
                 Btn{label:tx("PC 추가");outlined:true;onTap:page=5}
                 Btn{visible:!directMode;label:tx("화면 추가");primary:true;onTap:addScreen()}
             }
+            Btn{anchors.right:parent.right;y:49;glyph:"swap";label:tx("파일 및 텍스트 전송");radius:7;onTap:page=7}
             ListView{id:devices
                 function restoreRow(){if(page===2&&visible)seek(devices,model.indexOf(address))}
                 LayoutMirroring.enabled:false;LayoutMirroring.childrenInherit:true;y:96;height:parent.height-y;width:parent.width;spacing:8;clip:true;ScrollBar.vertical:Rail{}
@@ -1929,103 +1939,214 @@ Rectangle {
         Flickable{id:manager;objectName:"managementView";visible:page===7;anchors.fill:parent;contentWidth:width;contentHeight:management.height+24;clip:true
             flickableDirection:Flickable.VerticalFlick
             boundsBehavior:Flickable.StopAtBounds
+            Connections{
+                target:app.Window.window
+                function onActiveFocusItemChanged(){
+                    if(!manager.visible)return
+                    let item=app.Window.window.activeFocusItem
+                    for(let ancestor=item;ancestor;ancestor=ancestor.parent){
+                        if(ancestor!==management)continue
+                        let top=item.mapToItem(management,0,0).y
+                        if(top<manager.contentY)manager.contentY=Math.max(0,top-8)
+                        else if(top+item.height>manager.contentY+manager.height)
+                            manager.contentY=Math.min(manager.contentHeight-manager.height,top+item.height+8-manager.height)
+                        break
+                    }
+                }
+            }
             ScrollBar.vertical:Rail{id:manageRail;objectName:"managementRail"}
             Column{id:management;objectName:"managementContent";spacing:12
                 readonly property real inset:manageRail.width+2*unit
                 x:rtl?inset:0;width:manager.width-inset
-                Row{spacing:12
-                    T{width:management.width-keyButton.width-helpButton.width-24;elide:Text.ElideMiddle;text:tx("현재 칸 ")+numberAt(chosen)+"    "+name(chosen);font.pixelSize:28;font.weight:700}
-                    Btn{id:keyButton;radius:9;label:tx("관리 단축키");outlined:true;onTap:showKeys()}
-                    Btn{id:helpButton;radius:9;objectName:"helpTrigger";label:tx("도움말");outlined:true;onTap:showHelp()}
+                Rectangle{
+                    visible:probeTimer.running&&!!decoderNotice&&!message
+                    width:parent.width;height:probeMessage.height+20;radius:8;color:errorSurface
+                    T{id:probeMessage;x:14;y:10;width:parent.width-28;text:decoderNotice;wrapMode:Text.Wrap;color:"white"}
+                }
+                readonly property bool wide:width>=1010
+                readonly property bool busy:engineState.transfer?.status==="running"
+                readonly property bool ready:!!session(chosen).ready&&!busy
+                readonly property bool canSend:ready&&!!localPath.query.trim()
+                readonly property bool canReceive:canSend&&!!remotePath.query.trim()
+                readonly property int typeSize:doc.appearance?.fontSize||16
+                component DeviceAction: Btn{
+                    property bool quiet:false
+                    width:parent.cellWidth;radius:7;fitLabel:true
+                    color:!enabled?app.controlDisabled:primary?(hitItem.containsMouse?primaryHover:lime):
+                        hitItem.containsMouse?hoverFill:active?chosenFill:quiet?"transparent":app.controlFill
+                    opacity:enabled?1:0.62
+                    ToolTip.text:accessibilityLabel||label;ToolTip.visible:hitItem.containsMouse&&labelClipped
+                }
+                component ActionRow: Grid{
+                    width:parent.width;spacing:8;columns:2
+                    readonly property real cellWidth:(width-(columns-1)*spacing)/columns
                 }
                 component DeviceSection: Rectangle{
                     id:card
                     required property string heading
+                    required property string symbol
+                    required property string guide
                     default property alias controls:stack.data
-                    width:parent.width;height:stack.implicitHeight+32;radius:12;color:panel
+                    width:modules.cellWidth;height:Math.max(implicitHeight,stack.implicitHeight+36);radius:14;color:panel
                     children:[
                         Column{
-                            id:stack;x:16;y:16;width:parent.width-32;spacing:10
-                            T{text:card.heading;font.pixelSize:18;font.weight:700}
+                            id:stack;x:20;y:18;width:parent.width-40;spacing:10
+                            Row{spacing:10
+                                Icon{glyph:card.symbol;tone:1;width:22;anchors.verticalCenter:parent.verticalCenter}
+                                T{text:card.heading;font.pixelSize:21;font.weight:700}
+                            }
+                            T{text:card.guide;color:muted;font.pixelSize:15;width:parent.width;wrapMode:Text.Wrap}
                         }
                     ]
                 }
-                component ActionRow: Grid{
+                component Caption:T{
+                    width:parent.width;color:muted;font.pixelSize:14;font.weight:650;elide:Text.ElideRight
+                }
+                component Field:Search{
+                    width:parent.width;radius:7;color:app.well
+                    border.width:activeEditor?2:1;border.color:activeEditor?accent:app.lineColor
+                }
+                component PathLine:Row{
+                    id:pathLine
+                    required property string title
+                    property bool saveFile:false
+                    property alias query:entry.query
+                    function takeFocus(){entry.takeFocus()}
                     width:parent.width;spacing:8
+                    Field{id:entry;identifier:true;hint:pathLine.title;width:parent.width-browse.width-parent.spacing}
+                    DeviceAction{id:browse;width:112;height:48;label:tx("찾아보기");accessibilityLabel:pathLine.title+" · "+label
+                        onTap:{pathPicker.targetField=pathLine;pathPicker.fileMode=pathLine.saveFile?Files.FileDialog.SaveFile:Files.FileDialog.OpenFile;pathPicker.open()}}
+                }
+                Files.FileDialog{
+                    id:pathPicker
+                    property var targetField
+                    title:targetField?.title||""
+                    onAccepted:{
+                        let url=selectedFile.toString()
+                        if(!url.startsWith("file://"))return
+                        let path=decodeURIComponent(url.slice(7))
+                        if(/^\/[A-Za-z]:/.test(path))path=path.slice(1)
+                        else if(!path.startsWith("/"))path="//"+path
+                        targetField.query=path
+                        if(targetField===localPath)remotePath.query=path.split("/").pop()
+                    }
+                }
+                Row{width:parent.width;spacing:8
+                    T{width:parent.width-utilities.width-parent.spacing;height:targetSize;verticalAlignment:Text.AlignVCenter;elide:Text.ElideMiddle
+                        text:tx("현재 칸 ")+numberAt(chosen)+"    "+name(chosen);font.pixelSize:26;font.weight:700}
+                    Row{id:utilities;spacing:4
+                        Btn{radius:7;glyph:"devices";label:tx("기기 목록");onTap:page=2}
+                        Btn{radius:7;label:tx("관리 단축키");onTap:showKeys()}
+                        Btn{radius:7;objectName:"helpTrigger";label:tx("도움말");onTap:showHelp()}
+                    }
+                }
+                ActionRow{columns:4
+                    DeviceAction{glyph:"network";label:tx("전체 연결");primary:true;onTap:connectAll(true)}
+                    DeviceAction{label:tx("전체 연결 해제");onTap:connectAll(false)}
+                    DeviceAction{glyph:"settings";label:tx("화면 설정");onTap:{settings.local=true;page=4}}
+                    DeviceAction{glyph:"screen";label:tx("전체 화면");onTap:{page=1;isFull=true;bridge.window("fullscreen")}}
+                }
+                Grid{
+                    id:modules;width:parent.width;columns:management.wide?2:1;spacing:16
                     readonly property real cellWidth:(width-(columns-1)*spacing)/columns
-                }
-                component DeviceAction: Btn{
-                    width:parent.cellWidth;outlined:true;radius:9;fitLabel:true
-                    ToolTip.text:label;ToolTip.visible:hitItem.containsMouse
-                }
-                DeviceSection{heading:tx("빠른 실행")
-                    ActionRow{columns:4
-                        DeviceAction{label:tx("전체 연결");onTap:connectAll(true)}
-                        DeviceAction{label:tx("전체 연결 해제");onTap:connectAll(false)}
-                        DeviceAction{label:tx("화면 설정");onTap:{settings.local=true;page=4}}
-                        DeviceAction{label:tx("전체 화면");onTap:{page=1;isFull=true;bridge.window("fullscreen")}}
-                    }
-                }
-                DeviceSection{heading:tx("파일 및 텍스트 전송")
-                    ActionRow{columns:2
-                        Search{id:localPath;identifier:true;hint:tx("로컬 파일 경로");width:parent.cellWidth}
-                        Search{id:remotePath;identifier:true;hint:tx("원격 파일 이름");width:parent.cellWidth}
-                    }
-                    ActionRow{columns:4
-                        Repeater{model:[tx("보내기"),tx("받기"),tx("호스트로 이동"),tx("이 PC로 이동")]
-                            DeviceAction{label:modelData;enabled:!!session(chosen).ready&&engineState.transfer?.status!=="running";onTap:confirmTransfer(["send","receive","moveTo","moveFrom"][index],label,false)}
+                    DeviceSection{heading:tx("파일 전송");symbol:"swap"
+                        guide:tx("보낼 파일을 고르거나 받을 파일의 저장 경로를 입력하세요.")
+                        Caption{text:tx("로컬 파일")}
+                        PathLine{id:localPath;title:tx("로컬 파일 경로")}
+                        Caption{text:tx("원격 저장명")}
+                        Field{id:remotePath;identifier:true;hint:tx("원격 파일 이름")}
+                        ActionRow{
+                            DeviceAction{label:tx("보내기");primary:enabled;enabled:management.canSend;onTap:confirmTransfer("send",label,false)}
+                            DeviceAction{label:tx("받기");enabled:management.canReceive;onTap:confirmTransfer("receive",label,false)}
+                        }
+                        ActionRow{
+                            DeviceAction{quiet:true;label:tx("호스트로 이동");enabled:management.canSend;onTap:confirmTransfer("moveTo",label,false)}
+                            DeviceAction{quiet:true;label:tx("이 PC로 이동");enabled:management.canReceive;onTap:confirmTransfer("moveFrom",label,false)}
                         }
                     }
-                    Search{id:transferString;hint:tx("보낼 텍스트 또는 수신한 내용");width:parent.width}
-                    ActionRow{columns:4
-                        DeviceAction{label:tx("텍스트 보내기");enabled:clipSend.enabled;onTap:confirmTransfer("sendText",label,false)}
-                        DeviceAction{label:tx("텍스트 받기");enabled:clipSend.enabled;onTap:confirmTransfer("receiveText",label,false)}
-                        DeviceAction{id:clipSend;label:tx("클립보드 보내기");enabled:!!session(chosen).ready&&engineState.transfer?.status!=="running";onTap:confirmTransfer("sendText",label,true)}
-                        DeviceAction{id:clipGet;label:tx("클립보드 받기");enabled:clipSend.enabled;onTap:confirmTransfer("receiveText",label,true)}
-                    }
-                    ActionRow{columns:4
-                        T{height:targetSize;verticalAlignment:Text.AlignVCenter;width:2*parent.cellWidth+parent.spacing;elide:Text.ElideRight;text:engineState.transfer?.message||tx("전송할 대상과 경로를 확인하세요.");color:muted}
-                        DeviceAction{id:cancelSend;label:tx("전송 취소");enabled:engineState.transfer?.status==="running";onTap:call("cancelTransfer")}
-                        DeviceAction{id:showText;label:tx("수신 확인");onTap:{let r=call("transferText");if(r.ok)transferString.query=r.text}}
-                    }
-                }
-                DeviceSection{heading:tx("작업 공간")
-                    ActionRow{columns:2
-                        Search{id:sourcePath;identifier:true;hint:tx("가져올 원본");width:parent.cellWidth}
-                        Search{id:destPath;identifier:true;hint:tx("새 파일 저장 경로");width:parent.cellWidth}
-                    }
-                    ActionRow{columns:4
-                        DeviceAction{label:tx("가져온 사본 저장");onTap:if(call("import",{path:sourcePath.query,dest:destPath.query}).ok)warn(tx("새 사본을 저장했습니다"))}
-                        DeviceAction{label:tx("현재 작업 내보내기");onTap:if(call("export",{path:destPath.query}).ok)warn(tx("내보내기를 마쳤습니다"))}
-                        DeviceAction{label:tx("이전 형식으로 내보내기");onTap:if(call("export",{path:destPath.query,legacy:true}).ok)warn(tx("내보내기를 마쳤습니다"))}
-                        DeviceAction{label:tx("다른 이름으로 저장");enabled:!!destPath.query.trim()&&!pairBusy&&!pending&&!editsPending
-                            onTap:{newProfilePath=destPath.query.trim();confirm("saveAs")}}
-                    }
-                    T{visible:!!text;width:parent.width;text:savedLocation;elide:Text.ElideMiddle;Accessible.name:text;color:muted}
-                }
-                DeviceSection{heading:tx("화면 및 테마")
-                    ActionRow{visible:!directMode;columns:4
-                        Search{id:webUrl;identifier:true;hint:tx("웹 주소 (https://…)");width:3*parent.cellWidth+2*parent.spacing}
-                        DeviceAction{label:tx("웹 화면 배정");onTap:{let u=webCandidate(webUrl.query);if(!u){warn(tx("http:// 또는 https:// 웹 주소를 확인하세요"));return}let d=clone(),p=pane(chosen,d);p.target={kind:"web",url:u};delete p.host;delete p.app;d.started=true;if(save(d))page=1}}
-                    }
-                    ActionRow{columns:4
-                        DeviceAction{label:tx("화면만 보기");onTap:{page=1;contentOnly=true}}
-                        DeviceAction{label:panelFlags[0]?tx("상단 고정 해제"):tx("상단 고정");onTap:pinPanel(0)}
-                        DeviceAction{label:panelFlags[1]?tx("하단 고정 해제"):tx("하단 고정");onTap:pinPanel(1)}
-                        DeviceAction{label:tx("단축키 한 번 보내기");enabled:!!session(chosen).ready;onTap:{page=1;oneChord=true;activate()}}
-                    }
-                    ActionRow{columns:6
-                        Repeater{model:["dark","light","system"]
-                            DeviceAction{label:[tx("어둡게"),tx("밝게"),tx("시스템")][index];active:(doc.appearance?.theme||"dark")===modelData;onTap:setAppearance("theme",modelData)}
+                    DeviceSection{heading:tx("텍스트 및 클립보드");symbol:"devices"
+                        guide:tx("내용을 입력하거나 클립보드의 일반 텍스트를 전송하세요.")
+                        Row{width:parent.width
+                            Caption{width:parent.width-pasteText.width;height:targetSize;verticalAlignment:Text.AlignVCenter;text:tx("텍스트")}
+                            DeviceAction{id:pasteText;width:124;quiet:true;label:tx("붙여넣기");onTap:transferString.pasteText()}
                         }
-                        DeviceAction{label:fontName==="Malgun Gothic"?"Pretendard":tx("맑은 고딕");onTap:setAppearance("font",fontName==="Malgun Gothic"?"pretendard":"system")}
-                        DeviceAction{label:tx("글자 작게");onTap:setAppearance("fontSize",Math.max(14,(doc.appearance?.fontSize||16)-1))}
-                        DeviceAction{label:tx("글자 크게");onTap:setAppearance("fontSize",Math.min(18,(doc.appearance?.fontSize||16)+1))}
+                        Field{id:transferString;hint:tx("보낼 텍스트 또는 수신한 내용");height:50}
+                        ActionRow{
+                            DeviceAction{label:tx("텍스트 보내기");primary:enabled;enabled:management.ready&&!!transferString.query;onTap:confirmTransfer("sendText",label,false)}
+                            DeviceAction{label:tx("텍스트 받기");enabled:management.ready;onTap:confirmTransfer("receiveText",label,false)}
+                        }
+                        ActionRow{
+                            DeviceAction{label:tx("클립보드 보내기");enabled:management.ready;onTap:confirmTransfer("sendText",label,true)}
+                            DeviceAction{label:tx("클립보드 받기");enabled:management.ready;onTap:confirmTransfer("receiveText",label,true)}
+                        }
+                        ActionRow{
+                            DeviceAction{quiet:true;label:tx("수신 확인");onTap:{let r=call("transferText");if(r.ok)transferString.query=r.text}}
+                            DeviceAction{quiet:true;label:tx("전송 취소");enabled:management.busy;onTap:call("cancelTransfer")}
+                        }
                     }
                 }
-                T{text:"Moonlight  "+buildId+"    /    "+(directMode?"Direct":"Default")+tx("    ·    SDR 출력 전용");color:muted}
-                T{text:tx("메뉴 열기")+"  "+(doc.hostKey||"F12")+" + M  "+(doc.menuShortcut||"")+"      "+tx("전체 화면")+"  "+(doc.hostKey||"F12")+" + F  "+(doc.fullscreenShortcut||"");color:muted}
-                T{text:tx("Moonlight 151    ·    F11 전체 화면    ·    Esc 입력 해제");color:muted}
+                T{width:parent.width;wrapMode:Text.Wrap;color:muted;font.pixelSize:15
+                    text:engineState.transfer?.message||(management.ready?tx("전송할 대상과 경로를 확인하세요."):tx("전송하려면 현재 칸에 PC를 연결하세요."))}
+                Grid{
+                    width:parent.width;columns:modules.columns;spacing:modules.spacing
+                    DeviceSection{heading:tx("작업 공간");symbol:"plan";implicitHeight:management.wide?appearanceCard.height:0
+                        guide:tx("원본을 불러와 사본으로 저장하거나 현재 작업을 내보내세요.")
+                        Caption{text:tx("불러올 작업 공간")}
+                        PathLine{id:sourcePath;title:tx("가져올 원본")}
+                        Caption{text:tx("저장 위치")}
+                        PathLine{id:destPath;title:tx("새 파일 저장 경로");saveFile:true}
+                        ActionRow{
+                            DeviceAction{label:tx("가져온 사본 저장");enabled:!!sourcePath.query.trim()&&!!destPath.query.trim()
+                                onTap:if(call("import",{path:sourcePath.query,dest:destPath.query}).ok)warn(tx("새 사본을 저장했습니다"))}
+                            DeviceAction{label:tx("현재 작업 내보내기");primary:enabled;enabled:!!destPath.query.trim()
+                                onTap:if(call("export",{path:destPath.query}).ok)warn(tx("내보내기를 마쳤습니다"))}
+                        }
+                        ActionRow{
+                            DeviceAction{quiet:true;label:tx("이전 형식으로 내보내기");enabled:!!destPath.query.trim()
+                                onTap:if(call("export",{path:destPath.query,legacy:true}).ok)warn(tx("내보내기를 마쳤습니다"))}
+                            DeviceAction{quiet:true;label:tx("다른 이름으로 저장");enabled:!!destPath.query.trim()&&!pairBusy&&!pending&&!editsPending
+                                onTap:{newProfilePath=destPath.query.trim();confirm("saveAs")}}
+                        }
+                        T{visible:!!text;width:parent.width;text:savedLocation;elide:Text.ElideMiddle;Accessible.name:text;color:muted}
+                    }
+                    DeviceSection{id:appearanceCard;heading:tx("화면 및 테마");symbol:"settings"
+                        guide:tx("테마와 글꼴은 모든 화면에 적용됩니다.")
+                        Rectangle{width:parent.width;height:52;radius:9;color:app.well
+                            ActionRow{anchors.centerIn:parent;width:parent.width-8;columns:3;spacing:4
+                                Repeater{model:["dark","light","system"]
+                                    DeviceAction{quiet:true;label:[tx("어둡게"),tx("밝게"),tx("시스템")][index]
+                                        active:(doc.appearance?.theme||"dark")===modelData;glyph:active?"check":""
+                                        onTap:setAppearance("theme",modelData)}
+                                }
+                            }
+                        }
+                        ActionRow{
+                            Column{width:parent.cellWidth;spacing:6
+                                Caption{text:tx("글꼴")}
+                                DeviceAction{width:parent.width;glyph:"swap";label:fontName==="Malgun Gothic"?tx("맑은 고딕"):"Pretendard"
+                                    onTap:setAppearance("font",fontName==="Malgun Gothic"?"pretendard":"system")}
+                            }
+                            Column{width:parent.cellWidth;spacing:6
+                                Caption{text:tx("글자 크기")}
+                                Row{width:parent.width
+                                    DeviceAction{width:52;label:"−";accessibilityLabel:tx("글자 작게");enabled:management.typeSize>14;onTap:setAppearance("fontSize",management.typeSize-1)}
+                                    T{width:parent.width-104;height:targetSize;horizontalAlignment:Text.AlignHCenter;verticalAlignment:Text.AlignVCenter;text:management.typeSize+" px"}
+                                    DeviceAction{width:52;label:"+";accessibilityLabel:tx("글자 크게");enabled:management.typeSize<18;onTap:setAppearance("fontSize",management.typeSize+1)}
+                                }
+                            }
+                        }
+                        Row{visible:!directMode;width:parent.width;spacing:8
+                            Field{id:webUrl;identifier:true;hint:tx("웹 주소 (https://…)");width:parent.width-assignWebButton.width-parent.spacing}
+                            DeviceAction{id:assignWebButton;width:142;height:48;label:tx("웹 화면 배정");onTap:{let u=webCandidate(webUrl.query);if(!u){warn(tx("http:// 또는 https:// 웹 주소를 확인하세요"));return}let d=clone(),p=pane(chosen,d);p.target={kind:"web",url:u};delete p.host;delete p.app;d.started=true;if(save(d))page=1}}
+                        }
+                        ActionRow{
+                            DeviceAction{quiet:true;active:panelFlags[0];label:active?tx("상단 고정 해제"):tx("상단 고정");onTap:pinPanel(0)}
+                            DeviceAction{quiet:true;active:panelFlags[1];label:active?tx("하단 고정 해제"):tx("하단 고정");onTap:pinPanel(1)}
+                            DeviceAction{quiet:true;label:tx("화면만 보기");onTap:{page=1;contentOnly=true}}
+                            DeviceAction{quiet:true;label:tx("단축키 한 번 보내기");enabled:!!session(chosen).ready;onTap:{page=1;oneChord=true;activate()}}
+                        }
+                    }
+                }
             }
         }
         Column{visible:page===8;spacing:20
@@ -2727,7 +2848,7 @@ Rectangle {
         Rectangle{
             id:layoutPanel;objectName:"layoutPanel";visible:menuKind==="layout"||menuKind==="keep"
             x:(parent.width-width)/2;y:10;width:Math.min(parent.width-20,888);height:Math.min(parent.height-20,layoutCol.height+36)
-            radius:14;color:menuSurface;border.color:menuEdge
+            radius:14;color:panel;border.color:app.lineColor
             onVisibleChanged:if(visible&&app.motion>0)panelIn.restart()
             NumberAnimation{id:panelIn;target:layoutPanel;property:"opacity";from:0;to:1;duration:app.motion;easing.type:Easing.OutCubic}
             MouseArea{anchors.fill:parent;acceptedButtons:Qt.AllButtons;onWheel:w=>w.accepted=true}
@@ -2740,90 +2861,103 @@ Rectangle {
                 id:layoutCol;x:6;y:6;width:panelScroll.width-12-(panelScroll.contentHeight>panelScroll.height?panelRail.width:0);spacing:12
                 Item{width:parent.width;height:targetSize
                     Icon{id:menuMoon;glyph:"moon";tone:1;width:28;anchors.verticalCenter:parent.verticalCenter}
-                    T{id:menuTitle;anchors.left:menuMoon.right;anchors.leftMargin:10;anchors.verticalCenter:parent.verticalCenter;font.weight:700;text:menuKind==="keep"?tx("남길 칸 선택"):tx("빠른 배치")}
-                    T{objectName:"inputLine";anchors.left:menuTitle.right;anchors.leftMargin:16;anchors.right:menuClose.left;anchors.rightMargin:10;anchors.verticalCenter:parent.verticalCenter;horizontalAlignment:Text.AlignRight;elide:Text.ElideMiddle;color:app.active?accent:muted;font.pixelSize:15;text:inputLine()}
+                    T{id:menuTitle;anchors.left:menuMoon.right;anchors.leftMargin:10;anchors.verticalCenter:parent.verticalCenter;font.weight:700;font.pixelSize:20;text:menuKind==="keep"?tx("남길 칸 선택"):tx("빠른 배치")}
+                    T{objectName:"inputLine";anchors.left:menuTitle.right;anchors.leftMargin:16;anchors.right:menuClose.left;anchors.rightMargin:10;anchors.verticalCenter:parent.verticalCenter;horizontalAlignment:Text.AlignRight;elide:Text.ElideMiddle;color:muted;font.pixelSize:15;text:menuKind==="keep"?inputLine():tx("숫자 키로 칸 선택")}
                     Btn{id:menuClose;anchors.right:parent.right;glyph:"close";accessibilityLabel:tx("닫기");onTap:closeMenu()}
                 }
-                Rectangle{width:parent.width;height:1;color:menuEdge;visible:menuKind==="layout"}
-                component QuickGrid: Item {
-                    id:group
-                    required property string heading
-                    property int tracks:5
-                    default property alias buttons:matrix.data
-                    width:parent.width;height:matrix.implicitHeight
-                    visible:menuKind==="layout"
-                    children:[
-                        T{width:96;height:targetSize;verticalAlignment:Text.AlignVCenter
-                            text:group.heading;color:muted;font.pixelSize:14;font.weight:650;elide:Text.ElideRight},
-                        Grid{
-                            id:matrix
-                            readonly property real cellWidth:(width-spacing*(columns-1))/columns
-                            anchors.right:parent.right;width:parent.width-104;columns:group.tracks;spacing:8
-                        }
-                    ]
-                }
-                component QuickButton: Btn {
-                    width:parent.cellWidth;radius:9;fitLabel:true;outlined:true
-                    border.color:active?accent:menuEdge
+                Rectangle{width:parent.width;height:1;color:app.lineColor;visible:menuKind==="layout"}
+                component Tool:Btn{
+                    radius:7;fitLabel:true
                     ToolTip.text:accessibilityLabel||label
-                    ToolTip.visible:visible&&hitItem.containsMouse
+                    ToolTip.visible:visible&&hitItem.containsMouse&&(labelClipped||!!accessibilityLabel)
                 }
-                QuickGrid{
-                    heading:tx("배치")
+                component Strip:Grid{
+                    width:parent.width;spacing:6;columns:4;visible:menuKind==="layout"
+                    readonly property real cellWidth:(width-spacing*(columns-1))/columns
+                }
+                component CellTool:Tool{width:parent.cellWidth}
+                Strip{columns:5
                     Repeater{model:[["single","단일"],["lr","좌우"],["tb","상하"],["big","큰 칸 + 2"],["four","4칸"]]
-                        QuickButton{shape:modelData[0];label:tx(modelData[1]);active:!zoomId&&layoutKind()===modelData[0];accessibilityLabel:tx("배치")+" "+label;onTap:applyPreset(modelData[0])}
+                        Rectangle{
+                            id:thumb
+                            readonly property bool selected:!zoomId&&layoutKind()===modelData[0]
+                            width:parent.cellWidth;height:96;radius:10
+                            color:selected?chosenFill:thumbHit.containsMouse?hoverFill:app.well
+                            border.width:selected?2:0;border.color:accent
+                            LayoutGlyph{anchors.horizontalCenter:parent.horizontalCenter;y:13;width:76;height:44
+                                kind:modelData[0];filled:true;ink:thumb.selected?accent:muted}
+                            T{anchors.horizontalCenter:parent.horizontalCenter;y:64;text:tx(modelData[1]);font.weight:650;color:thumb.selected?accent:buttonInk}
+                            Icon{visible:thumb.selected;glyph:"check";tone:1;x:parent.width-26;y:8;width:16}
+                            Hit{id:thumbHit;objectName:tx("배치")+" "+tx(modelData[1]);Accessible.selected:thumb.selected;onClicked:applyPreset(modelData[0])}
+                        }
                     }
                 }
-                QuickGrid{
-                    heading:tx("배치 도구")
-                    QuickButton{label:tx("이전 배치");glyph:"reset";enabled:!!undo;onTap:{undoLayout();closeMenu()}}
-                    QuickButton{label:isFull?tx("창 모드"):tx("전체화면");glyph:"screen";onTap:{closeMenu();isFull=!isFull;bridge.window(isFull?"fullscreen":"windowed")}}
-                    QuickButton{label:contentOnly?tx("조작 표시"):tx("화면만 보기");onTap:{contentOnly=!contentOnly;closeMenu()}}
-                    QuickButton{label:tx("편집");glyph:"plan";onTap:{closeMenu(false);page=3}}
-                    QuickButton{label:tx("설정");glyph:"settings";onTap:{closeMenu(false);settings.local=false;page=4}}
+                Strip{columns:4
+                    CellTool{label:tx("이전 배치");glyph:"reset";enabled:!!undo;onTap:{undoLayout();closeMenu()}}
+                    CellTool{label:isFull?tx("창 모드"):tx("전체화면");glyph:"screen";active:isFull;onTap:{closeMenu();isFull=!isFull;bridge.window(isFull?"fullscreen":"windowed")}}
+                    CellTool{label:contentOnly?tx("조작 표시"):tx("화면만 보기");glyph:"grid";active:contentOnly;onTap:{contentOnly=!contentOnly;closeMenu()}}
+                    CellTool{label:tx("편집");glyph:"plan";onTap:{closeMenu(false);page=3}}
                 }
-                QuickGrid{
-                    heading:tx("한 칸 크게");tracks:Math.min(4,Math.max(1,cells.length))
-                    visible:menuKind==="layout"&&cells.length>1
-                    Repeater{id:zoomChips;model:menuKind==="layout"?cells:[]
-                        QuickButton{label:chipName(modelData.id);accessibilityLabel:(zoomId===modelData.id?tx("분할 복귀 ")+" ":tx("확대 "))+commandName(modelData.id,true);active:zoomId===modelData.id;glyph:isWeb(modelData.id)?"network":"devices";onTap:toggleZoom(modelData.id)}
-                    }
-                    QuickButton{visible:!!zoomId;label:tx("분할 복귀");primary:true;onTap:toggleZoom(zoomId)}
-                }
-                QuickGrid{
-                    heading:tx("소스")
-                    QuickButton{glyph:"network";label:tx("웹으로 교체");enabled:!!chosen;onTap:{closeMenu(false);openAssign(chosen,"web")}}
-                    QuickButton{glyph:"devices";label:tx("PC로 교체");outlined:true;enabled:!!chosen;onTap:{closeMenu(false);openAssign(chosen,"pc")}}
-                    QuickButton{label:tx("선택 칸 창 분리");outlined:true;enabled:!!chosen&&!detachItems[chosen];onTap:detachPane(chosen)}
-                    QuickButton{label:tx("선택 칸 입력");outlined:true;enabled:!!session(chosen).ready&&app.active!==chosen&&!isWeb(chosen);onTap:{closeMenu();activate({id:chosen,generation:session(chosen).generation})}}
-                    QuickButton{label:tx("입력 해제");outlined:true;enabled:!!app.active;onTap:{requestedInput=null;bridge.unlock()}}
-                }
-                QuickGrid{
-                    heading:tx("칸 추가")+" · "+tx("연결");tracks:4
-                    QuickButton{glyph:"network";label:tx("웹 추가");outlined:true;onTap:{closeMenu(false);addScreen("web")}}
-                    QuickButton{glyph:"devices";label:tx("PC 추가");outlined:true;onTap:{closeMenu(false);addScreen("pc")}}
-                    QuickButton{label:tx("전체 연결");onTap:connectAll(true)}
-                    QuickButton{label:tx("전체 연결 해제");onTap:connectAll(false)}
-                }
-                QuickGrid{
-                    heading:tx("이동")
-                    QuickButton{label:tx("스튜디오");glyph:"screen";onTap:{closeMenu(false);page=0}}
-                    QuickButton{label:tx("기기");glyph:"devices";onTap:{closeMenu(false);page=2}}
-                    QuickButton{label:tx("배치");glyph:"plan";onTap:{closeMenu(false);page=3}}
-                    QuickButton{label:tx("관리");onTap:{closeMenu(false);page=7}}
-                    QuickButton{label:tx("도움말");onTap:{closeMenu(false);showHelp()}}
-                }
-                QuickGrid{
-                    heading:tx("숨긴 세션");tracks:4;visible:menuKind==="layout"&&hiddenPanes.length>0
-                    Repeater{model:hiddenPanes
-                        QuickButton{label:hiddenLabel(modelData);accessibilityLabel:tx("선택 칸에 표시 ")+hiddenLabel(modelData);outlined:true;onTap:showHidden(modelData.id)}
+                Rectangle{
+                    visible:menuKind==="layout";width:parent.width;height:sourceStack.height+24;radius:10;color:app.well
+                    Column{
+                        id:sourceStack;x:14;y:12;width:parent.width-28;spacing:10
+                        Row{width:parent.width;spacing:12
+                            T{id:currentNumber;text:tx("현재 칸 ")+numberAt(chosen);color:accent;font.weight:700;font.pixelSize:20}
+                            T{width:parent.width-currentNumber.width-inputState.width-24;text:name(chosen);elide:Text.ElideMiddle;font.weight:700;font.pixelSize:20}
+                            T{id:inputState;width:Math.min(implicitWidth,parent.width*.42);elide:Text.ElideMiddle;anchors.verticalCenter:parent.verticalCenter
+                                color:app.active?accent:muted;text:app.active?tx("입력")+"  "+commandName(app.active,true):tx("입력 대상 없음")}
+                        }
+                        Strip{columns:5
+                            CellTool{glyph:"network";label:tx("웹으로 교체");primary:isWeb(chosen)||!host(pane(chosen));enabled:!!chosen;onTap:{closeMenu(false);openAssign(chosen,"web")}}
+                            CellTool{glyph:"devices";label:tx("PC로 교체");primary:!isWeb(chosen)&&!!host(pane(chosen));enabled:!!chosen;onTap:{closeMenu(false);openAssign(chosen,"pc")}}
+                            CellTool{glyph:"swap";label:tx("창 분리");enabled:!!chosen&&!detachItems[chosen];onTap:detachPane(chosen)}
+                            CellTool{glyph:"mouse";label:active?tx("입력 중"):tx("입력 대상 지정");active:!!chosen&&app.active===chosen
+                                enabled:!!session(chosen).ready&&!isWeb(chosen);onTap:if(!active){closeMenu();activate({id:chosen,generation:session(chosen).generation})}}
+                            CellTool{label:tx("입력 해제");enabled:!!app.active;onTap:{requestedInput=null;bridge.unlock()}}
+                        }
+                        Rectangle{visible:cells.length>1;width:parent.width;height:1;color:app.lineColor}
+                        Row{visible:cells.length>1;width:parent.width;spacing:6
+                            T{width:90;height:targetSize;verticalAlignment:Text.AlignVCenter;text:tx("한 칸 크게");elide:Text.ElideRight;color:muted;font.pixelSize:14}
+                            Strip{width:parent.width-96-(zoomId?124:0);columns:Math.min(4,Math.max(1,cells.length))
+                                Repeater{id:zoomChips;model:menuKind==="layout"?cells:[]
+                                    CellTool{label:chipName(modelData.id);accessibilityLabel:(zoomId===modelData.id?tx("분할 복귀 ")+" ":tx("확대 "))+commandName(modelData.id,true)
+                                        active:zoomId===modelData.id||(!zoomId&&chosen===modelData.id);glyph:isWeb(modelData.id)?"network":"devices";onTap:toggleZoom(modelData.id)}
+                                }
+                            }
+                            Tool{visible:!!zoomId;width:118;label:tx("분할 복귀");primary:true;onTap:toggleZoom(zoomId)}
+                        }
                     }
                 }
-                QuickGrid{
-                    heading:tx("별도 창");tracks:4;visible:menuKind==="layout"&&Object.keys(detachItems).length>0
-                    Repeater{model:{void detachRev;return Object.keys(detachItems)}
-                        QuickButton{label:tx("합치기")+" "+name(modelData);outlined:true;onTap:{mergePane(modelData)}}
+                Strip{
+                    CellTool{glyph:"network";label:tx("웹 추가");onTap:{closeMenu(false);addScreen("web")}}
+                    CellTool{glyph:"devices";label:tx("PC 추가");onTap:{closeMenu(false);addScreen("pc")}}
+                    CellTool{label:tx("전체 연결");onTap:connectAll(true)}
+                    CellTool{label:tx("전체 연결 해제");onTap:connectAll(false)}
+                }
+                Row{id:hiddenRow;width:parent.width;spacing:8;visible:menuKind==="layout"&&usedHidden.length>0
+                    readonly property var usedHidden:hiddenPanes.filter(p=>host(p)||p.target?.url||session(p.id).id)
+                    T{width:96;height:36;verticalAlignment:Text.AlignVCenter;text:tx("숨긴 세션");color:muted;font.pixelSize:14;elide:Text.ElideRight}
+                    Strip{width:parent.width-104
+                        Repeater{model:hiddenRow.usedHidden
+                            CellTool{height:36;label:name(modelData.id);accessibilityLabel:tx("선택 칸에 표시 ")+hiddenLabel(modelData);onTap:showHidden(modelData.id)}
+                        }
                     }
+                }
+                Strip{
+                    visible:menuKind==="layout"&&detached.count>0
+                    Repeater{id:detached;model:{void detachRev;return Object.keys(detachItems)}
+                        CellTool{label:tx("합치기")+" "+name(modelData);onTap:mergePane(modelData)}
+                    }
+                }
+                Rectangle{width:parent.width;height:1;color:app.lineColor;visible:menuKind==="layout"}
+                Strip{columns:6
+                    CellTool{label:tx("스튜디오");glyph:"screen";onTap:{closeMenu(false);page=0}}
+                    CellTool{label:tx("기기");glyph:"devices";onTap:{closeMenu(false);page=2}}
+                    CellTool{label:tx("배치");glyph:"plan";onTap:{closeMenu(false);page=3}}
+                    CellTool{label:tx("설정");glyph:"settings";onTap:{closeMenu(false);settings.local=false;page=4}}
+                    CellTool{label:tx("관리");glyph:"mouse";onTap:{closeMenu(false);page=7}}
+                    CellTool{label:tx("도움말");glyph:"search";onTap:{closeMenu(false);showHelp()}}
                 }
                 T{visible:menuKind==="keep";width:parent.width;wrapMode:Text.Wrap;color:muted;text:tx("남길 ")+keepTarget+tx("칸을 고르세요. 나머지는 숨김 목록으로 이동하며 연결은 유지됩니다.")}
                 Flow{
@@ -2847,8 +2981,8 @@ Rectangle {
         if(n.pane)return "single"
         let k=cells.length
         if(k===2)return n.direction==="horizontal"?"lr":"tb"
-        if(k===3)return "big"
-        if(k===4)return "four"
+        if(k===3&&n.direction==="horizontal"&&n.children?.[0]?.pane&&n.children?.[1]?.direction==="vertical")return "big"
+        if(k===4&&n.children?.length===2&&n.children.every(row=>row.children?.length===2&&row.direction!==n.direction))return "four"
         return ""
     }
     Rectangle{
@@ -2901,7 +3035,7 @@ Rectangle {
         }
     }
     Rectangle{
-        z:8;visible:probeTimer.running&&!!decoderNotice&&!message
+        z:8;visible:page!==7&&probeTimer.running&&!!decoderNotice&&!message
         enabled:false;color:errorSurface;radius:10;x:(app.width-width)/2;y:80
         width:Math.min(app.width-48,decoderText.implicitWidth+32);height:decoderText.height+24
         T{id:decoderText;objectName:"decoderNotice";x:16;y:12;width:parent.width-32;color:"white";wrapMode:Text.Wrap

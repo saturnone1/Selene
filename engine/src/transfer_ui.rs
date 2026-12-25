@@ -364,13 +364,13 @@ pub fn choose(h: HWND, id: usize, target: &str) -> Result<Option<Operation>, Str
                 return Ok(None);
             }
             return Ok(Some(if to_host {
-                Operation::MoveToHost(path)
+                Operation::MoveToHost(path, None)
             } else {
                 Operation::MoveFromHost(path, remote)
             }));
         }
         Ok(Some(if to_host {
-            Operation::Send(path)
+            Operation::Send(path, None)
         } else {
             Operation::Receive(path, remote)
         }))

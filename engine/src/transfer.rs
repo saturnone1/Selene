@@ -20,9 +20,9 @@ type Result<T> = std::result::Result<T, Box<dyn Error>>;
 const CHUNK: usize = 65536;
 
 pub enum Operation {
-    Send(std::path::PathBuf),
+    Send(std::path::PathBuf, Option<String>),
     Receive(std::path::PathBuf, String),
-    MoveToHost(std::path::PathBuf),
+    MoveToHost(std::path::PathBuf, Option<String>),
     MoveFromHost(std::path::PathBuf, String),
     SendText(String),
     ReceiveText(u32),
@@ -30,9 +30,9 @@ pub enum Operation {
 impl Operation {
     pub fn description(&self, label: &str) -> String {
         match self {
-            Self::Send(_) => format!("Copy · This PC → {label}"),
+            Self::Send(..) => format!("Copy · This PC → {label}"),
             Self::Receive(..) => format!("Copy · {label} → this PC"),
-            Self::MoveToHost(_) => format!("Move · This PC → {label}"),
+            Self::MoveToHost(..) => format!("Move · This PC → {label}"),
             Self::MoveFromHost(..) => format!("Move · {label} → this PC"),
             Self::SendText(_) => format!("Plain text · This PC → {label}"),
             Self::ReceiveText(_) => format!("Plain text · {label} → this PC"),
@@ -234,10 +234,10 @@ fn run(
     };
     let moving = matches!(
         operation,
-        Operation::MoveToHost(_) | Operation::MoveFromHost(..)
+        Operation::MoveToHost(..) | Operation::MoveFromHost(..)
     );
     let (path, send, remote) = match operation {
-        Operation::Send(p) | Operation::MoveToHost(p) => (p, true, None),
+        Operation::Send(p, n) | Operation::MoveToHost(p, n) => (p, true, n),
         Operation::Receive(p, n) | Operation::MoveFromHost(p, n) => (p, false, Some(n)),
         Operation::SendText(text) => {
             post("text-to-host", "", text.as_bytes())?;
@@ -500,7 +500,7 @@ mod tests {
     #[test]
     fn selected_pane_round_trip_and_conflict() {
         let tmp = tempfile::tempdir().unwrap();
-        let source = tmp.path().join("선택.bin");
+        let source = tmp.path().join("local.bin");
         let output = tmp.path().join("received.bin");
         let payload: Vec<u8> = (0..CHUNK + 123).map(|i| (i % 251) as u8).collect();
         std::fs::write(&source, &payload).unwrap();
@@ -512,6 +512,7 @@ mod tests {
             match cmd {
                 "put-begin" => {
                     assert!(fields.contains(&digest));
+                    assert!(fields.starts_with(&format!("&name={}&", hex::encode("선택.bin"))));
                     Ok(vec![])
                 }
                 "put-chunk" => {
@@ -535,7 +536,13 @@ mod tests {
                 _ => panic!("unexpected command"),
             }
         };
-        run(Operation::Send(source.clone()), wire, || Ok(()), &tx).unwrap();
+        run(
+            Operation::Send(source.clone(), Some("선택.bin".into())),
+            wire,
+            || Ok(()),
+            &tx,
+        )
+        .unwrap();
         run(
             Operation::Receive(output.clone(), "선택.bin".into()),
             wire,
@@ -569,13 +576,14 @@ mod tests {
             std::fs::write(&src, b"selected").unwrap();
             let (tx, _) = mpsc::channel();
             let result = run(
-                Operation::MoveToHost(src.clone()),
+                Operation::MoveToHost(src.clone(), None),
                 |cmd, fields, _| {
                     Ok(match cmd {
                         "capabilities" if state == "denied" => vec![],
                         "capabilities" => b"durable-put".to_vec(),
                         "put-begin" => {
                             assert!(fields.contains("&mode=move"));
+                            assert!(fields.contains(&hex::encode("disposable.txt")));
                             vec![]
                         }
                         "put-chunk" => vec![],
