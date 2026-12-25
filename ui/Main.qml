@@ -2327,6 +2327,13 @@ Rectangle {
             property var groups:[tx("영상"),tx("오디오"),tx("입력 장치"),tx("네트워크"),tx("작업 공간")]
             function value(row){return row[4]?(local?pane(chosen).overrides:doc.defaults)?.[row[1]]:doc[row[1]]}
             function label(v){let names={auto:tx("자동"),hardware:tx("하드웨어"),software:tx("소프트웨어"),contain:tx("원본 비율"),stretch:tx("화면 채우기"),stereo:tx("스테레오"),system:tx("시스템"),all:tx("전체"),selected:tx("선택 화면"),muted:tx("음소거"),windowed:tx("창 모드"),fullscreen:tx("전체 화면"),local:tx("이 PC"),remote:tx("원격 PC")};if(names[v])return names[v];return v===undefined||v===null?tx("기본값"):String(v)==="true"?tx("켜기"):String(v)==="false"?tx("끄기"):String(v)}
+            // Match the stream engine's locked limit for both defaults and pane overrides.
+            readonly property int bitrateLimit:150000
+            function choicesFor(row){
+                if(row[1]!=="bitrate")return row[3]
+                let rates=row[3].concat(String(bitrateLimit))
+                return doc.unlockBitrate===true?rates.concat("200000","300000"):rates
+            }
             function apply(row,value){
                 if(row[1]==="absoluteMouseMode"&&capturedId)bridge.unlock()
                 let d=clone(),obj=d
@@ -2336,6 +2343,11 @@ Rectangle {
                 }
                 if(value===null)delete obj[row[1]]
                 else obj[row[1]]=value
+                if(row[1]==="unlockBitrate"&&value!==true){
+                    for(let opts of [d.defaults,...(d.panes||[]).map(p=>p.overrides)]){
+                        if(Number(opts?.bitrate)>bitrateLimit)opts.bitrate=String(bitrateLimit)
+                    }
+                }
                 if(save(d)&&!message)settings.savedNote=true
             }
             T{visible:!compactSettings;anchors.left:parent.left;anchors.leftMargin:154;y:12;width:220;elide:Text.ElideRight;text:settings.failedSessions.length?shortName(settings.failedSessions[0].id)+" · "+tx("연결 종료"):settings.savedNote?tx("저장됨"):"";color:settings.failedSessions.length?errorInk:accent;font.pixelSize:14}
@@ -2406,7 +2418,7 @@ Rectangle {
                 background:Rectangle{color:menuSurface;border.color:menuEdge;radius:12}
                 onOpened:{picker.contentItem.parent.Accessible.name=picker.title;choices.currentIndex=Math.max(0,choices.model.indexOf(settings.value(row)));choices.forceActiveFocus()}
                 onClosed:if(owner)owner.forceActiveFocus()
-                contentItem:ListView{id:choices;clip:true;model:[null].concat(picker.row[3])
+                contentItem:ListView{id:choices;clip:true;model:[null].concat(settings.choicesFor(picker.row))
                     function choose(i){settings.apply(picker.row,model[i]);picker.close()}
                     Keys.onReturnPressed:choose(currentIndex)
                     Keys.onEnterPressed:choose(currentIndex)
