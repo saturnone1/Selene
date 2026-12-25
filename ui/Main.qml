@@ -107,7 +107,7 @@ Rectangle {
         contentItem:Column{spacing:12
             T{text:"Moonlight   "+buildId+"   /   "+(directMode?"Direct":"Default");font.pixelSize:24;font.weight:700}
             T{visible:!directMode;width:parent.width;wrapMode:Text.Wrap;font.weight:650;text:tx("위쪽 빠른 배치 · 오른쪽 칸 추가 · 왼쪽 소스")}
-            T{visible:!directMode;width:parent.width;wrapMode:Text.Wrap;color:muted;font.pixelSize:15;text:tx("버튼을 클릭하면 메뉴가 열립니다. 칸 이동 손잡이를 다른 칸에 놓으면 자리가 바뀝니다. 키보드는 손잡이에서 방향키로 고른 뒤 Enter로 교환합니다. 경계를 끌면 크기가 바뀝니다.")}
+            T{visible:!directMode;width:parent.width;wrapMode:Text.Wrap;color:muted;font.pixelSize:15;text:tx("가장자리 중앙에 마우스를 대고 손잡이를 클릭하면 메뉴가 열립니다. 각 칸 오른쪽 아래 모서리를 다른 칸으로 끌면 자리가 바뀝니다. 키보드는 손잡이에서 방향키로 고른 뒤 Enter로 교환합니다. 경계를 끌면 크기가 바뀝니다.")}
             T{visible:!directMode;width:parent.width;wrapMode:Text.Wrap;color:accent;text:tx("Ctrl+Alt+Space 로컬 조작 · 숫자 칸 선택 · Enter 확대/복귀 · Esc 닫기")}
             T{text:tx("메뉴 열기")+"    "+(doc.hostKey||"F12")+" + M    "+(doc.menuShortcut||"");color:accent}
             T{text:tx("전체 화면")+"    "+(doc.hostKey||"F12")+" + F    "+(doc.fullscreenShortcut||"");color:accent}
@@ -1411,6 +1411,7 @@ Rectangle {
         property alias repeatKeys:hit.repeatKeys
         property string accessibilityLabel:""
         property alias hitItem:hit
+        property bool fitLabel:false
         ToolTip.text:accessibilityLabel
         ToolTip.delay:hit.activeFocus?150:450
         ToolTip.visible:visible&&enabled&&!!accessibilityLabel&&!label&&hit.containsMouse
@@ -1432,7 +1433,9 @@ Rectangle {
             id: content; anchors.centerIn: parent; spacing:2*unit
             LayoutGlyph { kind: btn.shape; visible: !!btn.shape; ink: primary?app.ink:active?accent:buttonInk; anchors.verticalCenter: parent.verticalCenter }
             Icon { glyph: btn.glyph; visible: !!glyph; tone: primary?2:active?1:0; anchors.verticalCenter: parent.verticalCenter }
-            T { text: label; visible: !!label; color: primary?ink:active?accent:buttonInk; font.weight: 650; anchors.verticalCenter: parent.verticalCenter }
+            T { text: label; visible: !!label
+                width:btn.fitLabel?Math.min(implicitWidth,btn.width-16-(btn.shape||btn.glyph?32:0)):implicitWidth
+                elide:Text.ElideRight; color: primary?ink:active?accent:buttonInk; font.weight: 650; anchors.verticalCenter: parent.verticalCenter }
         }
         Hit { id: hit; objectName: btn.accessibilityLabel||label||({left:tx("이전 화면"),right:tx("다음 화면"),close:tx("입력 지우기")})[btn.glyph]||btn.glyph;Accessible.selected:btn.active; onPressed:btn.beginPress();onClicked: btn.tap() }
     }
@@ -2359,7 +2362,7 @@ Rectangle {
                     Btn{width:120;label:tx("시작");outlined:true;onTap:startEmpty()}
                 }
             }
-            T{objectName:"controlsHint";visible:!directMode;width:parent.width;wrapMode:Text.Wrap;lineHeight:1.35;color:muted;font.pixelSize:14;text:tx("위쪽 빠른 배치와 칸 추가, 왼쪽 소스를 클릭하세요. 칸 이동을 끌어 자리를 바꾸고 경계를 끌어 크기를 조절합니다. Ctrl+Alt+Space로 메뉴 열기 · F11 전체화면")}
+            T{objectName:"controlsHint";visible:!directMode;width:parent.width;wrapMode:Text.Wrap;lineHeight:1.35;color:muted;font.pixelSize:14;text:tx("가장자리 중앙의 손잡이를 클릭하세요. 위쪽은 빠른 배치, 왼쪽은 소스, 오른쪽은 칸 추가입니다. 칸 오른쪽 아래를 끌면 자리가 바뀌고 경계를 끌면 크기가 바뀝니다. Ctrl+Alt+Space로 메뉴 열기 · F11 전체화면")}
         }
         onVisibleChanged:if(visible)Qt.callLater(()=>(directMode?firstAddress:firstWeb).takeFocus())
     }
@@ -2463,19 +2466,19 @@ Rectangle {
             }
         }
     }
-    Item{
-        visible:stage&&contentOnly&&!capturedId&&!modalOpen&&menuKind===""
-        anchors.top:parent.top;anchors.horizontalCenter:parent.horizontalCenter;width:180;height:44;z:10
-        HoverHandler{id:showControls;blocking:false}
-        StageTab{visible:showControls.hovered;anchors.horizontalCenter:parent.horizontalCenter;title:tx("조작 표시");onClicked:contentOnly=false}
+    StageTab{
+        id:showControls;visible:stage&&contentOnly&&!capturedId&&!modalOpen&&menuKind===""
+        anchors.horizontalCenter:parent.horizontalCenter;z:10
+        title:tx("조작 표시");onClicked:contentOnly=false
     }
-    // Keep the hit rectangle stationary as its face lifts.
+    // Keep the hit area stationary and leave the content clear until hover or keyboard focus.
     component StageTab: MouseArea {
+        id:tab
         required property string title
         property string kind:""
-        property bool edgeHot:false
-        readonly property bool hot:containsMouse||activeFocus||pressed||edgeHot
-        width:caption.implicitWidth+32;height:38
+        readonly property bool vertical:kind==="source"||kind==="add"
+        readonly property bool hot:containsMouse||activeFocus||pressed
+        width:vertical?16:144;height:vertical?112:16
         hoverEnabled:true;cursorShape:Qt.PointingHandCursor
         activeFocusOnTab:true
         Accessible.role:Accessible.Button
@@ -2485,9 +2488,10 @@ Rectangle {
         Keys.onSpacePressed:clicked(null)
         onClicked:openMenu(kind)
         Rectangle {
-            x:2;y:parent.hot?1:Math.min(4,parent.height-height);width:parent.width-4;height:Math.min(31,parent.height-2);radius:Math.min(9,height/2)
-            color:parent.hot?lime:"#ed202528";border.color:parent.hot?"#f0ffd7":"#879097"
-            T{id:caption;anchors.centerIn:parent;text:parent.parent.title;font.pixelSize:14;font.weight:680;color:parent.parent.hot?"#131910":"#ffffff"}
+            anchors.centerIn:parent;visible:tab.hot
+            width:tab.vertical?6:Math.max(1,Math.min(76,tab.width-4))
+            height:tab.vertical?64:Math.min(6,tab.height)
+            radius:3;color:tab.pressed?"white":lime;border.color:"#202528"
         }
     }
     Item{id:edgeZones;objectName:"edgeZones";anchors.fill:parent;z:10
@@ -2510,26 +2514,12 @@ Rectangle {
             sourceId=a;destId=b
             if(!commit()){sourceId="";destId=""}
         }
-        MouseArea{
-            id:topLine;anchors.horizontalCenter:parent.horizontalCenter;width:Math.min(parent.width*.5,420);height:6
-            hoverEnabled:true;cursorShape:Qt.PointingHandCursor;visible:!edgeZones.origin;onClicked:openMenu("layout")
-            Rectangle{anchors.fill:parent;radius:3;color:lime;visible:parent.containsMouse}
-        }
-        MouseArea{
-            id:leftLine;anchors.verticalCenter:parent.verticalCenter;height:Math.min(parent.height*.5,420);width:6
-            hoverEnabled:true;cursorShape:Qt.PointingHandCursor;visible:!edgeZones.origin;onClicked:openMenu("source")
-            Rectangle{anchors.fill:parent;radius:3;color:lime;visible:parent.containsMouse}
-        }
-        StageTab{objectName:"topGrab";edgeHot:topLine.containsMouse;anchors.horizontalCenter:parent.horizontalCenter
-            y:stageSeams.reduce((offset,s)=>!s.horiz&&s.pos/dpr<height+6&&s.from/dpr<=parent.width/2+width/2&&s.to/dpr>=parent.width/2-width/2?Math.max(offset,s.pos/dpr+6):offset,0)
-            kind:"layout";title:tx("빠른 배치")+"  ▾";visible:!edgeZones.origin}
-        // Keep both the centre marker and its resize hit area clear.
-        StageTab{objectName:"leftGrab";edgeHot:leftLine.containsMouse
-            x:stageSeams.reduce((offset,s)=>s.horiz&&s.pos/dpr<width+8&&s.from/dpr<=parent.height/2+24&&s.to/dpr>=parent.height/2-24?Math.max(offset,s.pos/dpr+8):offset,0)
-            y:(parent.height-height)/2-(stageSeams.some(s=>!s.horiz&&s.from/dpr<x+width&&Math.abs(s.pos/dpr-parent.height/2)<height/2+6)?48:0)
-            kind:"source";title:tx("소스")+"  ›";visible:!edgeZones.origin}
-        StageTab{objectName:"addGrab";anchors.right:parent.right;kind:"add";title:"+  "+tx("칸 추가");visible:!edgeZones.origin}
-        readonly property bool docked:stageCells.some(c=>Math.min(c.r-c.l,c.b-c.t)/dpr<34)
+        StageTab{objectName:"topGrab";anchors.horizontalCenter:parent.horizontalCenter
+            kind:"layout";title:tx("빠른 배치");visible:!edgeZones.origin}
+        StageTab{objectName:"leftGrab";anchors.verticalCenter:parent.verticalCenter
+            kind:"source";title:tx("소스");visible:!edgeZones.origin}
+        StageTab{objectName:"addGrab";anchors.right:parent.right;anchors.verticalCenter:parent.verticalCenter
+            kind:"add";title:tx("칸 추가");visible:!edgeZones.origin}
         Repeater{model:edgeZones.visible&&stageCells.length>1?stageCells:[]
             delegate:Item{
                 id:tileHandle
@@ -2542,22 +2532,16 @@ Rectangle {
                 width:(modelData.r-modelData.l)/dpr;height:(modelData.b-modelData.t)/dpr
                 Rectangle{
                     anchors.fill:parent;anchors.margins:2
-                    visible:tileHandle.source||tileHandle.target||grip.hot
+                    visible:tileHandle.source||tileHandle.target
                     color:tileHandle.target?"#42bcfa52":tileHandle.source?"#44212729":"transparent"
                     border.width:3;border.color:tileHandle.source?"white":lime
                 }
                 StageTab{
-                    id:grip;objectName:"move-"+tileHandle.pid
-                    readonly property bool compact:parent.width<110||parent.height<86
-                    readonly property bool dock:edgeZones.docked
-                    // When even a small grip cannot fit, offer numbered handles in screen order.
-                    x:dock?(app.width-stageCells.length*66)/2+tileHandle.index*66-parent.x:
-                        (parent.width-width)*(parent.height<86&&parent.width>240?0.25:0.5)
-                    y:dock?app.height-48-parent.y:parent.height-height-Math.min(6,(parent.height-height)/2)
-                    width:dock?64:Math.min(compact?42:96,Math.max(24,parent.width-12))
-                    height:dock?38:Math.min(38,Math.max(20,parent.height-12))
-                    Accessible.name:tx("칸 이동")+" "+(tileHandle.index+1)
-                    title:dock?"✥  "+(tileHandle.index+1):compact?"✥":tileHandle.target?tx("여기 놓기"):tileHandle.source?tx("이동 중"):"✥  "+tx("칸 이동")
+                    objectName:"move-"+tileHandle.pid
+                    width:Math.min(38,parent.width-2*anchors.margins);height:Math.min(24,parent.height-2*anchors.margins)
+                    anchors.right:parent.right;anchors.bottom:parent.bottom
+                    anchors.margins:Math.min(6,parent.width/4,parent.height/4)
+                    title:tx("칸 이동")+" "+(tileHandle.index+1)
                     cursorShape:pressed?Qt.ClosedHandCursor:Qt.OpenHandCursor
                     preventStealing:true
                     property point start
@@ -2647,9 +2631,10 @@ Rectangle {
                 readonly property bool lit:seamLayer.hot.some(h=>h.horiz===s.horiz&&h.pos===s.pos&&h.from===s.from&&h.to===s.to)
                 x:s.horiz?s.pos/dpr-width/2:(s.from+s.to)/2/dpr-width/2
                 y:s.horiz?(s.from+s.to)/2/dpr-height/2:s.pos/dpr-height/2
-                width:s.horiz?6:lit?(s.to-s.from)/dpr:42
-                height:s.horiz?lit?(s.to-s.from)/dpr:42:6
-                radius:3;color:lit?lime:"#c2cbd0";border.color:"#252a2e"
+                visible:lit
+                width:s.horiz?4:(s.to-s.from)/dpr
+                height:s.horiz?(s.to-s.from)/dpr:4
+                radius:2;color:lime;border.color:"#252a2e"
             }
         }
         HoverHandler{blocking:false;onPointChanged:seamLayer.track(point.position);onHoveredChanged:if(!hovered&&!seamLayer.dragging)seamLayer.reset()}
@@ -2725,36 +2710,63 @@ Rectangle {
         }
         Rectangle{
             id:layoutPanel;objectName:"layoutPanel";visible:menuKind==="layout"||menuKind==="keep"
-            x:(parent.width-width)/2;y:10;width:Math.min(parent.width-20,800);height:layoutCol.height+28
+            x:(parent.width-width)/2;y:10;width:Math.min(parent.width-20,888);height:layoutCol.height+36
             radius:14;color:menuSurface;border.color:menuEdge
             onVisibleChanged:if(visible&&app.motion>0)panelIn.restart()
             NumberAnimation{id:panelIn;target:layoutPanel;property:"opacity";from:0;to:1;duration:app.motion;easing.type:Easing.OutCubic}
             MouseArea{anchors.fill:parent;acceptedButtons:Qt.AllButtons;onWheel:w=>w.accepted=true}
             Column{
-                id:layoutCol;x:14;y:14;width:parent.width-28;spacing:10
+                id:layoutCol;x:18;y:18;width:parent.width-36;spacing:12
                 Item{width:parent.width;height:targetSize
                     Icon{id:menuMoon;glyph:"moon";tone:1;width:28;anchors.verticalCenter:parent.verticalCenter}
                     T{id:menuTitle;anchors.left:menuMoon.right;anchors.leftMargin:10;anchors.verticalCenter:parent.verticalCenter;font.weight:700;text:menuKind==="keep"?tx("남길 칸 선택"):tx("빠른 배치")}
                     T{objectName:"inputLine";anchors.left:menuTitle.right;anchors.leftMargin:16;anchors.right:parent.right;anchors.verticalCenter:parent.verticalCenter;horizontalAlignment:Text.AlignRight;elide:Text.ElideMiddle;color:app.active?accent:muted;font.pixelSize:15;text:inputLine()}
                 }
-                Flow{
-                    width:parent.width;spacing:6;visible:menuKind==="layout"
-                    Repeater{model:[["single","단일"],["lr","좌우"],["tb","상하"],["big","큰 칸 + 2"],["four","4칸"]]
-                        Btn{shape:modelData[0];label:tx(modelData[1]);outlined:true;active:!zoomId&&layoutKind()===modelData[0];accessibilityLabel:tx("배치")+" "+tx(modelData[1]);onTap:applyPreset(modelData[0])}
-                    }
-                    Btn{label:tx("이전 배치");glyph:"reset";enabled:!!undo;onTap:{undoLayout();closeMenu()}}
-                    Btn{label:isFull?tx("창 모드"):tx("전체화면");glyph:"screen";onTap:{closeMenu();isFull=!isFull;bridge.window(isFull?"fullscreen":"windowed")}}
-                    Btn{label:contentOnly?tx("조작 표시"):tx("화면만 보기");onTap:{contentOnly=!contentOnly;closeMenu()}}
-                    Btn{label:tx("편집");glyph:"plan";onTap:{closeMenu(false);page=3}}
-                    Btn{label:tx("소스");glyph:"devices";onTap:openMenu("source")}
+                Rectangle{width:parent.width;height:1;color:menuEdge;visible:menuKind==="layout"}
+                component QuickGrid: Item {
+                    id:group
+                    required property string heading
+                    property int tracks:5
+                    default property alias buttons:matrix.data
+                    width:parent.width;height:matrix.implicitHeight
+                    visible:menuKind==="layout"
+                    children:[
+                        T{width:96;height:targetSize;verticalAlignment:Text.AlignVCenter
+                            text:group.heading;color:muted;font.pixelSize:14;font.weight:650;elide:Text.ElideRight},
+                        Grid{
+                            id:matrix
+                            readonly property real cellWidth:(width-spacing*(columns-1))/columns
+                            anchors.right:parent.right;width:parent.width-104;columns:group.tracks;spacing:8
+                        }
+                    ]
                 }
-                Flow{
-                    width:parent.width;spacing:6;visible:menuKind==="layout"&&cells.length>1
-                    T{height:targetSize;verticalAlignment:Text.AlignVCenter;color:muted;text:tx("한 칸 크게")+"  "}
-                    Repeater{id:zoomChips;model:menuKind==="layout"?cells:[]
-                        Btn{label:chipName(modelData.id);accessibilityLabel:(zoomId===modelData.id?tx("분할 복귀 ")+" ":tx("확대 "))+commandName(modelData.id,true);outlined:true;active:zoomId===modelData.id;glyph:isWeb(modelData.id)?"network":"devices";onTap:toggleZoom(modelData.id)}
+                component QuickButton: Btn {
+                    width:parent.cellWidth;radius:9;fitLabel:true;outlined:true
+                    border.color:active?accent:menuEdge
+                    ToolTip.text:accessibilityLabel||label
+                    ToolTip.visible:visible&&hitItem.containsMouse
+                }
+                QuickGrid{
+                    heading:tx("배치")
+                    Repeater{model:[["single","단일"],["lr","좌우"],["tb","상하"],["big","큰 칸 + 2"],["four","4칸"]]
+                        QuickButton{shape:modelData[0];label:tx(modelData[1]);active:!zoomId&&layoutKind()===modelData[0];accessibilityLabel:tx("배치")+" "+label;onTap:applyPreset(modelData[0])}
                     }
-                    Btn{visible:!!zoomId;label:tx("분할 복귀");primary:true;onTap:toggleZoom(zoomId)}
+                }
+                QuickGrid{
+                    heading:tx("배치 도구")
+                    QuickButton{label:tx("이전 배치");glyph:"reset";enabled:!!undo;onTap:{undoLayout();closeMenu()}}
+                    QuickButton{label:isFull?tx("창 모드"):tx("전체화면");glyph:"screen";onTap:{closeMenu();isFull=!isFull;bridge.window(isFull?"fullscreen":"windowed")}}
+                    QuickButton{label:contentOnly?tx("조작 표시"):tx("화면만 보기");onTap:{contentOnly=!contentOnly;closeMenu()}}
+                    QuickButton{label:tx("편집");glyph:"plan";onTap:{closeMenu(false);page=3}}
+                    QuickButton{label:tx("소스");glyph:"devices";onTap:openMenu("source")}
+                }
+                QuickGrid{
+                    heading:tx("한 칸 크게");tracks:Math.min(4,Math.max(1,cells.length))
+                    visible:menuKind==="layout"&&cells.length>1
+                    Repeater{id:zoomChips;model:menuKind==="layout"?cells:[]
+                        QuickButton{label:chipName(modelData.id);accessibilityLabel:(zoomId===modelData.id?tx("분할 복귀 ")+" ":tx("확대 "))+commandName(modelData.id,true);active:zoomId===modelData.id;glyph:isWeb(modelData.id)?"network":"devices";onTap:toggleZoom(modelData.id)}
+                    }
+                    QuickButton{visible:!!zoomId;label:tx("분할 복귀");primary:true;onTap:toggleZoom(zoomId)}
                 }
                 T{visible:menuKind==="keep";width:parent.width;wrapMode:Text.Wrap;color:muted;text:tx("남길 ")+keepTarget+tx("칸을 고르세요. 나머지는 숨김 목록으로 이동하며 연결은 유지됩니다.")}
                 Flow{
