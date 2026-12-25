@@ -3,6 +3,7 @@
   "libraries": [
     "advapi32.dll",
     "authz.dll",
+    "avicap32.dll",
     "avrt.dll",
     "bcrypt.dll",
     "cfgmgr32.dll",

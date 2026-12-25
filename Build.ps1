@@ -1,4 +1,4 @@
-param([switch]$StageOnly,[switch]$Finalize,[string]$EngineBin='engine/bin',[switch]$SkipEngine,[switch]$Dev,[string]$Id=("151-"+(Get-Date -Format yyyyMMdd-HHmmss)))
+param([switch]$StageOnly,[switch]$Finalize,[string]$EngineBin='engine/bin',[string]$FFmpegDir=$EngineBin,[switch]$SkipEngine,[switch]$Dev,[string]$Id=("151-"+(Get-Date -Format yyyyMMdd-HHmmss)))
 $ErrorActionPreference='Stop'
 $priorPath=$env:PATH
 $priorHash=$env:PYTHONHASHSEED
@@ -9,14 +9,16 @@ try {
     $stage="$PSScriptRoot\.staging\$Id"
     $dest="$PSScriptRoot\builds\$Id"
     if (Test-Path -LiteralPath $dest) {throw 'Build already exists'}
+    $python="$PSScriptRoot\.venv\Scripts\python.exe"
     if (!$Finalize) {
         if (!(Test-Path .venv/Scripts/python.exe)) { python -m venv .venv }
-        $python="$PSScriptRoot\.venv\Scripts\python.exe"
         & $python -m pip install --index-url https://pypi.org/simple -r ui/requirements.txt
         if ($LASTEXITCODE) {throw 'Python dependencies failed'}
         if (!$SkipEngine) { & ./engine/Build.ps1; Set-Location $PSScriptRoot }
         if (!(Test-Path "$EngineBin/moon151.dll")) {throw 'Missing moon151.dll'}
         if ($Dev) {return}
+        & $python scripts/ffmpeg_runtime.py $FFmpegDir
+        if ($LASTEXITCODE) {throw 'Supply the pinned x64 FFmpeg runtime with -FFmpegDir'}
         if (Test-Path $stage) {throw 'Staging folder already exists'}
         $env:PATH="$PSScriptRoot\.venv\Scripts;$env:SystemRoot\System32;$env:SystemRoot"
         $env:PYTHONHASHSEED="0"
@@ -25,6 +27,8 @@ try {
         if ($LASTEXITCODE) {throw 'Packaging failed'}
         $bin="$stage\Moonlight"
         Copy-Item "$EngineBin/*" $bin -Recurse
+        & $python scripts/ffmpeg_runtime.py $bin --source $FFmpegDir
+        if ($LASTEXITCODE) {throw 'FFmpeg staging failed'}
         Copy-Item ui/*.qml,ui/assets $bin -Recurse
         Copy-Item *.cmd $bin
         Set-Content "$bin/build-id.txt" $Id -Encoding ascii
@@ -32,6 +36,9 @@ try {
     }
     if ((Resolve-Path -LiteralPath $stage).Path -ne $stage -or [IO.Path]::GetFullPath($dest) -ne $dest) {throw 'Unexpected build path'}
     if ((Get-Content "$stage/Moonlight/build-id.txt") -ne $Id) {throw 'Stage ID mismatch'}
+    if (!(Test-Path $python)) { $python='python' }
+    & $python scripts/ffmpeg_runtime.py "$stage/Moonlight"
+    if ($LASTEXITCODE) {throw 'Invalid staged FFmpeg runtime'}
     New-Item -ItemType Directory -Force -Path "$PSScriptRoot/builds" | Out-Null
     Move-Item -LiteralPath $stage -Destination $dest
     $bin="$dest\Moonlight"

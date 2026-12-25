@@ -1,6 +1,7 @@
 """Exercise fresh staging and portable dependency resolution without building/installing MSI."""
 from pathlib import Path
 import importlib.util
+import hashlib
 import os
 import shutil
 import tempfile
@@ -19,6 +20,38 @@ class StagingTests(unittest.TestCase):
         patch=mock.patch.object(installer,'STAGE',self.stage);patch.start();self.addCleanup(patch.stop)
     def populate(self, product, target):
         shutil.copytree(self.source,target,dirs_exist_ok=True)
+    def test_workspace_rejects_missing_or_modified_decoder_before_replacing_stage(self):
+        previous = self.stage / 'Moonlight'
+        previous.mkdir(parents=True)
+        marker = previous / 'previous'
+        marker.touch()
+        files = installer.ffmpeg.FILES
+        hashes = {name: hashlib.sha256(name.encode()).hexdigest() for name in files}
+        for name in files:
+            (self.source / name).write_bytes(name.encode())
+        with mock.patch.object(installer, 'MOONLIGHT_DIR', self.source), \
+             mock.patch.object(installer.ffmpeg, 'FILES', hashes):
+            for name in files:
+                path = self.source / name
+                path.unlink()
+                with self.subTest(name=name), self.assertRaisesRegex(RuntimeError, name):
+                    installer.stage('Moonlight')
+                path.write_bytes(name.encode())
+            (self.source / 'ffmpeg.exe').write_bytes(b'corrupt')
+            with self.assertRaisesRegex(RuntimeError, 'ffmpeg.exe'):
+                installer.stage('Moonlight')
+        self.assertTrue(marker.exists())
+
+    def test_decoder_staging_rejects_conflicting_qt_library(self):
+        self.stage.mkdir()
+        dll = 'avcodec-62.dll'
+        (self.source / dll).write_bytes(b'expected')
+        (self.stage / dll).write_bytes(b'other')
+        with mock.patch.object(installer.ffmpeg, 'FILES', {dll: hashlib.sha256(b'expected').hexdigest()}):
+            with self.assertRaisesRegex(RuntimeError, 'Conflicting'):
+                installer.ffmpeg.stage(self.source, self.stage, no_replace=True)
+        self.assertEqual((self.stage / dll).read_bytes(), b'other')
+
     def test_removed_file_is_not_reharvested_on_same_version_rebuild(self):
         (self.source/'obsolete.dll').write_bytes(pe());(self.source/'retained.dll').write_bytes(pe())
         with mock.patch.object(installer,'populate_payload',side_effect=self.populate):

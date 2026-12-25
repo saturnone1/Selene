@@ -17,7 +17,12 @@ import sys
 import uuid
 import xml.etree.ElementTree as ET
 
-ROOT = Path(__file__).resolve().parents[2]
+REPO = Path(__file__).resolve().parents[1]
+ROOT = REPO.parent
+MOONLIGHT_DIR = REPO / 'dist'
+spec = importlib.util.spec_from_file_location('ffmpeg_runtime', REPO / 'scripts/ffmpeg_runtime.py')
+ffmpeg = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(ffmpeg)
 VERSION = ''
 CRT_DIR = QT_DIR = RUNTIME_LICENSE_DIR = None
 RUNTIME_DIRS = []
@@ -120,6 +125,7 @@ def complete_dependencies(product, payload):
 def validate_payload(product, payload):
     validator = runtime_validator()
     if product == 'Moonlight':
+        ffmpeg.verify(payload)
         validator.validate_runtime(payload)
         return
     required = ['platforms/qwindows.dll', 'sunshine.exe', 'tools/sunshinesvc.exe', 'assets/web/index.html', 'Open-Sunshine-Settings.ps1']
@@ -151,7 +157,25 @@ def stage(product):
         if scratch.exists(): remove_stage(scratch)
 
 
+def stage_workspace(source, target):
+    # Keep profiles, screenshots and logs out of the installer.
+    ffmpeg.stage(source, target)
+    for name in ('_internal', 'assets'):
+        copytree(source / name, target / name)
+    for name in ('Moonlight.exe', 'moon151.dll', 'moon151-cli.exe', 'build-id.txt',
+                 'libcrypto-3-x64.dll', 'libssl-3-x64.dll', 'libopus-0.dll',
+                 'Main.qml', 'Shell.qml', 'Web.qml', 'Default.cmd', 'Direct.cmd', 'Moonlight.cmd'):
+        shutil.copy2(source / name, target / name)
+    for file in source.glob('LICENSE-*.txt'):
+        shutil.copy2(file, target / file.name)
+    shutil.copy2(source / '_internal/VCRUNTIME140.dll', target / 'VCRUNTIME140.dll')
+    ffmpeg.verify(target)
+
+
 def populate_payload(product, target):
+    if product == 'Moonlight' and QT_DIR is None:
+        stage_workspace(MOONLIGHT_DIR, target)
+        return
     source = ROOT / 'dist' / product
     # Explicit payload roots exclude profiles, caches, logs, crash dumps and tools.
     folders = ['generic', 'iconengines', 'imageformats', 'networkinformation', 'platforms', 'styles', 'tls']
@@ -164,6 +188,7 @@ def populate_payload(product, target):
     exe = 'Moonlight.exe' if product == 'Moonlight' else 'sunshine.exe'
     shutil.copy2(source / exe, target / exe)
     if product == 'Moonlight':
+        ffmpeg.stage(source, target)
         shutil.copy2(source / 'gamecontrollerdb.txt', target / 'gamecontrollerdb.txt')
         crt = crt_directory()
         for file in crt.glob('*.dll'):
@@ -227,7 +252,8 @@ def build(product):
     os_version = add(package, 'Property', Id='WINDOWS_MAJOR_VERSION')
     add(os_version, 'RegistrySearch', Id='FindWindowsVersion', Root='HKLM', Key=r'SOFTWARE\Microsoft\Windows NT\CurrentVersion', Name='CurrentMajorVersionNumber', Type='raw', Bitness='always64')
     add(package, 'Launch', Condition='Installed OR (VersionNT64 AND WINDOWS_MAJOR_VERSION)', Message='Windows 10/11 x64 is required.')
-    add(package, 'Icon', Id='AppIcon', SourceFile=str(ROOT / product / ('sunshine.ico' if sunshine else 'app/moonlight.ico')))
+    repo = ROOT / product if sunshine else REPO
+    add(package, 'Icon', Id='AppIcon', SourceFile=str(repo / ('sunshine.ico' if sunshine else 'app/moonlight.ico')))
     add(package, 'Property', Id='ARPPRODUCTICON', Value='AppIcon')
     saved_directory = add(package, 'Property', Id='INSTALLFOLDER', Secure='yes')
     add(saved_directory, 'RegistrySearch', Id='FindInstallDirectory', Root='HKLM',
@@ -276,11 +302,11 @@ def build(product):
     shortcuts = add(install, 'Component', Id='Shortcuts', Guid=str(uuid.uuid5(uuid.UUID(code), 'shortcuts')), Bitness='always64')
     add(shortcuts, 'Shortcut', Id='StartMenuShortcut', Directory='ProgramMenuFolder', Name=product + (' 설정' if sunshine else ' 작업 공간'),
         Target='[System64Folder]WindowsPowerShell\\v1.0\\powershell.exe' if sunshine else '[#' + mainid + ']', WorkingDirectory='INSTALLFOLDER',
-        Arguments='-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File "[INSTALLFOLDER]Open-Sunshine-Settings.ps1"' if sunshine else 'workspace')
+        Arguments='-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File "[INSTALLFOLDER]Open-Sunshine-Settings.ps1"' if sunshine else ('workspace' if QT_DIR else '--mode default --offline-start'))
     add(shortcuts, 'RegistryValue', Root='HKLM', Key='Software\\StreamingWorkspace\\' + product, Name='InstallDir', Value='[INSTALLFOLDER]', Type='string', KeyPath='yes')
     add(feature, 'ComponentRef', Id='Shortcuts')
     rtf = STAGE / (product + '-license.rtf')
-    text = (ROOT / product / 'LICENSE').read_text(encoding='utf-8')
+    text = (repo / 'LICENSE').read_text(encoding='utf-8')
     rtf.write_text('{\\rtf1\\ansi ' + text.replace('\\', '\\\\').replace('{', '\\{').replace('}', '\\}').replace('\n', '\\par\n') + '}', encoding='ascii', errors='replace')
     add(package, 'WixVariable', Id='WixUILicenseRtf', Value=str(rtf))
     ET.SubElement(package, '{' + UI + '}WixUI', {'Id': 'WixUI_InstallDir', 'InstallDirectory': 'INSTALLFOLDER'})
@@ -298,11 +324,15 @@ def build(product):
 </WixLocalization>''', encoding='utf-8')
     OUT.mkdir(parents=True, exist_ok=True)
     extensions = ROOT / '.build-tools/wix-ext'
+    msi = OUT / f'{product}-{VERSION}-windows-x64.msi'
     subprocess.run([str(WIX), 'build', str(source), '-arch', 'x64', '-culture', 'ko-KR', '-loc', str(localization),
                     '-cc', str(ROOT / '.build-tools/installer-cab-cache' / product),
                     '-ext', str(extensions / 'wixtoolset.ui.wixext/wixext4/WixToolset.UI.wixext.dll'),
                     '-ext', str(extensions / 'wixtoolset.firewall.wixext/wixext4/WixToolset.Firewall.wixext.dll'),
-                    '-o', str(OUT / f'{product}-{VERSION}-windows-x64.msi')], check=True)
+                    '-o', str(msi)], check=True)
+    if not sunshine:
+        subprocess.run(['powershell.exe', '-NoProfile', '-File', str(REPO / 'scripts/Test-MoonlightMsi.ps1'),
+                        str(msi)], check=True)
     manifest = {f.relative_to(payload).as_posix(): hashlib.sha256(f.read_bytes()).hexdigest() for f in payload.rglob('*') if f.is_file() and f.name != 'Sunshine Settings.url'}
     (OUT / (product + '-payload.json')).write_text(json.dumps(manifest, indent=2), encoding='utf-8')
 
@@ -314,12 +344,15 @@ if __name__ == '__main__':
     parser.add_argument('--workspace-root', type=Path, default=ROOT)
     parser.add_argument('--wix', type=Path)
     parser.add_argument('--crt-dir', type=Path)
-    parser.add_argument('--qt-dir', type=Path)
+    parser.add_argument('--qt-dir', type=Path, help='Package the legacy Qt client under workspace dist/Moonlight')
+    parser.add_argument('--moonlight-dir', type=Path, default=MOONLIGHT_DIR,
+                        help='PyInstaller release folder (default: repository dist)')
     parser.add_argument('--runtime-dir', action='append', type=Path, default=[])
     parser.add_argument('--runtime-license-dir', type=Path)
     args = parser.parse_args()
     if not re.fullmatch(r'\d+\.\d+\.\d+', args.version) or any(value > maximum for value, maximum in zip(map(int, args.version.split('.')), (255, 255, 65535))):
         parser.error('Version must be major.minor.build within MSI version limits')
+    MOONLIGHT_DIR = args.moonlight_dir.resolve()
     ROOT = args.workspace_root.resolve()
     WIX = args.wix or ROOT / '.build-tools/wix4/wix.exe'
     VERSION = args.version

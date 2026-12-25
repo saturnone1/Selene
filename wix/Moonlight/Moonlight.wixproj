@@ -15,6 +15,12 @@
   <PropertyGroup Condition="$(SIGN)!=''">
     <SignOutput>true</SignOutput>
   </PropertyGroup>
+  <Target Name="StageFFmpeg" BeforeTargets="CoreCompile" Condition="'$(Platform)' == 'x64'">
+    <PropertyGroup>
+      <FFmpegDir Condition="'$(FFmpegDir)' == ''">$(MSBuildProjectDirectory)\..\..\dist</FFmpegDir>
+    </PropertyGroup>
+    <Exec Command='python "$(MSBuildProjectDirectory)\..\..\scripts\ffmpeg_runtime.py" "$(DEPLOY_FOLDER)" --source "$(FFmpegDir)" --no-replace' />
+  </Target>
   <Target Name="SignMsi">
     <Exec Command='signtool.exe sign $(SIGNTOOL_PARAMS) %(SignMsi.FullPath)' />
   </Target>

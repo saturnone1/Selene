@@ -15,6 +15,9 @@
   <PropertyGroup Condition="$(SIGN)!=''">
     <SignOutput>true</SignOutput>
   </PropertyGroup>
+  <Target Name="ValidateX64Msi" BeforeTargets="CoreCompile">
+    <Exec Command='powershell.exe -NoProfile -File "$(MSBuildProjectDirectory)\..\..\scripts\Test-MoonlightMsi.ps1" "$(BUILD_ROOT)\build-x64-$(BUILD_CONFIG)\Moonlight.msi"' />
+  </Target>
   <Target Name="SignBundleEngine">
     <Exec Command='signtool.exe sign $(SIGNTOOL_PARAMS) %(SignBundleEngine.FullPath)' />
   </Target>

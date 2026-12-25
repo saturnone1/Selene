@@ -184,11 +184,22 @@ and plugin, including the VC++ runtime. The configurable
 validation does not assume that the packaging computer's installed DLLs exist
 on the target.
 
+The x64 workspace client needs the MSVC shared FFmpeg 8.1.2 release from
+Moonlight 151-r26. Keep the executable, seven DLLs and license listed in
+`scripts/ffmpeg-8.1.2-x64.json` together. Supply this directory to
+`Build.ps1 -FFmpegDir <directory>` (default `engine/bin`). Staging and
+finalization check every SHA-256. To repair a release from a verified copy,
+run `python scripts/ffmpeg_runtime.py dist --source <directory>`.
+
 Use `python scripts/build-windows-installers.py <major.minor.build> Moonlight Sunshine`
 from a workspace containing both projects and their `dist` payloads. Each product
 is staged in a fresh temporary directory and validated before replacing its
 previous staging directory, so removed files cannot leak into a rebuilt MSI.
-Qt and compiler runtimes are discovered from configured toolchain metadata.
+Moonlight defaults to this repository's `dist`. Pass `--moonlight-dir builds/<id>/Moonlight`
+to package a finalized workspace build directly. The legacy Qt MSI path is
+selected by `--qt-dir` and reads the workspace's `dist/Moonlight`. The separate
+WiX x64 project stages FFmpeg from repository `dist` or the MSBuild property
+`FFmpegDir`. The bundle checks the x64 MSI before embedding it.
 Use `--qt-dir`, `--crt-dir`, repeatable `--runtime-dir`, `--runtime-license-dir`,
 `--workspace-root` and `--wix` to select another build environment explicitly.
 Missing dependencies stop packaging rather than being silently omitted.
