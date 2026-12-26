@@ -20,7 +20,7 @@ public:
         connect(&m_Launcher,&CliStartStream::Launcher::sessionCreated,this,[this](const QString&,Session* session){
             connect(session,&Session::displayLaunchError,this,[this](const QString& error){m_Error=error;qCritical().noquote()<<"Workspace error:"<<error;});
             connect(session,&Session::stageFailed,this,[this](const QString& stage,int code,const QString&){m_Error=tr("%1 연결 실패 (코드 %2)").arg(stage).arg(code);qCritical().noquote()<<"Workspace error:"<<m_Error;});
-            connect(session,&Session::readyForDeletion,this,[this,session]{session->deleteLater();QCoreApplication::exit(m_Error.isEmpty()?0:1);});
+            connect(session,&Session::sessionFinished,this,[this,session](int){session->deleteLater();QCoreApplication::exit(m_Error.isEmpty()?0:1);});
             QTimer::singleShot(0,this,[this,session]{
                 if(!session->initialize(&m_Window)) {
                     session->deleteLater();fail(m_Error.isEmpty()?tr("스트리밍 초기화에 실패했습니다."):m_Error);return;
