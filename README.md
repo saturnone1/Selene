@@ -65,7 +65,7 @@ Each item below was checked against the source in this repository.
 - **Korean interface text** in the main window, settings and workspace, and bundled Pretendard and Noto Sans KR fonts
   (SIL OFL, `app/res/fonts/`).
 - **No update or Discord buttons** in the main window (`app/gui/main.qml`). The upstream main window has them.
-- **Windows packaging for offline machines.** `scripts/ffmpeg_runtime.py` checks the pinned FFmpeg 8.1.2 runtime files by
+- **Windows packaging for offline machines.** `scripts/ffmpeg_runtime.py` checks the pinned FFmpeg 9.1 runtime files by
   SHA-256, `scripts/validate-windows-runtime.py` checks the deployment folder for missing runtime DLLs, and
   `scripts/Test-MoonlightMsi.ps1` checks the built MSI. Whether the result works with no network at all has not been tested.
 - **A Rust crate in `engine/`** (`moonlight-workspace`, library `moon151` and a command-line tool) behind the `ui/` workspace.

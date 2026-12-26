@@ -46,7 +46,7 @@ class StagingTests(unittest.TestCase):
 
     def test_decoder_staging_rejects_conflicting_qt_library(self):
         self.stage.mkdir()
-        dll = 'avcodec-62.dll'
+        dll = 'avcodec-63.dll'
         (self.source / dll).write_bytes(b'expected')
         (self.stage / dll).write_bytes(b'other')
         with mock.patch.object(installer.ffmpeg, 'FILES', {dll: hashlib.sha256(b'expected').hexdigest()}):

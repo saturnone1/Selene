@@ -57,7 +57,7 @@ Moonlight 클라이언트(페어링, 호스트 검색, 하드웨어 영상 디�
   [docs/moonlight-readme.md](docs/moonlight-readme.md)에는 맞는 Sunshine 빌드가 필요하다고 적혀 있으나 여기서는 시험하지 못했습니다.
 - **한국어 화면 문구**(메인 창, 설정, 작업 공간)와 번들 Pretendard·Noto Sans KR 글꼴(SIL OFL, `app/res/fonts/`).
 - **메인 창에서 업데이트·Discord 버튼 제거**(`app/gui/main.qml`). 원본 메인 창에는 이 버튼들이 있습니다.
-- **인터넷 없는 PC용 Windows 패키징.** `scripts/ffmpeg_runtime.py`는 고정된 FFmpeg 8.1.2 런타임 파일을 SHA-256으로 검사하고,
+- **인터넷 없는 PC용 Windows 패키징.** `scripts/ffmpeg_runtime.py`는 고정된 FFmpeg 9.1 런타임 파일을 SHA-256으로 검사하고,
   `scripts/validate-windows-runtime.py`는 배포 폴더의 누락된 런타임 DLL을 검사하며, `scripts/Test-MoonlightMsi.ps1`은 만든 MSI를
   검사합니다. 네트워크가 완전히 없는 환경에서 동작하는지는 시험하지 않았습니다.
 - **`engine/`의 Rust 크레이트**(`moonlight-workspace`, 라이브러리 `moon151`과 명령줄 도구). `ui/` 작업 공간 뒤에서 동작하며 `Build.ps1`이

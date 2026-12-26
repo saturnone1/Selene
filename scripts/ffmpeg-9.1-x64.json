@@ -1,0 +1,9 @@
+{
+  "avcodec-63.dll": "681905e093c7b9e801b8f52795f4108f155f86415375c58c0caeed880fd6140d",
+  "avformat-63.dll": "600b1b25ce3b7acff0b202807b8cc2071eaf5969f08b850cf59ea4c412dd13bd",
+  "avutil-61.dll": "f3daa1854dc7234c9f821991cf65247c97aa10dd7321df05b809eb70ce7ee23a",
+  "dav1d.dll": "5898a1c09e046f44d0a948a344fcf58554f4aa2bff4c8926ea743a8ff282b9f9",
+  "ffmpeg.exe": "cea7d548c49a01a99be2bf3e6022ad5a93560e1d555aafd985edc9ae325223bc",
+  "LICENSE-FFmpeg.txt": "da7eabb7bafdf7d3ae5e9f223aa5bdc1eece45ac569dc21b3b037520b4464768",
+  "swscale-10.dll": "4536f09bda9bb56e2159c56da7494734ef80ce4e99e5f4d8b86f8cfc85be166a"
+}
