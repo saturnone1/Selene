@@ -187,6 +187,44 @@ class WorkspaceWindowTests : public QObject {
         m_Directory.reset();
         qunsetenv("MOONLIGHT_WORKSPACE_FILE");
     }
+    void unreadableWorkspace_data() {
+        QTest::addColumn<QByteArray>("contents");
+        QTest::newRow("malformed") << QByteArray("{");
+        QTest::newRow("invalid") << QByteArray("{}");
+        QTest::newRow("oversize") << QByteArray(1024 * 1024 + 1, ' ');
+    }
+    void unreadableWorkspace() {
+        QFETCH(QByteArray, contents);
+        const auto path = m_Window->m_FileName;
+        m_Window.reset();
+        QFile original(path);
+        QVERIFY(original.open(QIODevice::WriteOnly));
+        QCOMPARE(original.write(contents), qint64(contents.size()));
+        original.close();
+        m_Window = std::make_unique<WorkspaceWindow>(m_Manager.get(), StreamingPreferences::get(), nullptr);
+        m_Window->show();
+        settle();
+        QVERIFY(m_Window->m_Toast && m_Window->m_Toast->text().contains("백업"));
+        const auto backups = QDir(m_Directory->path()).entryList({"workspace.json.*.bak"}, QDir::Files);
+        QCOMPARE(backups.size(), 1);
+        QFile backup(m_Directory->filePath(backups.first()));
+        QVERIFY(backup.open(QIODevice::ReadOnly));
+        QCOMPARE(backup.readAll(), contents);
+        QVERIFY(!m_Window->writeState(m_Window->m_Applied));
+        m_Window->m_FileName = m_Directory->filePath("new.json");
+        QVERIFY(m_Window->writeState(m_Window->m_Applied));
+        QVERIFY(original.open(QIODevice::ReadOnly));
+        QCOMPARE(original.readAll(), contents);
+    }
+    void unreadableWorkspaceCannotBeBackedUp() {
+        m_Window.reset();
+        qputenv("MOONLIGHT_WORKSPACE_FILE", m_Directory->path().toUtf8());
+        m_Window = std::make_unique<WorkspaceWindow>(m_Manager.get(), StreamingPreferences::get(), nullptr);
+        settle();
+        QVERIFY(m_Window->m_Toast && m_Window->m_Toast->text().contains("백업하지 못해"));
+        QVERIFY(!m_Window->writeState(m_Window->m_Applied));
+        QVERIFY(QFileInfo(m_Directory->path()).isDir());
+    }
     void reviewNewPresetBecomesSelected() {
         auto original=m_Window->m_Draft;
         original["presets"]=QJsonArray{QJsonObject{{"id","existing"},{"name","Existing"},{"shortcut",""},
