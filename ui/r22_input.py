@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: GPL-3.0-only
+# Copyright (C) 2026 saturnone1 and contributors. Modifications to moonlight-stream/moonlight-qt (GPL-3.0).
 """r22 real Moonlight.exe + sunshine-host fixture: input target protection. usage via r22_priv.py: BUILD OUT PROFILE HOST EVENTS"""
 import os, sys, time, json, tempfile, re, ctypes as c
 from pathlib import Path

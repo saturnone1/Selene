@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-3.0-only
+// Copyright (C) 2026 saturnone1 and contributors. Modifications to moonlight-stream/moonlight-qt (GPL-3.0).
 //! HDR10 support shared by negotiation, control metadata and the decoded-picture path.
 //!
 //! The renderer is a 32-bit GDI DIB, so a 10-bit PQ/BT.2020 picture is converted to

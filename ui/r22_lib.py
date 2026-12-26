@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: GPL-3.0-only
+# Copyright (C) 2026 saturnone1 and contributors. Modifications to moonlight-stream/moonlight-qt (GPL-3.0).
 """r22 offscreen harness: packaged QML + engine against an isolated profile. Never touches the user desktop or clipboard.
 Import from ui/ (needs main.py beside it). boot(build, profile_dir, size=(960,640), mode='default') -> Ctx"""
 import os, sys, json, time

@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: GPL-3.0-only
+# Copyright (C) 2026 saturnone1 and contributors. Modifications to moonlight-stream/moonlight-qt (GPL-3.0).
 """Run a script on a private non-interactive Windows desktop with the real 'windows' Qt platform.
 usage: r22_desk.py SCRIPT [args...]"""
 import os, sys

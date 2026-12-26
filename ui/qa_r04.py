@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: GPL-3.0-only
+# Copyright (C) 2026 saturnone1 and contributors. Modifications to moonlight-stream/moonlight-qt (GPL-3.0).
 from desktop import Client,Path,tempfile,json,base,build,out,time,subprocess,os
 fixture=base/'engine/target/release/examples/advertise_loopback.exe'
 with subprocess.Popen([fixture],stdin=subprocess.PIPE,stdout=subprocess.PIPE,creationflags=subprocess.CREATE_NO_WINDOW) as pub:

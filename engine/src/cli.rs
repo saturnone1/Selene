@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-3.0-only
+// Copyright (C) 2026 saturnone1 and contributors. Modifications to moonlight-stream/moonlight-qt (GPL-3.0).
 //! Headless diagnostics only. All interactive modes belong to the Qt entry.
 use moonlight_workspace::{control, discovery};
 use std::path::PathBuf;

@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-3.0-only
+// Copyright (C) 2026 saturnone1 and contributors. Modifications to moonlight-stream/moonlight-qt (GPL-3.0).
 //! The editor retains its v1 in-memory contract. A distinct v2 file protects legacy clients.
 use super::{Result, V, json, load_version, staged, validate};
 use std::{

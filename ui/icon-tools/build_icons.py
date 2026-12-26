@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: GPL-3.0-only
+# Copyright (C) 2026 saturnone1 and contributors. Modifications to moonlight-stream/moonlight-qt (GPL-3.0).
 """Render the Moonlight/Sunshine icon family. usage: python build_icons.py   (needs PySide6)
 Writes transparent PNG-embedded ICOs (16 24 32 48 64 128 256) into ../assets/icon."""
 import struct, sys, hashlib

@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- SPDX-License-Identifier: GPL-3.0-only -->
+<!-- Selene icon: original artwork written for this fork (crescent moon on a dark disc). -->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#2b3568"/>
+      <stop offset="1" stop-color="#141a33"/>
+    </linearGradient>
+  </defs>
+  <circle cx="128" cy="128" r="128" fill="url(#bg)"/>
+  <path d="M 117.36 56.04 A 80 80 0 1 0 192.79 169.19 A 68 68 0 1 1 117.36 56.04 Z" fill="#e8ecff"/>
+  <circle cx="190" cy="74" r="6" fill="#e8ecff"/>
+  <circle cx="206" cy="108" r="3.5" fill="#e8ecff" opacity=".8"/>
+  <circle cx="176" cy="46" r="3" fill="#e8ecff" opacity=".7"/>
+</svg>

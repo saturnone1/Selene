@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: GPL-3.0-only
+# Copyright (C) 2026 saturnone1 and contributors. Modifications to moonlight-stream/moonlight-qt (GPL-3.0).
 """Add the Qt-specific navigation labels to the shipped per-language catalogs."""
 import json
 from pathlib import Path

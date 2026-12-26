@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: GPL-3.0-only
+# Copyright (C) 2026 saturnone1 and contributors. Modifications to moonlight-stream/moonlight-qt (GPL-3.0).
 """Measure F4 hit recipients without writing into the frozen baseline evidence."""
 import os,sys
 if sys.argv[1]=='151-r06':

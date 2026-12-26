@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: GPL-3.0-only
+# Copyright (C) 2026 saturnone1 and contributors. Modifications to moonlight-stream/moonlight-qt (GPL-3.0).
 import argparse
 import plain_clipboard
 from workspace import SessionLog
@@ -131,7 +133,7 @@ class Bridge(QObject):
             recovery = Path(tempfile.mkdtemp(dir=base,prefix="recovery-"))
             self.args.profile = str(recovery / "workspace.json")
             self.args.identity_dir = str(recovery / "identity")
-            self.view.setTitle(f"Moonlight · {version} / {self.args.mode} · {recovery.name}")
+            self.view.setTitle(f"Selene · {version} / {self.args.mode} · {recovery.name}")
         self.start()
 
     def load_runtime(self):
@@ -708,7 +710,7 @@ def run():
     app.setApplicationName("Moonlight")
     QFontDatabase.addApplicationFont(str(root / "assets/font.ttf"))
     view = QQuickView()
-    view.setTitle(f"Moonlight   ·   {version}   /   {args.mode}")
+    view.setTitle(f"Selene   ·   {version}   /   {args.mode}")
     view.setResizeMode(QQuickView.SizeRootObjectToView)
     bridge = Bridge(view, args)
     if not bridge.icon.isNull():

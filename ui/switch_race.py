@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: GPL-3.0-only
+# Copyright (C) 2026 saturnone1 and contributors. Modifications to moonlight-stream/moonlight-qt (GPL-3.0).
 """Live QML/DLL race checks. External changes are introduced only on a loopback fixture."""
 import os,sys,json,hashlib
 from pathlib import Path

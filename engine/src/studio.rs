@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-3.0-only
+// Copyright (C) 2026 saturnone1 and contributors. Modifications to moonlight-stream/moonlight-qt (GPL-3.0).
 //! Shared graphite studio for the standalone workspace and the hosted Iced surface.
 //! Video, overlays and pointer transforms all use one sample of Motion.
 use super::*;

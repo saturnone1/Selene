@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: GPL-3.0-only
+# Copyright (C) 2026 saturnone1 and contributors. Modifications to moonlight-stream/moonlight-qt (GPL-3.0).
 """UI toggle checks in an isolated test copy with no ffmpeg executable."""
 from desktop import *
 for mode in ['Default','Direct']:

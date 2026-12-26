@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: GPL-3.0-only
+# Copyright (C) 2026 saturnone1 and contributors. Modifications to moonlight-stream/moonlight-qt (GPL-3.0).
 """Execute the actual shipped coordinate functions with sub-pixel Qt scene origins."""
 import sys,json
 from pathlib import Path

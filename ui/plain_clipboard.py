@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: GPL-3.0-only
+# Copyright (C) 2026 saturnone1 and contributors. Modifications to moonlight-stream/moonlight-qt (GPL-3.0).
 """Explicit Windows plain Unicode transfers. Never log text or replace newer clipboard data."""
 import ctypes as c
 from contextlib import contextmanager

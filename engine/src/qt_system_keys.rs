@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-3.0-only
+// Copyright (C) 2026 saturnone1 and contributors. Modifications to moonlight-stream/moonlight-qt (GPL-3.0).
 //! Foreground-only Win and Alt+Tab routing using the shipped system_keys policy.
 //! The owner is a single foreground Qt HWND and one authenticated Player generation.
 //! Releasing the capture drops the only strong reference to the route.

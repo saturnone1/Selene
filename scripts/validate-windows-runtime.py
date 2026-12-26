@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: GPL-3.0-only
+# Copyright (C) 2026 saturnone1 and contributors. Modifications to moonlight-stream/moonlight-qt (GPL-3.0).
 """Inspect offline Windows payloads without loading their EXEs or DLLs."""
 from pathlib import Path
 import argparse

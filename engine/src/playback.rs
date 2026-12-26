@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-3.0-only
+// Copyright (C) 2026 saturnone1 and contributors. Modifications to moonlight-stream/moonlight-qt (GPL-3.0).
 //! A session's decoded picture and bounded WASAPI render queue belong to its pane.
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use std::{

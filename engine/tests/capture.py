@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: GPL-3.0-only
+# Copyright (C) 2026 saturnone1 and contributors. Modifications to moonlight-stream/moonlight-qt (GPL-3.0).
 """Capture only the client area of our disposable native window (Windows, Pillow)."""
 import ctypes as c
 from ctypes import wintypes as w

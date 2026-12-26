@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: GPL-3.0-only
+# Copyright (C) 2026 saturnone1 and contributors. Modifications to moonlight-stream/moonlight-qt (GPL-3.0).
 """Read MouseArea.held from unmodified packaged QML with a real test stream."""
 import os,json,time
 from types import SimpleNamespace

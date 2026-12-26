@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: GPL-3.0-only
+# Copyright (C) 2026 saturnone1 and contributors. Modifications to moonlight-stream/moonlight-qt (GPL-3.0).
 """Stage the FFmpeg 9.1 x64 runtime: moonlight-qt-deps v27 DLLs plus a pinned static ffmpeg.exe."""
 import argparse
 import hashlib

@@ -978,6 +978,10 @@ int main(int argc, char *argv[])
     app.setWindowIcon(QIcon(":/res/moonlight.svg"));
 #endif
 
+    // Selene is the display name of this fork. Window titles use it, while the
+    // application name set earlier is unchanged so settings and data paths still match.
+    QGuiApplication::setApplicationDisplayName("Selene");
+
     // This is necessary to show our icon correctly on Wayland
     app.setDesktopFileName("com.moonlight_stream.Moonlight");
     qputenv("SDL_VIDEO_WAYLAND_WMCLASS", "com.moonlight_stream.Moonlight");

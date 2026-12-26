@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: GPL-3.0-only
+# Copyright (C) 2026 saturnone1 and contributors. Modifications to moonlight-stream/moonlight-qt (GPL-3.0).
 """r23: PC capture -> web click -> web typing, and held-key release when the input target is hidden / local control opens.
 usage via r22_priv.py: BUILD OUT PROFILE HOST EVENTS  (offscreen QTest events, PC fixture host, local pages)"""
 import sys, json, time

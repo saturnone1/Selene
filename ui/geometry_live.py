@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: GPL-3.0-only
+# Copyright (C) 2026 saturnone1 and contributors. Modifications to moonlight-stream/moonlight-qt (GPL-3.0).
 """Private-desktop public-launcher probe. Derive the four edges from live pixels."""
 import time,os,json
 from desktop import out,post,m

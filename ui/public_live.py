@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: GPL-3.0-only
+# Copyright (C) 2026 saturnone1 and contributors. Modifications to moonlight-stream/moonlight-qt (GPL-3.0).
 """Run only on a fresh desktop. The four hosts capture their own test windows by title."""
 import os,sys,json,time,contextlib,tempfile,subprocess,threading
 from pathlib import Path

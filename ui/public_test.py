@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: GPL-3.0-only
+# Copyright (C) 2026 saturnone1 and contributors. Modifications to moonlight-stream/moonlight-qt (GPL-3.0).
 import os, sys, time, tempfile, ctypes as c
 from pathlib import Path
 sys.path.insert(0,'E:/Moonlight-142-QA-b81f')

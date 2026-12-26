@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: GPL-3.0-only
+# Copyright (C) 2026 saturnone1 and contributors. Modifications to moonlight-stream/moonlight-qt (GPL-3.0).
 """Measure the shipped launchers on fresh noninteractive desktops. Replay only local UI events."""
 import sys,os
 if sys.argv[1]=='151-r06':os.environ.setdefault('ML_TEST_OUTPUT','151-r07/before')

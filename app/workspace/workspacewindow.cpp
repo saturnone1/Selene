@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-3.0-only
+// Copyright (C) 2026 saturnone1 and contributors. Modifications to moonlight-stream/moonlight-qt (GPL-3.0).
 #include "workspacewindow.h"
 #include <QTemporaryDir>
 #include "workspacestate.h"
@@ -191,7 +193,7 @@ struct WorkspaceWindow::Runtime {
 WorkspaceWindow::WorkspaceWindow(ComputerManager* manager, StreamingPreferences* preferences, QWindow* legacy)
     : m_Manager(manager), m_Legacy(legacy) {
     setAttribute(Qt::WA_DeleteOnClose);
-    setWindowTitle(tr("Moonlight · 작업 공간"));
+    setWindowTitle(tr("Selene · 작업 공간"));
     connect(QGuiApplication::clipboard(), &QClipboard::dataChanged, this, [this] {
         if (m_ClipboardCoordinator.publishing()) return;
         m_ClipboardCoordinator.localChanged(ClipboardCopyUpdate::timestamp());

@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: GPL-3.0-only
+# Copyright (C) 2026 saturnone1 and contributors. Modifications to moonlight-stream/moonlight-qt (GPL-3.0).
 """Check real Qt accessible PIN visibility and call count without printing its value."""
 from qt_probe import *
 from PySide6.QtCore import QPointF

@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: GPL-3.0-only
+# Copyright (C) 2026 saturnone1 and contributors. Modifications to moonlight-stream/moonlight-qt (GPL-3.0).
 """Exercise fresh staging and portable dependency resolution without building/installing MSI."""
 from pathlib import Path
 import importlib.util

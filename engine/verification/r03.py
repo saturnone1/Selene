@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: GPL-3.0-only
+# Copyright (C) 2026 saturnone1 and contributors. Modifications to moonlight-stream/moonlight-qt (GPL-3.0).
 """Integration checks with fresh Sunshine operator grants on a noninteractive desktop."""
 import os,sys,ctypes as c,json,time,threading,queue,subprocess as sp,tempfile,contextlib,hashlib,socket,re
 from pathlib import Path

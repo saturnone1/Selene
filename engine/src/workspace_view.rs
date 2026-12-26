@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-3.0-only
+// Copyright (C) 2026 saturnone1 and contributors. Modifications to moonlight-stream/moonlight-qt (GPL-3.0).
 //! Temporary views never edit the profile or reconcile its live sessions.
 use crate::{Rect, Scene, leaves, scene};
 use serde_json::{Value, json};

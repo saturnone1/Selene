@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: GPL-3.0-only
+# Copyright (C) 2026 saturnone1 and contributors. Modifications to moonlight-stream/moonlight-qt (GPL-3.0).
 """Run isolated WorkspaceWindow tests against a locally built release app.
 
 Run from an MSVC developer shell. Supply the Qt installation and any runtime

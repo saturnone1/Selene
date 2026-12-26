@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-3.0-only
+// Copyright (C) 2026 saturnone1 and contributors. Modifications to moonlight-stream/moonlight-qt (GPL-3.0).
 //! XInput polling is limited to the selected connected pane and its operator-selected focus policy.
 use crate::{input::Input, playback::Surface};
 use std::{

@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: GPL-3.0-only
+# Copyright (C) 2026 saturnone1 and contributors. Modifications to moonlight-stream/moonlight-qt (GPL-3.0).
 """Serial public launcher runs. UI owns one dedicated capture port set."""
 import os,sys,subprocess
 from pathlib import Path

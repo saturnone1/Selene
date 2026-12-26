@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: GPL-3.0-only
+# Copyright (C) 2026 saturnone1 and contributors. Modifications to moonlight-stream/moonlight-qt (GPL-3.0).
 """Isolated public launcher pairing. Never persist secret digits, hashes or raw host output."""
 import os,sys,subprocess as sp,threading,time,json,tempfile,queue,socket,contextlib
 from pathlib import Path

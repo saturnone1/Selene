@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: GPL-3.0-only
+# Copyright (C) 2026 saturnone1 and contributors. Modifications to moonlight-stream/moonlight-qt (GPL-3.0).
 """r22 test 5: detach to independent windows and merge back (PC and web). usage via r22_priv.py"""
 import sys, json, time
 from r22_lib import *

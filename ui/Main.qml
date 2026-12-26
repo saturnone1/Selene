@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-3.0-only
+// Copyright (C) 2026 saturnone1 and contributors. Modifications to moonlight-stream/moonlight-qt (GPL-3.0).
 import QtQuick
 import QtQml
 import Moonlight.Input 1.0
@@ -106,7 +108,7 @@ Rectangle {
         onClosed:if(origin)origin.forceActiveFocus()
         background:Rectangle{color:panel;border.color:outline;radius:16}
         contentItem:Column{spacing:12
-            T{text:"Moonlight   "+buildId+"   /   "+(directMode?"Direct":"Default");font.pixelSize:24;font.weight:700}
+            T{text:"Selene   "+buildId+"   /   "+(directMode?"Direct":"Default");font.pixelSize:24;font.weight:700}
             T{visible:!directMode;width:parent.width;wrapMode:Text.Wrap;font.weight:650;text:tx("상단 메뉴 · 빠른 배치 · 소스 · 칸 추가")}
             T{visible:!directMode;width:parent.width;wrapMode:Text.Wrap;color:muted;font.pixelSize:15;text:tx("화면 맨 위를 클릭하면 메뉴가 열립니다. 칸 오른쪽 아래 모서리에 마우스를 대고 점 여섯 개를 다른 칸으로 끌어 교환하세요. 키보드는 손잡이에서 방향키로 고른 뒤 Enter로 교환합니다. 경계를 끌면 크기가 바뀝니다.")}
             T{visible:!directMode;width:parent.width;wrapMode:Text.Wrap;color:accent;text:tx("Ctrl+Alt+Space 로컬 조작 · 숫자 칸 선택 · Enter 확대/복귀 · Esc 닫기")}
@@ -414,13 +416,13 @@ Rectangle {
         session(chosen).generation===foregroundHint.generation && !!session(chosen).ready
     onHintCurrentChanged: if(!hintCurrent) foregroundHint=null
     // The shell owns the main window caption, including with older packaged launchers.
-    Binding{target:app.Window.window;property:"title";value:"Moonlight";when:!!app.Window.window}
+    Binding{target:app.Window.window;property:"title";value:"Selene";when:!!app.Window.window}
     property bool isFull: false
     property var activationPress:null
     Connections{
         target:app.Window.window
         function onTitleChanged(){
-            if(app.Window.window.title!=="Moonlight")app.Window.window.title="Moonlight"
+            if(app.Window.window.title!=="Selene")app.Window.window.title="Selene"
         }
         function onVisibilityChanged(){
             if(!app.Window.window)return
@@ -1541,7 +1543,7 @@ Rectangle {
     Item {
         id:header;x:gutter;width:parent.width-2*gutter;height:78;visible:!compactSettings&&!!doc.layout&&!welcome&&expanded&&!stage
         Icon{anchors.left:parent.left;glyph:"moon";tone:1;width:34;y:22}
-        T{anchors.left:parent.left;anchors.leftMargin:43;anchors.verticalCenter:parent.verticalCenter;text:"Moonlight";font.pixelSize:27;font.weight:720;font.letterSpacing:-0.8}
+        T{anchors.left:parent.left;anchors.leftMargin:43;anchors.verticalCenter:parent.verticalCenter;text:"Selene";font.pixelSize:27;font.weight:720;font.letterSpacing:-0.8}
         Row{id:nav;anchors.centerIn:parent;spacing:4
             Repeater{model:[tx("스튜디오"),tx("분할"),tx("기기"),tx("배치"),tx("설정")]
                 Btn{label:modelData;glyph:app.width<1140&&languageCode!=="ko"&&languageCode!=="en"?"":["screen","grid","devices","plan","settings"][index];active:page===index||(page>=5&&index===2);onTap:page=index}
@@ -2639,7 +2641,7 @@ Rectangle {
     }
     Item{visible:welcome;anchors.fill:parent
         Icon{x:32;y:22;glyph:"moon";tone:1;width:34}
-        T{x:75;y:20;text:"Moonlight";font.pixelSize:27;font.weight:720}
+        T{x:75;y:20;text:"Selene";font.pixelSize:27;font.weight:720}
         Btn{LayoutMirroring.enabled:false;anchors.right:parent.right;anchors.rightMargin:32;y:16;glyph:"settings";label:tx("설정");onTap:page=4}
         Rectangle{x:32;y:78;width:parent.width-540;height:parent.height-110;clip:true;radius:12;color:panel
             Image{anchors.fill:parent;source:"assets/intro.jpg";fillMode:Image.PreserveAspectCrop}
@@ -2759,7 +2761,7 @@ Rectangle {
             objectName:"detached:"+pid
             visible:true;color:"#0b0e10"
             width:Math.max(480,Math.round(app.width*.6));height:Math.max(320,Math.round(app.height*.6))
-            title:name(pid)+"  ·  Moonlight"
+            title:name(pid)+"  ·  Selene"
             Item{id:dwBody;anchors.fill:parent
                 Video{anchors.fill:parent;pid:dw.pid;enabled:true}
                 MouseArea{

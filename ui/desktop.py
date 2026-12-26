@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: GPL-3.0-only
+# Copyright (C) 2026 saturnone1 and contributors. Modifications to moonlight-stream/moonlight-qt (GPL-3.0).
 """Operate only the application window on our newly created, noninteractive desktop."""
 import os, sys, time, ctypes as c, tempfile, json, subprocess
 from pathlib import Path

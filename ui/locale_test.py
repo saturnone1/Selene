@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: GPL-3.0-only
+# Copyright (C) 2026 saturnone1 and contributors. Modifications to moonlight-stream/moonlight-qt (GPL-3.0).
 """Launch simultaneous isolated profiles on independent private desktops."""
 import sys,subprocess,os
 langs=['English','한국어','he','system','ckb','zh-TW']

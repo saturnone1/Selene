@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: GPL-3.0-only
+# Copyright (C) 2026 saturnone1 and contributors. Modifications to moonlight-stream/moonlight-qt (GPL-3.0).
 """r22 real Moonlight.exe on a private desktop with a private LOCALAPPDATA (web panes only, local pages).
 usage: r22_exe.py BUILD_DIR(.../Moonlight) OUT_DIR [W H]   (QT_SCALE_FACTOR may be set for 150/200 %)"""
 import os, sys, time, json, tempfile, shutil, ctypes as c

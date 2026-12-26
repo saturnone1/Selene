@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: GPL-3.0-only
+# Copyright (C) 2026 saturnone1 and contributors. Modifications to moonlight-stream/moonlight-qt (GPL-3.0).
 param([switch]$StageOnly,[switch]$Finalize,[string]$EngineBin='engine/bin',[string]$FFmpegDir=$EngineBin,[switch]$SkipEngine,[switch]$Dev,[string]$Id=("151-"+(Get-Date -Format yyyyMMdd-HHmmss)))
 $ErrorActionPreference='Stop'
 $priorPath=$env:PATH
