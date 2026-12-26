@@ -1,18 +1,18 @@
-"""Stage the MSVC shared FFmpeg 8.1.2 x64 set from Moonlight 151-r26."""
+"""Stage the FFmpeg 9.1 x64 runtime: moonlight-qt-deps v27 DLLs plus a pinned static ffmpeg.exe."""
 import argparse
 import hashlib
 import json
 from pathlib import Path
 import shutil
 
-FILES = json.loads(Path(__file__).with_name('ffmpeg-8.1.2-x64.json').read_text())
+FILES = json.loads(Path(__file__).with_name('ffmpeg-9.1-x64.json').read_text())
 
 
 def verify(directory):
     for name, expected in FILES.items():
         path = directory / name
         if not path.is_file() or hashlib.sha256(path.read_bytes()).hexdigest() != expected:
-            raise RuntimeError(f'Missing or mismatched FFmpeg 8.1.2 runtime file: {path}')
+            raise RuntimeError(f'Missing or mismatched FFmpeg 9.1 runtime file: {path}')
 
 
 def stage(source, target, no_replace=False):

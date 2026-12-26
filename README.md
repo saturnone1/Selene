@@ -184,9 +184,15 @@ and plugin, including the VC++ runtime. The configurable
 validation does not assume that the packaging computer's installed DLLs exist
 on the target.
 
-The x64 workspace client needs the MSVC shared FFmpeg 8.1.2 release from
-Moonlight 151-r26. Keep the executable, seven DLLs and license listed in
-`scripts/ffmpeg-8.1.2-x64.json` together. Supply this directory to
+The x64 workspace client needs the FFmpeg 9.1 runtime listed in
+`scripts/ffmpeg-9.1-x64.json`: the `avcodec-63`, `avformat-63`, `avutil-61`,
+`swscale-10` and `dav1d` DLLs exactly as shipped in moonlight-qt-deps `v27`
+(`Windows-x64.zip`, SHA-256 `7ddf7857275f602fe342854a5ef458d0bddbca7a6dc409d266475149dff2ef59`),
+and the static LGPL `ffmpeg.exe` plus `LICENSE.txt` from FFmpeg-Builds release
+`autobuild-2026-12-25-12-42` (`ffmpeg-n9.1-60-g6e8d120833-win64-lgpl-9.1.zip`,
+SHA-256 `d5e00fd4e4ff56d89d58b8b211c54a3dd675a8b1214c50efbdce97b55036610c`, listed in that
+release's `checksums.sha256`). moonlight-qt-deps does not ship `ffmpeg.exe`. Keep
+the files together. Supply this directory to
 `Build.ps1 -FFmpegDir <directory>` (default `engine/bin`). Staging and
 finalization check every SHA-256. To repair a release from a verified copy,
 run `python scripts/ffmpeg_runtime.py dist --source <directory>`.
