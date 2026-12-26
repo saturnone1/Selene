@@ -42,6 +42,8 @@
 #include <QListWidget>
 #include <QThreadPool>
 #include <QTcpServer>
+#include <QSslServer>
+#include <Limelight.h>
 #include <QTcpSocket>
 #include <QLocalServer>
 #include <QLocalSocket>
@@ -781,17 +783,50 @@ class WorkspaceWindowTests : public QObject {
         QVERIFY(m_Window->m_HostList->item(0)->toolTip().contains("MSS"));
     }
     void unregisterCancelsEarlierManualAddButAllowsLaterExplicitRegistration() {
-        auto host=fixtureHost("cancelled-add","127.0.0.1");host->serverCert=QSslCertificate();
-        QTcpServer server;QVERIFY(server.listen(QHostAddress::LocalHost));
-        int requests=0;
-        connect(&server,&QTcpServer::newConnection,this,[&]{while(auto* socket=server.nextPendingConnection()) {
-            connect(socket,&QTcpSocket::readyRead,this,[&,socket]{
-                if(!socket->readAll().contains("GET"))return;
-                if(++requests==1)m_Manager->deleteHost(host);
-                const QByteArray body="<root status_code=\"200\"><hostname>MSS</hostname><uniqueid>cancelled-add</uniqueid><appversion>7.1.0.0</appversion><GfeVersion>3.26.0.0</GfeVersion><HttpsPort>47984</HttpsPort><LocalIP>127.0.0.1</LocalIP><PairStatus>0</PairStatus><state>SUNSHINE_SERVER_FREE</state><currentgame>0</currentgame></root>";
-                socket->write("HTTP/1.1 200 OK\r\nContent-Length: "+QByteArray::number(body.size())+"\r\nConnection: close\r\n\r\n"+body);socket->disconnectFromHost();
-            });connect(socket,&QTcpSocket::disconnected,socket,&QObject::deleteLater);
-        }});
+        // Manual adds verify the TLS identity before committing a registration.
+        // Serve both endpoints locally and pin the same identity in the existing host.
+        auto host=fixtureHost("cancelled-add","127.0.0.1");
+        QSslServer https;
+        auto config = IdentityManager::get()->getSslConfig();
+        config.setPeerVerifyMode(QSslSocket::VerifyNone);
+        https.setSslConfiguration(config);
+        QVERIFY(https.listen(QHostAddress::LocalHost));
+        PSERVER_IDENTITY identity = nullptr;
+        QCOMPARE(LiComputeServerIdentityFromCert(host->serverCert.toPem().constData(), nullptr, 0, &identity), LI_SID_OK);
+        QVERIFY(identity && identity->serverId);
+        {
+            QWriteLocker lock(&m_Manager->m_Lock);
+            m_Manager->m_KnownHosts.remove(host->uuid);
+            host->serverId = host->uuid = QString::fromUtf8(identity->serverId);
+            m_Manager->m_KnownHosts.insert(host->uuid,host);
+        }
+        LiFreeServerIdentity(identity);
+        QTcpServer server;
+        QVERIFY(server.listen(QHostAddress::LocalHost));
+        int requests = 0;
+        int httpsRequests = 0;
+        auto serve = [&](QTcpServer& endpoint) {
+            while (auto* socket = endpoint.nextPendingConnection()) {
+                auto reply = [&, socket] {
+                    if (!socket->canReadLine() || !socket->readLine().startsWith("GET "))
+                        return;
+                    if (++requests == 1)
+                        m_Manager->deleteHost(host);
+                    if (socket->localPort() == https.serverPort())
+                        ++httpsRequests;
+                    const QByteArray body="<root status_code=\"200\"><hostname>MSS</hostname><uniqueid>cancelled-add</uniqueid><appversion>7.1.0.0</appversion><GfeVersion>3.26.0.0</GfeVersion><HttpsPort>"+QByteArray::number(https.serverPort())+"</HttpsPort><LocalIP>127.0.0.1</LocalIP><PairStatus>0</PairStatus><state>SUNSHINE_SERVER_FREE</state><currentgame>0</currentgame></root>";
+                    socket->write("HTTP/1.1 200 OK\r\nContent-Length: " + QByteArray::number(body.size()) +
+                                  "\r\nConnection: close\r\n\r\n" + body);
+                    socket->disconnectFromHost();
+                };
+                connect(socket, &QTcpSocket::readyRead, socket, reply);
+                connect(socket, &QTcpSocket::disconnected, socket, &QObject::deleteLater);
+                if (socket->bytesAvailable())
+                    reply();
+            }
+        };
+        connect(&server, &QTcpServer::pendingConnectionAvailable, this, [&]{ serve(server); });
+        connect(&https, &QTcpServer::pendingConnectionAvailable, this, [&]{ serve(https); });
         QSignalSpy cancelled(m_Manager.get(),&ComputerManager::computerAddCompleted);
         m_Manager->addNewHostManually("127.0.0.1:"+QString::number(server.serverPort()));
         QTRY_VERIFY(requests>=2);QTest::qWait(40);
@@ -800,6 +835,8 @@ class WorkspaceWindowTests : public QObject {
         QSignalSpy completed(m_Manager.get(),&ComputerManager::computerAddCompleted);
         m_Manager->addNewHostManually("127.0.0.1:"+QString::number(server.serverPort()));
         QTRY_VERIFY(completed.count()>0);QVERIFY(host->registered);
+        QVERIFY(completed.first().first().toBool());
+        QVERIFY(httpsRequests >= 2);
     }
     void stoppingDiscoveryClearsCandidateMembershipAndRejectsOldVersion() {
         auto candidate=fixtureHost("candidate","10.90.0.23",false,true);
