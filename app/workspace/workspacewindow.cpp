@@ -208,8 +208,15 @@ WorkspaceWindow::WorkspaceWindow(ComputerManager* manager, StreamingPreferences*
                          .value("workspace/file",
                                 QStandardPaths::writableLocation(QStandardPaths::AppConfigLocation) + "/workspace.json")
                          .toString();
-    if (QFile::exists(m_FileName))
-        loadState(m_FileName);
+    QString recoveryNotice;
+    if (QFile::exists(m_FileName) && !loadState(m_FileName)) {
+        m_UnreadableFile = m_FileName;
+        const auto backup = m_FileName + "." + QUuid::createUuid().toString(QUuid::WithoutBraces) + ".bak";
+        recoveryNotice = QFile::copy(m_FileName, backup)
+            ? tr("작업 공간을 읽지 못해 원본을 보존했습니다. 백업: %1").arg(backup)
+            : tr("작업 공간을 읽거나 백업하지 못해 원본을 보호합니다: %1").arg(m_FileName);
+        recoveryNotice += tr(" 저장 위치 변경에서 새 파일을 선택해 주세요.");
+    }
     m_InspectorVisible = QSettings().value("workspace/inspectorVisible", true).toBool();
     m_AppliedFileName = m_FileName;
     m_Applied = WorkspaceState::normalizePresets(m_Applied);
@@ -256,10 +263,12 @@ WorkspaceWindow::WorkspaceWindow(ComputerManager* manager, StreamingPreferences*
     rebuildLayout();
     selectPane(WorkspaceState::leafIds(m_Draft["layout"].toObject()).value(0));
     updateShortcuts();
-    QTimer::singleShot(0, this, [this] {
-        if (m_Draft["connectOnOpen"].toBool())
+    QTimer::singleShot(0, this, [this, recoveryNotice] {
+        if (recoveryNotice.isEmpty() && m_Draft["connectOnOpen"].toBool())
             connectVisible();
         updateUiState();
+        if (!recoveryNotice.isEmpty())
+            showNotice(recoveryNotice);
     });
 }
 
@@ -633,6 +642,11 @@ void WorkspaceWindow::markDirty() {
 }
 
 bool WorkspaceWindow::writeState(const QJsonObject& state) {
+    if (!m_UnreadableFile.isEmpty() && (m_FileName == m_UnreadableFile ||
+                                        QFileInfo(m_FileName) == QFileInfo(m_UnreadableFile))) {
+        showNotice(tr("읽지 못한 작업 공간은 덮어쓸 수 없습니다. 저장 위치 변경에서 새 파일을 선택해 주세요."));
+        return false;
+    }
     QDir().mkpath(QFileInfo(m_FileName).absolutePath());
     QSaveFile file(m_FileName);
     const auto data = QJsonDocument(state).toJson();
@@ -649,7 +663,10 @@ bool WorkspaceWindow::loadState(const QString& fileName) {
     QFile file(fileName);
     if (!file.open(QIODevice::ReadOnly) || file.size() > 1024 * 1024)
         return false;
-    auto state = QJsonDocument::fromJson(file.readAll()).object();
+    const auto data = file.read(1024 * 1024 + 1);
+    if (file.error() != QFileDevice::NoError || data.size() > 1024 * 1024 || !file.atEnd())
+        return false;
+    auto state = QJsonDocument::fromJson(data).object();
     if (!WorkspaceState::validate(state).isEmpty())
         return false;
     state["defaults"] = WorkspaceState::effective(m_Applied["defaults"].toObject(), state["defaults"].toObject());

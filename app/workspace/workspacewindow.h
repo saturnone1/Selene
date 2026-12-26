@@ -140,6 +140,7 @@ class WorkspaceWindow : public QMainWindow {
     QJsonObject m_Applied;
     QJsonObject m_Draft;
     QString m_FileName;
+    QString m_UnreadableFile;
     QString m_AppliedFileName;
     QString m_Selected;
     bool m_Updating = false;
