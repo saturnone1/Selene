@@ -14,7 +14,8 @@
 
 ## Selene이란?
 
-[Sunshine](https://github.com/LizardByte/Sunshine) 같은 GameStream 프로토콜 호스트에 접속하는 PC 클라이언트입니다.
+GameStream 프로토콜 호스트에 접속하는 PC 클라이언트입니다. 짝 호스트는 Sunshine 기반 fork인 [Helios](https://github.com/saturnone1/Helios)이며,
+[Sunshine](https://github.com/LizardByte/Sunshine) 같은 다른 GameStream 호스트와도 호환됩니다.
 Moonlight 클라이언트(페어링, 호스트 검색, 하드웨어 영상 디코딩, 입력)를 그대로 두고 다중 호스트 작업 공간, 텍스트 클립보드 교환,
 한국어 화면 문구, 인터넷이 없는 PC용 Windows 패키징을 더했습니다. 내부 이름, 프로토콜, 실행 파일 이름(`Moonlight.exe`), 설정 경로는
 Moonlight 그대로라서 기존 페어링과 설정이 계속 동작합니다.
@@ -47,7 +48,7 @@ flowchart LR
         ENG["engine/ Rust 라이브러리"]
         WS --> ENG
     end
-    Host["호스트: GameStream 프로토콜 (예: Sunshine)"]
+    Host["호스트: Helios (Sunshine 기반, GameStream 프로토콜)"]
     QT <-->|"HTTP/HTTPS, RTSP, UDP"| Host
     ENG <-->|"인증서 고정 HTTPS, RTSP, RTP, ENet"| Host
     classDef up fill:#dbeafe,stroke:#1d4ed8,color:#0b1b3a
@@ -67,7 +68,7 @@ flowchart LR
 [docs/features.ko.md](docs/features.ko.md#설치와-빌드).
 
 ```
-git clone --recurse-submodules https://github.com/saturnone1/Moonlight.git
+git clone --recurse-submodules https://github.com/saturnone1/Selene.git
 ```
 
 ## Moonlight 기반
@@ -83,7 +84,7 @@ Selene은 [moonlight-stream/moonlight-qt](https://github.com/moonlight-stream/mo
 - 서드파티 구성요소와 라이선스는 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md),
   [engine/THIRD_PARTY_LICENSES.md](engine/THIRD_PARTY_LICENSES.md), [licenses/third-party/](licenses/third-party)에 정리했습니다.
   FFmpeg 빌드 옵션, 바이너리에 든 Qt 버전처럼 확인하지 못한 항목은 그렇게 표시했으니 바이너리를 배포하기 전에 직접 확인하세요.
-- **소스 제공.** Selene 바이너리를 받거나 배포하는 경우, 대응 소스는 그 바이너리를 빌드한 https://github.com/saturnone1/Moonlight 의 Git
+- **소스 제공.** Selene 바이너리를 받거나 배포하는 경우, 대응 소스는 그 바이너리를 빌드한 https://github.com/saturnone1/Selene 의 Git
   리비전과 `.gitmodules`에 적힌 서브모듈입니다. 바이너리를 배포하는 사람은 GPL 6조에 따라 그 소스를 제공해야 합니다. 이 저장소에는
   소스를 바이너리 패키지에 넣는 자동화가 없습니다.
 - Selene은 Moonlight 공식 릴리스가 아닙니다. "Moonlight"와 로고는 각 소유자의 것이며 Selene은 자체 이름과 아이콘을 씁니다.

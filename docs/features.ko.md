@@ -51,7 +51,7 @@ README에서 옮겨 온 긴 설명입니다. 의미는 바꾸지 않았습니다
 Selene은 소스에서 빌드합니다. 이 저장소에는 아직 릴리스가 없어 연결할 설치 파일이 없습니다. 이후 릴리스가 생기면 해당 소스 리비전에서
 빌드한 것이어야 합니다(아래 라이선스 절 참고).
 
-1. 서브모듈과 함께 복제: `git clone --recurse-submodules https://github.com/saturnone1/Moonlight.git`
+1. 서브모듈과 함께 복제: `git clone --recurse-submodules https://github.com/saturnone1/Selene.git`
 2. 플랫폼별 요구사항과 절차는 [moonlight-readme.md](moonlight-readme.md#building)를 따릅니다(이전 README를 안내 문구 외에는
    그대로 보관한 문서입니다). Windows는 MSVC 키트의 Qt 6.11, Visual Studio, `setup-deps.ps1`을 준비한 뒤 `qmake` 또는
    `scripts\build-arch.bat`을 씁니다. macOS는 Qt 6.11, Xcode, `setup-deps.py`, Linux는 그 문서에 적힌 패키지가 필요합니다.

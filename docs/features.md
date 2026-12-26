@@ -55,7 +55,7 @@ not claim better streaming speed, quality or latency than Moonlight, because tha
 Selene is built from source. This repository has no releases yet, so there is no ready-made installer to link to.
 If a release is added later, it is built from the matching source revision (see the license section below).
 
-1. Clone with submodules: `git clone --recurse-submodules https://github.com/saturnone1/Moonlight.git`
+1. Clone with submodules: `git clone --recurse-submodules https://github.com/saturnone1/Selene.git`
 2. Follow the per-platform requirements and steps in [moonlight-readme.md](moonlight-readme.md#building)
    (the earlier README, kept unchanged apart from a note). For Windows that means Qt 6.11 with the MSVC kit,
    Visual Studio, `setup-deps.ps1`, then `qmake` or `scripts\build-arch.bat`. For macOS, Qt 6.11, Xcode and

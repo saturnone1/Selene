@@ -10,8 +10,9 @@ Selene은 [moonlight-qt](https://github.com/moonlight-stream/moonlight-qt)의 �
 
 ## 1. 전체 구성: Selene 클라이언트와 호스트
 
-"호스트"는 [Sunshine](https://github.com/LizardByte/Sunshine)처럼 GameStream 프로토콜을 쓰는 PC입니다. 이 저장소에는 호스트
-코드가 없고 "Helios"라는 이름도 어디에도 나오지 않으므로, 여기서는 GameStream/Sunshine 쪽만 다룹니다.
+짝 호스트는 Sunshine 기반 fork인 [Helios](https://github.com/saturnone1/Helios)입니다. [Sunshine](https://github.com/LizardByte/Sunshine)
+같은 다른 GameStream 호스트와도 호환됩니다. 이 저장소에는 호스트 코드가 없으므로 아래 호스트 쪽은 클라이언트 코드가 쓰는
+GameStream/Sunshine 프로토콜로만 설명했고, Helios 고유 변경은 검토하지 않았습니다.
 
 이 저장소에는 클라이언트 경로가 두 개 있고, 둘 다 같은 종류의 호스트와 통신합니다.
 
@@ -24,7 +25,7 @@ flowchart LR
         ENG["engine/ : Rust 라이브러리 moon151.dll<br/>페어링, RTSP, 미디어, 입력"]
         WS -->|"ctypes: ml_call JSON, ml_frame"| ENG
     end
-    subgraph Host["호스트 (GameStream 프로토콜, 예: Sunshine)"]
+    subgraph Host["호스트: Helios (Sunshine 기반, GameStream 프로토콜)"]
         H1["HTTP / HTTPS 제어<br/>serverinfo, pair, applist, launch, resume, cancel"]
         H2["RTSP 세션 설정"]
         H3["UDP 영상·음성"]
@@ -200,7 +201,7 @@ flowchart LR
 
 ## 확인하지 못한 것
 
-- **"Helios".** 이 저장소에는 Helios라는 호스트가 없습니다. 호스트는 GameStream/Sunshine 호스트로만 설명했습니다.
+- **Helios 내부.** Helios 저장소는 읽지 않았습니다. Helios가 Sunshine과 무엇이 다른지, Selene이 Helios 고유 기능을 쓰는지는 적지 않았습니다.
 - 실제 동작. 이 문서를 위해 빌드하거나 실행하지 않았습니다. 흐름은 소스에서 읽은 것이며, `handoff/engine` 문서는 물리 입력, 하드웨어
   디코딩, LAN 검색, 실제 전송이 그들의 검사 범위 밖이라고 적고 있습니다.
 - 배포되는 `Moonlight.exe`가 `ui/`인지 `app/`인지. `Build.ps1`은 `ui/main.py`를 `Moonlight` 이름으로 패키징하고, README는 `app/`도

@@ -11,9 +11,10 @@ what this fork adds.
 
 ## 1. System overview: Selene client and the host
 
-The "host" is any machine that speaks the GameStream protocol, such as
-[Sunshine](https://github.com/LizardByte/Sunshine). The repository contains no host code and the name "Helios" does not
-appear anywhere in it, so only the GameStream/Sunshine side is described here.
+The paired host is [Helios](https://github.com/saturnone1/Helios), the author's Sunshine-based fork. Any other host that
+speaks the GameStream protocol, such as [Sunshine](https://github.com/LizardByte/Sunshine), stays compatible. This repository
+contains no host code, so the host side below is described only by the GameStream/Sunshine protocol the client code uses;
+Helios-specific changes were not reviewed.
 
 There are two client paths in this repository. Both talk to the same kind of host.
 
@@ -26,7 +27,7 @@ flowchart LR
         ENG["engine/ : Rust library moon151.dll<br/>pairing, RTSP, media, input"]
         WS -->|"ctypes: ml_call JSON, ml_frame"| ENG
     end
-    subgraph Host["Host (GameStream protocol, e.g. Sunshine)"]
+    subgraph Host["Host: Helios (Sunshine-based, GameStream protocol)"]
         H1["HTTP / HTTPS control<br/>serverinfo, pair, applist, launch, resume, cancel"]
         H2["RTSP session setup"]
         H3["Video and audio over UDP"]
@@ -202,7 +203,7 @@ the repository. No upstream comparison was re-run for this document.
 
 ## Not verified
 
-- **"Helios".** No host named Helios exists in this repository. The host is described only as a GameStream/Sunshine host.
+- **Helios internals.** The Helios repository was not read. Nothing here claims what Helios changes relative to Sunshine, or that every Helios feature is used by Selene.
 - Live behaviour. Nothing was built or run for this page. The flows are read from source, and the
   `handoff/engine` notes say that physical input, hardware decoding, LAN discovery and live transfers were outside their checks.
 - Which of `ui/` and `app/` is the shipped `Moonlight.exe`. `Build.ps1` packages `ui/main.py` under the name `Moonlight`,

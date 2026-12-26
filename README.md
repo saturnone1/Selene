@@ -15,7 +15,8 @@
 
 ## What is Selene?
 
-A PC client for hosts that speak the GameStream protocol, such as [Sunshine](https://github.com/LizardByte/Sunshine).
+A PC client for hosts that speak the GameStream protocol: its paired host is [Helios](https://github.com/saturnone1/Helios)
+(this author's Sunshine-based fork), and other GameStream hosts such as [Sunshine](https://github.com/LizardByte/Sunshine) stay compatible.
 It keeps the Moonlight client (pairing, host discovery, hardware video decoding, input) and adds a multi-host workspace,
 text clipboard exchange, Korean interface text and Windows packaging for machines without internet access. Internal names,
 protocol, executable name (`Moonlight.exe`) and settings paths are Moonlight's, so existing pairings and settings keep working.
@@ -48,7 +49,7 @@ flowchart LR
         ENG["engine/ Rust library"]
         WS --> ENG
     end
-    Host["Host: GameStream protocol (e.g. Sunshine)"]
+    Host["Host: Helios (Sunshine-based, GameStream protocol)"]
     QT <-->|"HTTP/HTTPS, RTSP, UDP"| Host
     ENG <-->|"pinned HTTPS, RTSP, RTP, ENet"| Host
     classDef up fill:#dbeafe,stroke:#1d4ed8,color:#0b1b3a
@@ -68,7 +69,7 @@ build, run `Build.ps1 -FFmpegDir <directory>`; it needs `engine/bin/moon151.dll`
 [docs/features.md](docs/features.md#install-and-build).
 
 ```
-git clone --recurse-submodules https://github.com/saturnone1/Moonlight.git
+git clone --recurse-submodules https://github.com/saturnone1/Selene.git
 ```
 
 ## Based on Moonlight
@@ -86,7 +87,7 @@ with upstream revision `f36f2c67`. The earlier README is kept as [docs/moonlight
   Several licenses (for example the FFmpeg build options and the Qt version in a binary) could not be verified and are
   marked as such; check them before you distribute a binary.
 - **Source offer.** If you receive or distribute a Selene binary, the corresponding source is the Git revision it was built
-  from in https://github.com/saturnone1/Moonlight, including the submodules listed in `.gitmodules`. Anyone who distributes
+  from in https://github.com/saturnone1/Selene, including the submodules listed in `.gitmodules`. Anyone who distributes
   a binary must provide that source as described in section 6 of the GPL. This repository has no automation that adds
   the source to a binary package.
 - Selene is not an official Moonlight release. "Moonlight" and its logo belong to their owners, and Selene uses its own
