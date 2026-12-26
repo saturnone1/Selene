@@ -922,7 +922,6 @@ QVector<QSharedPointer<NvComputer>> ComputerManager::getComputers()
     for (const auto& entry : std::as_const(names)) hosts.append(entry.second);
     return hosts;
 }
-}
 
 void ComputerManager::renameHost(QSharedPointer<NvComputer> computer, QString name)
 {
@@ -1340,7 +1339,6 @@ private:
             Q_ASSERT(http.httpsPort() != 0);
             serverInfo = fetchServerInfo(http);
             if (serverInfo.isEmpty()) {
-                delete newComputer;
                 return;
             }
 
