@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: GPL-3.0-only
+# Copyright (C) 2026 saturnone1 and contributors. Modifications to moonlight-stream/moonlight-qt (GPL-3.0).
 import sys, ctypes as c, ctypes.wintypes as w
 from r22_lib import *
 build, out, prof = sys.argv[1], Path(sys.argv[2]), sys.argv[3]

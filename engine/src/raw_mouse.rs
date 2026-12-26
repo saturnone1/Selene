@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-3.0-only
+// Copyright (C) 2026 saturnone1 and contributors. Modifications to moonlight-stream/moonlight-qt (GPL-3.0).
 //! Foreground relative input is acquired only for an explicitly captured stream.
 use std::{io, mem::size_of, ptr::null_mut};
 use windows_sys::Win32::{

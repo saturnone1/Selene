@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: GPL-3.0-only
+# Copyright (C) 2026 saturnone1 and contributors. Modifications to moonlight-stream/moonlight-qt (GPL-3.0).
 """Exercise the candidate's actual SDR-only admission gate with no host traffic."""
 from discover import call
 from pathlib import Path

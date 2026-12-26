@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: GPL-3.0-only
+# Copyright (C) 2026 saturnone1 and contributors. Modifications to moonlight-stream/moonlight-qt (GPL-3.0).
 """Build an audit trail from completed r09 public-launcher runs only."""
 import json,csv,hashlib,sys,subprocess
 from pathlib import Path

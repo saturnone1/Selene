@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: GPL-3.0-only
+# Copyright (C) 2026 saturnone1 and contributors. Modifications to moonlight-stream/moonlight-qt (GPL-3.0).
 """Stage the MSVC shared FFmpeg 8.1.2 x64 set from Moonlight 151-r26."""
 import argparse
 import hashlib

@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-3.0-only
+// Copyright (C) 2026 saturnone1 and contributors. Modifications to moonlight-stream/moonlight-qt (GPL-3.0).
 #[path = "../src/qt_registration.rs"]
 mod raw_mouse;
 #[path = "../src/qt_mouse.rs"]

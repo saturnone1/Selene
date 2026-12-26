@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: GPL-3.0-only
+# Copyright (C) 2026 saturnone1 and contributors. Modifications to moonlight-stream/moonlight-qt (GPL-3.0).
 """Private pairing alias check. No host decisions. Only masked evidence."""
 import pair_live as p
 from pair_live import Host,Client,path,log,m,base,mode,build,wait,snap,read

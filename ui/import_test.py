@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: GPL-3.0-only
+# Copyright (C) 2026 saturnone1 and contributors. Modifications to moonlight-stream/moonlight-qt (GPL-3.0).
 from desktop import *
 uid='00112233-4455-6677-8899-aabbccddeeff'
 def invalid(folder,mode,path,*extra):

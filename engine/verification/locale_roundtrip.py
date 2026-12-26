@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: GPL-3.0-only
+# Copyright (C) 2026 saturnone1 and contributors. Modifications to moonlight-stream/moonlight-qt (GPL-3.0).
 """QA-093 compare the actual init, import and persisted files against a synthetic profile."""
 import ctypes as c, json, os, sys, tempfile, copy, hashlib
 from pathlib import Path

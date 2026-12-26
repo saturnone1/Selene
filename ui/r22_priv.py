@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: GPL-3.0-only
+# Copyright (C) 2026 saturnone1 and contributors. Modifications to moonlight-stream/moonlight-qt (GPL-3.0).
 """Runs a test script with a PC fixture host on a private, non-interactive Windows desktop.
 usage: r22_priv.py SCRIPT BUILD OUT [extra args]   The script gets: BUILD OUT PROFILE HOST_ADDR EVENTS_LOG [extra...]
 The paired seed profile and host fixture are copied from .cache/r22/pcseed so every run starts from the same state."""

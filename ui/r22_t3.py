@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: GPL-3.0-only
+# Copyright (C) 2026 saturnone1 and contributors. Modifications to moonlight-stream/moonlight-qt (GPL-3.0).
 """r22 test 3: edge hover, menus, seams, keyboard. usage: r22_t3.py BUILD OUT PROFILE"""
 import sys, json
 from r22_lib import *

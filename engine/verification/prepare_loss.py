@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: GPL-3.0-only
+# Copyright (C) 2026 saturnone1 and contributors. Modifications to moonlight-stream/moonlight-qt (GPL-3.0).
 """Create a test-only Sunshine source copy next to the status fixture.
 Skip exactly one data fragment on a loopback session, leaving client code untouched.
 No change to production launch, trust, encryption or frame counters."""

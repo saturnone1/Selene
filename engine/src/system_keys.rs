@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-3.0-only
+// Copyright (C) 2026 saturnone1 and contributors. Modifications to moonlight-stream/moonlight-qt (GPL-3.0).
 //! Forward only Win keys and Alt+Tab while the operator's captured workspace has foreground focus.
 use super::*;
 use std::cell::Cell;

@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-3.0-only
+// Copyright (C) 2026 saturnone1 and contributors. Modifications to moonlight-stream/moonlight-qt (GPL-3.0).
 //! GameStream generation 7 control channel. The operator supplies the PIN on stdin.
 use openssl::{
     asn1::Asn1Time,

@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: GPL-3.0-only
+# Copyright (C) 2026 saturnone1 and contributors. Modifications to moonlight-stream/moonlight-qt (GPL-3.0).
 """Verify the immutable candidate and summarize app replacement checkpoints."""
 from pathlib import Path
 import csv,hashlib,json

@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: GPL-3.0-only
+# Copyright (C) 2026 saturnone1 and contributors. Modifications to moonlight-stream/moonlight-qt (GPL-3.0).
 """Focused smoke of the frozen demo. Only temporary, offline profiles."""
 import os,subprocess,sys
 if len(sys.argv)==2:

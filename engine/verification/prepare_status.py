@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: GPL-3.0-only
+# Copyright (C) 2026 saturnone1 and contributors. Modifications to moonlight-stream/moonlight-qt (GPL-3.0).
 """Build-only fixture source. Report the actual running ID for the authenticated owner.
 No changes to original Sunshine, pairing, launch, cancel or process lifecycle."""
 import shutil,hashlib

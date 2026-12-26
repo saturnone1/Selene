@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-3.0-only
+// Copyright (C) 2026 saturnone1 and contributors. Modifications to moonlight-stream/moonlight-qt (GPL-3.0).
 //! HDR10 output layer: display capability, output plan, DXGI metadata and a device probe.
 //!
 //! Nothing here is wired to the pane painter. Panes still draw through GDI `StretchDIBits`, which

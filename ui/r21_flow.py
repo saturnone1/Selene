@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: GPL-3.0-only
+# Copyright (C) 2026 saturnone1 and contributors. Modifications to moonlight-stream/moonlight-qt (GPL-3.0).
 """r21 isolated flow. usage: r21_flow.py BUILD_DIR OUT_DIR PROFILE_DIR STAGE [URL ...]
 Stages: web (first-run web path, then 4 web cells through empty-slot choosers), empty, restore, pc ADDRESS
 Runs offscreen against the packaged QML + engine; the profile lives only in PROFILE_DIR."""

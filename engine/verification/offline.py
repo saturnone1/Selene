@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: GPL-3.0-only
+# Copyright (C) 2026 saturnone1 and contributors. Modifications to moonlight-stream/moonlight-qt (GPL-3.0).
 """Offline ABI regression tests. Uses temporary directories only."""
 import ctypes as c, os, json, tempfile, csv
 from pathlib import Path

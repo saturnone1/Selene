@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: GPL-3.0-only
+# Copyright (C) 2026 saturnone1 and contributors. Modifications to moonlight-stream/moonlight-qt (GPL-3.0).
 """Private launcher checks. No network calls, no pending requests."""
 import os,sys,json,time,tempfile,subprocess
 from pathlib import Path

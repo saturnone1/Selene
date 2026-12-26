@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: GPL-3.0-only
+# Copyright (C) 2026 saturnone1 and contributors. Modifications to moonlight-stream/moonlight-qt (GPL-3.0).
 """Real QML controls, QTest hover/Tab, packaged profile and QAccessible names."""
 from qt_probe import *
 from layout_long import longcase

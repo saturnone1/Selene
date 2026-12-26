@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: GPL-3.0-only
+# Copyright (C) 2026 saturnone1 and contributors. Modifications to moonlight-stream/moonlight-qt (GPL-3.0).
 """Exercise the mapping panel through private launcher windows and Qt accessibility."""
 import os,sys,json,time,tempfile
 from pathlib import Path

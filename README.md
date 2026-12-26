@@ -1,212 +1,119 @@
-# Moonlight PC
+<div align="center">
+  <img src="branding/selene/selene-512.png" alt="Selene icon" width="160">
+  <h1>Selene</h1>
+  <h4>A Moonlight game and desktop streaming client with a multi-host workspace, for closed networks.</h4>
+  <p><a href="README.md">English</a> | <a href="README.ko.md">한국어</a></p>
+</div>
 
-This repository is a modified fork of
-[moonlight-stream/moonlight-qt](https://github.com/moonlight-stream/moonlight-qt).
-Changes maintained here include the multi-host workspace, offline desktop UI,
-clipboard handoff, and Windows packaging fixes (updated 2026-11-27).
-The existing GNU GPL version 3 [LICENSE](LICENSE), upstream copyright notices,
-and dependency licenses are retained. These modifications do not replace those
-licenses or imply endorsement by the upstream project. Git history records the
-individual changes; modified source is included with the Windows release bundle.
+> [!IMPORTANT]
+> **Selene is an unofficial fork of [Moonlight (moonlight-qt)](https://github.com/moonlight-stream/moonlight-qt) by the
+> Moonlight Game Streaming Project. It is not affiliated with, endorsed by, or supported by the Moonlight project or
+> its authors.** It takes the Moonlight code, improves it, and publishes the result under the same license (GPL-3.0).
+> Most of the code is still Moonlight's. If you want the official, supported client, use
+> [moonlight-stream/moonlight-qt](https://github.com/moonlight-stream/moonlight-qt).
+> Please do not report Selene problems to the upstream project.
 
-[Moonlight PC](https://moonlight-stream.org) is an open source PC client for NVIDIA GameStream and [Sunshine](https://github.com/LizardByte/Sunshine).
+## What is Selene?
 
-Moonlight also has mobile versions for [Android](https://github.com/moonlight-stream/moonlight-android) and [iOS](https://github.com/moonlight-stream/moonlight-ios).
+Selene is a PC client for hosts that speak the GameStream protocol, such as [Sunshine](https://github.com/LizardByte/Sunshine).
+It keeps the Moonlight client (pairing, host discovery, hardware video decoding, input) and adds a multi-host
+workspace window, text clipboard exchange, Korean interface text with bundled fonts, and Windows packaging scripts
+aimed at machines without internet access. The program keeps Moonlight's internal names, protocol, executable name
+(`Moonlight.exe`) and settings paths, so existing pairings and settings keep working.
 
-You can follow development on our [Discord server](https://moonlight-stream.org/discord) and help translate Moonlight into your language on [Weblate](https://hosted.weblate.org/projects/moonlight/moonlight-qt/).
+## Screenshots
 
- [![Build](https://img.shields.io/github/actions/workflow/status/moonlight-stream/moonlight-qt/build.yml?branch=master)](https://github.com/moonlight-stream/moonlight-qt/actions/workflows/build.yml?query=branch%3Amaster)
- [![Downloads](https://img.shields.io/github/downloads/moonlight-stream/moonlight-qt/total)](https://github.com/moonlight-stream/moonlight-qt/releases)
- [![Translation Status](https://hosted.weblate.org/widgets/moonlight/-/moonlight-qt/svg-badge.svg)](https://hosted.weblate.org/projects/moonlight/moonlight-qt/)
+The images below are the real QML interface from `app/gui`, rendered off-screen. Because the full application could not
+be built on the machine used for this README, a throwaway script (outside this repository) supplied stand-in data in
+place of the C++ backend: made-up host names, default-looking setting values and the version text `dev`. No real host,
+address or device name appears, and the check boxes show the stand-in values, not a recommended configuration.
+They are not screenshots of a running stream, and the multi-host workspace window (written in Qt Widgets) is not shown.
 
-## Features
- - Hardware accelerated video decoding on Windows, Mac, and Linux
- - H.264, HEVC, and AV1 codec support (AV1 requires Sunshine and a supported host GPU)
- - YUV 4:4:4 support (Sunshine only)
- - HDR streaming support
- - 7.1 surround sound audio support
- - 10-point multitouch support (Sunshine only)
- - Gamepad support with force feedback and motion controls for up to 16 players
- - Support for both pointer capture (for games) and direct mouse control (for remote desktop)
- - Support for passing system-wide keyboard shortcuts like Alt+Tab to the host
- 
-## Downloads
-- [Windows, macOS, and Steam Link](https://github.com/moonlight-stream/moonlight-qt/releases)
-- [Snap (for Ubuntu-based Linux distros)](https://snapcraft.io/moonlight)
-- [Flatpak (for other Linux distros)](https://flathub.org/apps/details/com.moonlight_stream.Moonlight)
-- [AppImage](https://github.com/moonlight-stream/moonlight-qt/releases)
-- [Raspberry Pi 4 and 5](https://github.com/moonlight-stream/moonlight-docs/wiki/Installing-Moonlight-Qt-on-Raspberry-Pi-4)
-- [Generic ARM 32-bit and 64-bit Debian packages](https://github.com/moonlight-stream/moonlight-docs/wiki/Installing-Moonlight-Qt-on-ARM%E2%80%90based-Single-Board-Computers) (not for Raspberry Pi)
-- [Experimental RISC-V Debian packages](https://github.com/moonlight-stream/moonlight-docs/wiki/Installing-Moonlight-Qt-on-RISC%E2%80%90V-Single-Board-Computers)
-- [NVIDIA Jetson and Nintendo Switch (Ubuntu L4T)](https://github.com/moonlight-stream/moonlight-docs/wiki/Installing-Moonlight-Qt-on-Linux4Tegra-(L4T)-Ubuntu)
+| PC list | Settings (Korean) |
+|---|---|
+| ![PC list](docs/images/selene-pc-list.png) | ![Settings, Korean](docs/images/selene-settings-ko.png) |
 
-### Nightly Builds
-- [Downloads](https://nightly.link/moonlight-stream/moonlight-qt/workflows/build/master)
+| Settings (English strings) |
+|---|
+| ![Settings, English](docs/images/selene-settings-en.png) |
 
-#### Special Thanks
+Some labels are Korean in every language because the added settings were written with Korean text. In the English
+screenshot, a few dialogs and labels still say "Moonlight" (for example "Mute audio stream when Moonlight is not the
+active window"), because the English source strings were not changed, to keep the existing translations working. The
+Korean translation file does use the new name.
 
-[![Hosted By: Cloudsmith](https://img.shields.io/badge/OSS%20hosting%20by-cloudsmith-blue?logo=cloudsmith&style=flat-square)](https://cloudsmith.com)
+## Highlights
 
-Hosting for Moonlight's Debian and L4T package repositories is graciously provided for free by [Cloudsmith](https://cloudsmith.com).
+Each item below was checked against the source in this repository.
 
-## Building
+- **Multi-host workspace.** A separate window (`app/workspace/`) that shows several hosts side by side. Open it with the
+  workspace button in the main window or the command line `workspace` action. It has saved layouts (presets), JSON export
+  and import, optional auto-connect when opened, reconnect handling, and a host manager with discovery and
+  connection-timing settings.
+- **Text clipboard exchange** between this PC and the active streaming session (`app/streaming/clipboardsync.cpp`),
+  with a setting to turn it off. Only UTF-8 plain text up to 1 MiB is exchanged. The host must support it; the notes in
+  [docs/moonlight-readme.md](docs/moonlight-readme.md) say this needs a matching Sunshine build, which was not tested here.
+- **Korean interface text** in the main window, settings and workspace, and bundled Pretendard and Noto Sans KR fonts
+  (SIL OFL, `app/res/fonts/`).
+- **No update or Discord buttons** in the main window (`app/gui/main.qml`). The upstream main window has them.
+- **Windows packaging for offline machines.** `scripts/ffmpeg_runtime.py` checks the pinned FFmpeg 8.1.2 runtime files by
+  SHA-256, `scripts/validate-windows-runtime.py` checks the deployment folder for missing runtime DLLs, and
+  `scripts/Test-MoonlightMsi.ps1` checks the built MSI. Whether the result works with no network at all has not been tested.
+- **A Rust crate in `engine/`** (`moonlight-workspace`, library `moon151` and a command-line tool). `Build.ps1` requires
+  `moon151.dll` for the Windows workspace build. The Qt application's streaming core is still moonlight-common-c and FFmpeg.
+- **Everything else from Moonlight is kept.** No upstream file was deleted in this fork (compared with upstream
+  revision `f36f2c67`). Hardware-accelerated decoding, H.264/HEVC/AV1, HDR, surround sound, gamepad support and the
+  other client features come from Moonlight; see the upstream project for details.
 
-### Windows Build Requirements
-* Qt 6.11 SDK or later (earlier versions may work but are not officially supported)
-* [Visual Studio 2026](https://visualstudio.microsoft.com/downloads/) (Community edition is fine)
-* Select **MSVC** option during Qt installation. MinGW is not supported.
-* [7-Zip](https://www.7-zip.org/) (only if building installers for non-development PCs)
-* Graphics Tools (only if running debug builds)
-  * Install "Graphics Tools" in the Optional Features page of the Windows Settings app.
-  * Alternatively, run `dism /online /add-capability /capabilityname:Tools.Graphics.DirectX~~~~0.0.1.0` and reboot.
+## Selene compared with Moonlight
 
-### macOS Build Requirements
-* Qt 6.11 SDK or later (earlier versions may work but are not officially supported)
-* Xcode 15 or later (earlier versions may work but are not officially supported)
-* [create-dmg](https://github.com/sindresorhus/create-dmg) (only if building DMGs for use on non-development Macs)
+| Area | Moonlight (upstream) | Selene |
+|---|---|---|
+| Name, icon | Moonlight | Selene (window titles, workspace window, Windows file properties, installer product name, Korean strings, icon) |
+| Several hosts at once | One stream per client window | Workspace window with several panes, presets, JSON import and export |
+| Text clipboard exchange | Not in the upstream client | Setting-controlled plain-text exchange with the active session |
+| Interface language | Translations through Weblate | Same translations plus Korean text in the added screens and bundled Korean fonts |
+| Update and Discord buttons | Present in the main window | Removed from the main window |
+| Windows packaging | Upstream scripts | Plus FFmpeg runtime SHA-256 checks, runtime validation, MSI check script |
+| Rust code | None | `engine/` crate, built by `Build.ps1` |
+| Core client and decoders | Maintained upstream | Same code base, merged with upstream `f36f2c67` (2026-12-25) |
+| Support and releases | Moonlight project, official | None from the Moonlight project. Provided as-is by this fork, and no release has been published yet |
+| License | GPL-3.0 | GPL-3.0-only, same LICENSE, upstream notices kept |
 
-### Linux/Unix Build Requirements
-* Qt 6 is recommended, but Qt 5.12 or later is also supported (replace `qmake6` with `qmake` when using Qt 5).
-* GCC or Clang
-* FFmpeg 4.0 or later
-* Install the required packages:
-  * Debian/Ubuntu:
-    * Base Requirements: `libegl1-mesa-dev libgl1-mesa-dev libopus-dev libsdl2-dev libsdl2-ttf-dev libssl-dev libavcodec-dev libavformat-dev libswscale-dev libva-dev libvdpau-dev libxkbcommon-dev wayland-protocols libdrm-dev libexpat1-dev`
-    * Qt 6 (Recommended): `qt6-base-dev qt6-declarative-dev libqt6svg6-dev qt6-wayland qml6-module-qtquick-controls qml6-module-qtquick-templates qml6-module-qtquick-layouts qml6-module-qtqml-workerscript qml6-module-qtquick-window qml6-module-qtquick`
-    * Qt 5: `qtbase5-dev qt5-qmake qtdeclarative5-dev qtquickcontrols2-5-dev qml-module-qtquick-controls2 qml-module-qtquick-layouts qml-module-qtquick-window2 qml-module-qtquick2 qtwayland5`
-  * RedHat/Fedora (RPM Fusion repo required):
-    * Base Requirements: `openssl-devel SDL2-devel SDL2_ttf-devel ffmpeg-devel libva-devel libvdpau-devel opus-devel pulseaudio-libs-devel alsa-lib-devel libdrm-devel expat-devel`
-    * Qt 6 (Recommended): `qt6-qtsvg-devel qt6-qtdeclarative-devel`
-    * Qt 5: `qt5-qtsvg-devel qt5-qtquickcontrols2-devel`
-* Building the Vulkan renderer requires a `libplacebo-dev`/`libplacebo-devel` version of at least v7.349.0 and FFmpeg 6.1 or later.
+"Not in the upstream client" and "None" mean not found in the upstream source at the compared revision. Selene does
+not claim better streaming speed, quality or latency than Moonlight, because that has not been measured here.
 
-### Steam Link Build Requirements
-* [Steam Link SDK](https://github.com/ValveSoftware/steamlink-sdk) cloned on your build system
-* STEAMLINK_SDK_PATH environment variable set to the Steam Link SDK path
+## Install and build
 
-**Steam Link Hardware Limitations**  
-Moonlight builds for Steam Link are subject to hardware limitations of the Steam Link device:
-* Maximum resolution: **1080p (1920x1080)**
-* Maximum framerate: **60 FPS**
-* Maximum video bitrate: **40 Mbps**
-* **HDR streaming is not supported** on the original hardware
+Selene is built from source. This repository has no releases yet, so there is no ready-made installer to link to.
+If a release is added later, it is built from the matching source revision (see the license section below).
 
-### Docker containers
-If you want to use Docker for building, look at [this repo](https://github.com/cgutman/moonlight-packaging) containing canonical containers
-for different architectures, which handle building deps and extra linking for you.
+1. Clone with submodules: `git clone --recurse-submodules https://github.com/saturnone1/Moonlight.git`
+2. Follow the per-platform requirements and steps in [docs/moonlight-readme.md](docs/moonlight-readme.md#building)
+   (the earlier README, kept unchanged apart from a note). For Windows that means Qt 6.11 with the MSVC kit,
+   Visual Studio, `setup-deps.ps1`, then `qmake` or `scripts\build-arch.bat`. For macOS, Qt 6.11, Xcode and
+   `setup-deps.py`. For Linux, the packages listed there.
+3. Windows workspace build with the pinned FFmpeg runtime: `Build.ps1 -FFmpegDir <directory>` (see the packaging section
+   of that document). It needs `engine/bin/moon151.dll`, built from `engine/`.
+4. Run the tests: `tests/workspace`, `tests/clipboard` and `tests/localhostguard` are qmake test projects (their READMEs
+   explain how), `tests/runtime` holds Python tests for the installer staging, and `engine/` has Rust tests
+   (`cargo test`). They were not run for this README change.
+5. Pair with a host through the PC list, then start a stream.
 
-### Build Setup Steps
-1. Install the latest Qt SDK (and optionally, the Qt Creator IDE) from https://www.qt.io/download
-    * You can install Qt via Homebrew on macOS, but you will need to use `brew install qt --with-debug` to be able to create debug builds of Moonlight.
-    * You may also use your Linux distro's package manager for the Qt SDK as long as the packages are Qt 5.12 or later.
-    * This step is not required for building on Steam Link, because the Steam Link SDK includes Qt 5.14.
-2. Download submodules and dependencies
-    * Run `git submodule update --init --recursive` from within `moonlight-qt/`.
-    * On Windows and macOS, you must also run `setup-deps.ps1` (Windows) or `setup-deps.py` (macOS).
-    * Perform these steps each time you pull new changes from the Git repository.
-3. Open the project in Qt Creator or build from qmake on the command line.
-    * To build a binary for use on non-development machines, use the scripts in the `scripts` folder.
-        * For Windows builds, use `scripts\build-arch.bat` and `scripts\generate-bundle.bat`. Execute these scripts from the root of the repository within a Qt command prompt. Ensure  7-Zip binary directory is on your `%PATH%`.
-        * For macOS builds, use `scripts/generate-dmg.sh`. Execute this script from the root of the repository and ensure Qt's `bin` folder is in your `$PATH`.
-        * For Steam Link builds, run `scripts/build-steamlink-app.sh` from the root of the repository.
-    * To build from the command line for development use on macOS or Linux, run `qmake6 moonlight-qt.pro` then `make debug` or `make release`.
-        * The final binary will be placed in `app/moonlight`.
-    * To create an embedded build for a single-purpose device, use `qmake6 "CONFIG+=embedded" moonlight-qt.pro` and build normally.
-        * This build will lack windowed mode, Discord/Help links, and other features that don't make sense on an embedded device.
-        * For platforms with poor GPU performance, add `"CONFIG+=gpuslow"` to prefer direct KMSDRM rendering over GL/Vulkan renderers. Direct KMSDRM rendering can use dedicated YUV/RGB conversion and scaling hardware rather than slower GPU shaders for these operations.
+## License, notices and source offer
 
-## Workspace discovery and connection timing
+- Selene is licensed under **GPL-3.0-only**. The [LICENSE](LICENSE) file is unchanged, and the upstream copyright and
+  license notices are kept. [NOTICE](NOTICE) states what was modified and where the changes are recorded.
+- Files written for this fork carry an SPDX `GPL-3.0-only` header and a copyright line.
+- Third-party components and their licenses are listed in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md),
+  [engine/THIRD_PARTY_LICENSES.md](engine/THIRD_PARTY_LICENSES.md) and [licenses/third-party/](licenses/third-party).
+  Several licenses (for example the FFmpeg build options and the Qt version in a binary) could not be verified and are
+  marked as such; check them before you distribute a binary.
+- **Source offer.** If you receive or distribute a Selene binary, the corresponding source is the Git revision it was built
+  from in https://github.com/saturnone1/Moonlight, including the submodules listed in `.gitmodules`. Anyone who distributes
+  a binary must provide that source as described in section 6 of the GPL. This repository has no automation that adds
+  the source to a binary package.
+- Selene is not an official Moonlight release. "Moonlight" and its logo belong to their owners, and Selene uses its own
+  name and icon. This is not legal advice.
 
-The workspace's **호스트 관리 → 검색·연결 고급 시간 설정** controls address
-resolution timeout and additional retries, transient host-readiness retry delay,
-and streaming-process stop grace. Changes apply to new operations and are stored
-in the normal portable/user settings. Discovery frequency is configured separately
-beside **자동 네트워크 검색**. A grace period is a maximum wait: processes that
-exit earlier do not wait for the remainder. Client recovery timing remains in
-workspace common settings under **연결 복구 시간**.
-
-## Text clipboard sharing
-
-With a matching Sunshine build, plain text copied on either PC is shared with
-the active streaming session. Use the normal **Ctrl+C / Ctrl+V** shortcuts;
-**Shift+Insert** also waits for the remote clipboard update before pasting.
-In a workspace, the selected pane shares text. When selection changes, the
-previous pane finishes a read-only clipboard fetch before the new pane uploads
-that text or releases a queued paste. Ctrl+C/Ctrl+X (also Ctrl+Insert/Shift+Delete)
-retain the pending copy across a quick handoff. A final fetch also covers copies
-made through a remote context menu. Other inactive panes do not poll.
-
-Workspace **공통 설정 → 선택 화면과 텍스트 클립보드 공유** enables or disables
-sharing immediately, including existing connections. It is enabled by default.
-The legacy **Share text clipboard with the active session** setting applies to
-new sessions. Initial connection and pane
-selection without a pending handoff establish a baseline without replacing either existing clipboard.
-An explicit paste sends the local text even if it was copied before selection.
-The default poll interval is 300 ms, request timeout 2 seconds and transfer
-deadline 5 seconds. Temporary request failures are retried within that deadline.
-The workspace's **클립보드 전달 고급 설정** changes these values for new connections;
-the transfer deadline is always at least one request timeout plus a poll interval.
-Successful transfers release the queued paste immediately. At the deadline the
-paste is cancelled, buffered modifier releases are preserved, and the workspace
-shows a failure notice; press Ctrl+V to retry. If the source fetch failed, this
-retry fetches from that original source again before uploading anything to the
-destination. A new local clipboard change clears that retry source, including a
-new copy whose text equals an older remote copy. Automatic pane handoffs cannot
-supersede a pending explicit copy. Copy shortcuts buffered behind a
-paste start their clipboard fetch only after their key reaches the host. A repeated
-copy of identical host text may require the deadline because the host's content
-revision does not change. Newer local copies are preserved during handoff.
-Workspace copy results are published by the controller in monotonic copy-intent
-order. Late replies from older panes cannot replace a newer copy, even if source
-IPC messages arrive out of order. A handoff before the initial baseline uses the
-source's fresh clipboard read instead of silently discarding that text.
-
-Only valid UTF-8 plain text up to 1 MiB is exchanged. Files, images and rich-text
-formats are not transferred. The host must run the updated Sunshine build, with
-keyboard input enabled and access to the interactive desktop clipboard. Linux
-hosts need `xclip` for X11 or `wl-clipboard` for Wayland. Older hosts retain the
-existing input behavior without clipboard sharing. This feature uses the paired
-host's HTTPS connection and does not require another listening port.
-
-### Windows installer packaging
-
-When packaging with SDL2-compat, include the matching `SDL3.dll` beside
-`SDL2.dll`. SDL2-compat loads SDL3 at runtime, so checking only the executable's
-PE import table does not detect this dependency. A missing SDL3 runtime causes
-the startup error `Failed loading SDL3 library`. Check dynamically loaded
-dependencies as well as normal DLL imports before publishing an installer.
-Run `python scripts/validate-windows-runtime.py <deployment-directory>` before
-packaging. It rejects missing/empty SDL runtime files and missing Qt 6 TLS plugins,
-including the SDL3 dependency that a PE import-only scan cannot see.
-It also checks normal and delay-loaded PE imports for every shipped executable
-and plugin, including the VC++ runtime. The configurable
-`scripts/windows-system-dlls.json` describes the target Windows inbox libraries;
-validation does not assume that the packaging computer's installed DLLs exist
-on the target.
-
-The x64 workspace client needs the MSVC shared FFmpeg 8.1.2 release from
-Moonlight 151-r26. Keep the executable, seven DLLs and license listed in
-`scripts/ffmpeg-8.1.2-x64.json` together. Supply this directory to
-`Build.ps1 -FFmpegDir <directory>` (default `engine/bin`). Staging and
-finalization check every SHA-256. To repair a release from a verified copy,
-run `python scripts/ffmpeg_runtime.py dist --source <directory>`.
-
-Use `python scripts/build-windows-installers.py <major.minor.build> Moonlight Sunshine`
-from a workspace containing both projects and their `dist` payloads. Each product
-is staged in a fresh temporary directory and validated before replacing its
-previous staging directory, so removed files cannot leak into a rebuilt MSI.
-Moonlight defaults to this repository's `dist`. Pass `--moonlight-dir builds/<id>/Moonlight`
-to package a finalized workspace build directly. The legacy Qt MSI path is
-selected by `--qt-dir` and reads the workspace's `dist/Moonlight`. The separate
-WiX x64 project stages FFmpeg from repository `dist` or the MSBuild property
-`FFmpegDir`. The bundle checks the x64 MSI before embedding it.
-Use `--qt-dir`, `--crt-dir`, repeatable `--runtime-dir`, `--runtime-license-dir`,
-`--workspace-root` and `--wix` to select another build environment explicitly.
-Missing dependencies stop packaging rather than being silently omitted.
-
-## Contribute
-1. Fork us
-2. Write code
-3. Send Pull Requests
-
-Check out our [website](https://moonlight-stream.org) for project links and information.
+The earlier README, with the original build and packaging notes, is kept as [docs/moonlight-readme.md](docs/moonlight-readme.md).

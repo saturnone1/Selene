@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: GPL-3.0-only
+# Copyright (C) 2026 saturnone1 and contributors. Modifications to moonlight-stream/moonlight-qt (GPL-3.0).
 """PC + web verification. Re-launches itself on a private, non-interactive Windows desktop so the
 fixture window never appears on the user's desktop. The Qt client itself runs offscreen.
 usage: r21_mixed.py BUILD_DIR OUT_DIR"""

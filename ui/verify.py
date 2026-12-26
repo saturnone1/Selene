@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: GPL-3.0-only
+# Copyright (C) 2026 saturnone1 and contributors. Modifications to moonlight-stream/moonlight-qt (GPL-3.0).
 import os,sys,tempfile
 os.environ.update(QT_QPA_PLATFORM="offscreen",QT_QUICK_BACKEND="software")
 from types import SimpleNamespace

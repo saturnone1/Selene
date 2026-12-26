@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: GPL-3.0-only
+# Copyright (C) 2026 saturnone1 and contributors. Modifications to moonlight-stream/moonlight-qt (GPL-3.0).
 """r23: real Moonlight.exe (isolated LOCALAPPDATA + private desktop) entry paths and screens, captures + operation table.
 usage: r23_screens.py BUILD_DIR OUT_DIR [scenario ...]    scenarios: empty web pcerr legacy direct
 Never touches the user's profile, desktop or clipboard."""

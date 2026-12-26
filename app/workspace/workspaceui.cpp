@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-3.0-only
+// Copyright (C) 2026 saturnone1 and contributors. Modifications to moonlight-stream/moonlight-qt (GPL-3.0).
 #include "workspacewindow.h"
 #include "settings/streamingpreferences.h"
 #include "workspacestate.h"
@@ -84,7 +86,7 @@ void WorkspaceWindow::buildUi() {
     m_Bar = addToolBar(tr("작업 공간"));
     m_Bar->setMovable(false);
     m_Bar->setObjectName("workspaceToolbar");
-    auto* brand = new QLabel("Moonlight");
+    auto* brand = new QLabel("Selene");
     brand->setObjectName("brand");
     m_Bar->addWidget(brand);
     m_Bar->addWidget(note(tr("작업 공간")));

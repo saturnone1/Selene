@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: GPL-3.0-only
+# Copyright (C) 2026 saturnone1 and contributors. Modifications to moonlight-stream/moonlight-qt (GPL-3.0).
 """r22 test 2: boundary pixels. Four solid-colour web panes, every preset, single and split, odd sizes.
 usage: r22_t2.py BUILD OUT PROFILE W H   (QT_SCALE_FACTOR selects the scale)"""
 import sys, json

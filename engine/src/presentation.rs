@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-3.0-only
+// Copyright (C) 2026 saturnone1 and contributors. Modifications to moonlight-stream/moonlight-qt (GPL-3.0).
 //! Tracks presentation ownership for local fixture frames. No GPU handles cross this boundary.
 use std::collections::HashMap;
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]

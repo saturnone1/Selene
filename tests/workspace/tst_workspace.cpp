@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-3.0-only
+// Copyright (C) 2026 saturnone1 and contributors. Modifications to moonlight-stream/moonlight-qt (GPL-3.0).
 #include <QtTest>
 #include <QJsonArray>
 #include "workspace/workspacestate.h"
@@ -356,7 +358,7 @@ void WorkspaceTests::renderAppearancePreviews() {
         sidebar->setObjectName("sidebar");
         sidebar->setFixedWidth(220);
         auto* hosts = new QVBoxLayout(sidebar);
-        auto* brand = new QLabel("Moonlight"); brand->setObjectName("brand"); hosts->addWidget(brand);
+        auto* brand = new QLabel("Selene"); brand->setObjectName("brand"); hosts->addWidget(brand);
         auto* heading = new QLabel(tr("연결 대상")); heading->setObjectName("section"); hosts->addWidget(heading);
         auto* list = new QListWidget;
         list->addItems({"Win10-Clean\n● 연결 가능", "Win10-NineFresh\n● 연결 가능", "RockyLinux-9.7\n○ 오프라인"});

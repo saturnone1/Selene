@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: GPL-3.0-only
+# Copyright (C) 2026 saturnone1 and contributors. Modifications to moonlight-stream/moonlight-qt (GPL-3.0).
 """Inspect actual rendered labels, hit focus, tooltips and registration controls."""
 from qt_probe import *
 from layout_group import make,cases

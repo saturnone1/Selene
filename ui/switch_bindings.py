@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: GPL-3.0-only
+# Copyright (C) 2026 saturnone1 and contributors. Modifications to moonlight-stream/moonlight-qt (GPL-3.0).
 """Only record our own loopback sender chain. Keep OS process handles until teardown."""
 import json,os,subprocess,time
 from datetime import datetime,timezone

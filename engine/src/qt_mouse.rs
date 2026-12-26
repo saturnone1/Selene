@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-3.0-only
+// Copyright (C) 2026 saturnone1 and contributors. Modifications to moonlight-stream/moonlight-qt (GPL-3.0).
 // Foreground only. The Qt window keeps normal click routing and owns all grabs.
 use moonlight_workspace::{input::Input, playback::Surface};
 use std::{cell::RefCell, sync::{Arc, Weak, atomic::{AtomicBool, AtomicU64, Ordering::*}}};

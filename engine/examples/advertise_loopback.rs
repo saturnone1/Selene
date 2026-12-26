@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-3.0-only
+// Copyright (C) 2026 saturnone1 and contributors. Modifications to moonlight-stream/moonlight-qt (GPL-3.0).
 //! Isolated QA advertiser. Never included in bin or loaded by the bridge.
 use mdns_sd::{ServiceDaemon,ServiceInfo,IfKind};
 fn main(){

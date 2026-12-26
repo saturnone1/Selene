@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-3.0-only
+// Copyright (C) 2026 saturnone1 and contributors. Modifications to moonlight-stream/moonlight-qt (GPL-3.0).
 //! Per-pane relative touch gestures. Coordinates in the input protocol are normalized to 1280x720.
 use crate::input::Input;
 use std::collections::BTreeMap;

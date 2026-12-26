@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: GPL-3.0-only
+# Copyright (C) 2026 saturnone1 and contributors. Modifications to moonlight-stream/moonlight-qt (GPL-3.0).
 param([Parameter(Mandatory)][string]$Msi)
 $ErrorActionPreference = 'Stop'
 $required = (Get-Content -Raw "$PSScriptRoot/ffmpeg-8.1.2-x64.json" | ConvertFrom-Json).PSObject.Properties.Name

@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: GPL-3.0-only
+# Copyright (C) 2026 saturnone1 and contributors. Modifications to moonlight-stream/moonlight-qt (GPL-3.0).
 """Launch a test in a brand-new, noninteractive Win32 window station.
 No clipboard operation unless the test and observer verify the station."""
 import ctypes as c,uuid,sys,subprocess as sp

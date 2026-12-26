@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: GPL-3.0-only
+# Copyright (C) 2026 saturnone1 and contributors. Modifications to moonlight-stream/moonlight-qt (GPL-3.0).
 """Public entry regression on isolated Win32 desktops. Never use SendInput."""
 from desktop import *
 def chord(v, host, letter):

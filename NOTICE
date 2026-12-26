@@ -1,0 +1,39 @@
+Selene (modified version of Moonlight)
+======================================
+
+Selene is an unofficial, modified version of Moonlight (moonlight-qt) by the
+Moonlight Game Streaming Project (https://github.com/moonlight-stream/moonlight-qt).
+It is not affiliated with, endorsed by, or supported by the Moonlight project or
+its authors. "Moonlight" and its logo belong to their respective owners; Selene
+uses its own display name and icon, and Moonlight remains the origin of most of
+this code.
+
+Moonlight is copyright its authors and is licensed under the GNU General Public
+License version 3 (see LICENSE). All upstream copyright and license notices are
+retained. This version is distributed under the same license, GPL-3.0-only,
+without any warranty.
+
+Modifications: this version was created from Moonlight and changed starting in
+October 2026. The changes (multi-host workspace window, text clipboard exchange,
+Korean interface text and bundled fonts, removal of the update and Discord buttons
+from the main window, Windows installer and FFmpeg runtime packaging scripts, the
+Rust "engine" crate, Qt prototype UI under ui/, and the Selene name and icon) are
+recorded commit by commit in the Git history of
+https://github.com/saturnone1/Moonlight . The code was last merged with upstream
+revision f36f2c67 (moonlight-stream/moonlight-qt, 2026-12-25). Files written for
+this version carry an SPDX GPL-3.0-only header.
+
+Name change: only the display name (window titles, the workspace window, Windows
+file properties, installer product name, Korean strings and the icon) changed.
+Internal identifiers, the executable name Moonlight.exe, the application name used
+for settings and data paths, the protocol, and the Linux desktop and AppStream
+identifiers are unchanged.
+
+Corresponding source: for any binary you receive, the complete corresponding
+source is the Git revision it was built from in the repository above, together
+with the submodules it pins (see .gitmodules). If you distribute binaries, you
+must provide that source as described in section 6 of the GPL. This repository
+contains no automation that bundles the source into a binary package, so whoever
+distributes a binary has to do this. See THIRD_PARTY_NOTICES.md,
+engine/THIRD_PARTY_LICENSES.md and licenses/third-party/ for third-party
+components and their licenses.

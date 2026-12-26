@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: GPL-3.0-only
+# Copyright (C) 2026 saturnone1 and contributors. Modifications to moonlight-stream/moonlight-qt (GPL-3.0).
 """r22 test 1: boot, first run -> four web panes, stage geometry probe. usage: r22_t1.py BUILD OUT PROFILE [W H]"""
 import sys, json
 from r22_lib import *

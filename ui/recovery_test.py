@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: GPL-3.0-only
+# Copyright (C) 2026 saturnone1 and contributors. Modifications to moonlight-stream/moonlight-qt (GPL-3.0).
 from desktop import Client,Path,tempfile,build,out,time
 import json
 for mode in ['Default','Direct']:

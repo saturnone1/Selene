@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: GPL-3.0-only
+# Copyright (C) 2026 saturnone1 and contributors. Modifications to moonlight-stream/moonlight-qt (GPL-3.0).
 """Controlled UI fixture on private desktop, no system mouse movement."""
 from desktop import *
 import json,time,os,subprocess,sys

@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: GPL-3.0-only
+# Copyright (C) 2026 saturnone1 and contributors. Modifications to moonlight-stream/moonlight-qt (GPL-3.0).
 """Failure copy via controlled local endpoint without a listening server. No approval or PIN entry."""
 from desktop import *
 import socket
