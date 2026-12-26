@@ -8,12 +8,11 @@ ToolButton {
     activeFocusOnTab: true
 
     icon.source: iconSource
-    // Size the icon from the button's height rather than its background.
-    // Material's background spans the full button width when the content
-    // isn't square, so binding the icon to it feeds the button's width back
-    // into its own implicit width and the toolbar layout grows without bound.
-    icon.width: height / 2
-    icon.height: height / 2
+    // Keep the owner toolbar icon size fixed at 32px. It is independent of the
+    // button geometry, so it cannot feed back into the button width (the loop
+    // upstream fixed by sizing from height).
+    icon.width: 32
+    icon.height: 32
 
     // Keep the Material highlight aligned with the compact desktop toolbar.
     Layout.preferredHeight: parent.height
