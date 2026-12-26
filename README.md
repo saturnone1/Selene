@@ -23,28 +23,37 @@ aimed at machines without internet access. The program keeps Moonlight's interna
 
 ## Screenshots
 
-These are the real multi-session workspace screens from `ui/` (Qt Quick, `ui/Main.qml`), rendered off-screen. The
-engine library that normally feeds this interface was not available on the machine used for this README, so a throwaway
-script (kept outside this repository) supplied stand-in data: four made-up PCs on documentation-only addresses
-(`192.0.2.x`), and a **synthetic test pattern in each pane in place of the remote video**. The panes show an example
-pattern, not a real stream. The layout, menus and texts are the real ones. No real host, address or device name appears.
+These are the real multi-session workspace screens from `ui/` (Qt Quick, `ui/Main.qml`), rendered off-screen without any
+change to the UI code. The engine library that normally feeds this interface was not available on the machine used for
+this README, so a throwaway script (kept outside this repository) supplied stand-in content:
 
-| Studio: one pane in focus, the others as a strip | Split: all panes on one stage |
+- four made-up PCs on documentation-only addresses (`192.0.2.x`),
+- **two PC panes that show original, drawn example screens** (a desktop and a code editor), not real remote video,
+- **two web panes that load original example pages** (a product-docs page and a status dashboard, with fictional
+  content) in the real embedded browser.
+
+Layout, menus, buttons and texts are the real ones. No real host, address or device name appears.
+
+| Studio: a web pane in focus, PC and web panes in the strip | Split: two PCs and two web pages on one stage |
 |---|---|
 | ![Studio](docs/images/selene-studio-en.png) | ![Split](docs/images/selene-split-en.png) |
 
-| Quick layout menu, opened from the top edge | Devices: registered PCs, search, status check, LAN scan |
+| Quick layout menu, opened from the top edge | Add a screen: connect a web UI or a PC |
 |---|---|
-| ![Quick layout menu](docs/images/selene-menu-en.png) | ![Devices](docs/images/selene-devices-en.png) |
+| ![Quick layout menu](docs/images/selene-menu-en.png) | ![Add a screen](docs/images/selene-add-web-en.png) |
 
-| Layout: 1 to 9 panes, swap preview, source assignment |
+| Layout: 1 to 9 panes, source assignment, swap | Layout edit: drag the dividers to resize |
+|---|---|
+| ![Layout](docs/images/selene-layout-en.png) | ![Layout edit](docs/images/selene-layout-edit-en.png) |
+
+| Devices: registered PCs, search, status check, LAN scan |
 |---|
-| ![Layout](docs/images/selene-layout-en.png) |
+| ![Devices](docs/images/selene-devices-en.png) |
 
-Not shown: the pane move handles (they are drawn on a separate edge overlay that the off-screen capture does not include),
-live video, and the Qt Widgets workspace window of the `app/` client. Korean screenshots are in the
-[Korean README](README.ko.md). Some labels are Korean in every language because the translation tables were never
-completed for them.
+Not shown: live remote video, the pane move handles on the stage (a separate edge overlay that the off-screen capture does
+not include), and the Qt Widgets workspace window of the `app/` client. In the layout page, web panes show a placeholder
+icon instead of the page, as the UI does. Korean screenshots are in the [Korean README](README.ko.md). Some labels are Korean
+in every language because the translation tables were never completed for them.
 
 ## Highlights
 
@@ -53,7 +62,7 @@ Each item below was checked against the source in this repository.
 - **Multi-session workspace UI** (`ui/Main.qml`, started by `ui/main.py`). One window with five pages: **Studio** (one pane
   in focus with a strip of the others and previous/next buttons), **Split** (all panes on a stage, with an edge menu for quick
   layouts), **Devices** (registered PCs, search, check all, LAN scan, add PC, add screen, file and text transfer),
-  **Layout** (1 to 9 panes, drag or two-click swap preview, source assignment as PC or web, ratio resize, quick swap,
+  **Layout** (1 to 9 panes, drag or two-click swap preview, source assignment as PC or web (each pane can show a Sunshine/GameStream PC or a web page; web panes and PC panes can be open together), ratio resize, quick swap,
   apply and undo) and **Settings**. Panes can be detached into their own window, and input is directed to one chosen pane.
   Needs the Rust `engine/` library (`moon151.dll`); `Build.ps1` packages it as the Windows `Moonlight.exe`.
 - **Multi-host workspace window in the Qt client** (`app/workspace/`, Qt Widgets). Open it with the workspace button in the

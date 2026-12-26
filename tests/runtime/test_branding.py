@@ -77,7 +77,7 @@ class NoticeTests(unittest.TestCase):
         self.assertTrue(list((ROOT / 'licenses/third-party').glob('*')))
 
     def test_screenshots_are_png_files(self):
-        for name in ('studio', 'split', 'menu', 'devices', 'layout'):
+        for name in ('studio', 'split', 'menu', 'devices', 'layout', 'layout-edit', 'add-web'):
             for suffix in ('', '-en'):
                 data = (ROOT / f'docs/images/selene-{name}{suffix}.png').read_bytes()
                 self.assertTrue(data.startswith(b'\x89PNG'), name)
