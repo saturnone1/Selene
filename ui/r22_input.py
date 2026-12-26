@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-only
 # Copyright (C) 2026 saturnone1 and contributors. Modifications to moonlight-stream/moonlight-qt (GPL-3.0).
-"""r22 real Moonlight.exe + sunshine-host fixture: input target protection. usage via r22_priv.py: BUILD OUT PROFILE HOST EVENTS"""
+"""r22 real Selene.exe + sunshine-host fixture: input target protection. usage via r22_priv.py: BUILD OUT PROFILE HOST EVENTS"""
 import os, sys, time, json, tempfile, re, ctypes as c
 from pathlib import Path
 sys.path.insert(0, "E:/Moonlight-142-QA-b81f")
@@ -76,7 +76,7 @@ tmp = Path(tempfile.mkdtemp(prefix="r22in-"))
 local = tmp / "local"; local.mkdir()
 os.environ.update(LOCALAPPDATA=str(local), APPDATA=str(local), QT_QUICK_BACKEND="software", QML_DISABLE_DISK_CACHE="1")
 os.environ["QTWEBENGINE_CHROMIUM_FLAGS"] = "--disable-gpu --no-sandbox"
-exe = build / "Moonlight.exe"
+exe = build / "Selene.exe"
 for name in ("workspace.json.web-v2.json", "workspace.json"):
     f = prof / name
     if f.exists():

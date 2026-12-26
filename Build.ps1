@@ -25,25 +25,31 @@ try {
         $env:PATH="$PSScriptRoot\.venv\Scripts;$env:SystemRoot\System32;$env:SystemRoot"
         $env:PYTHONHASHSEED="0"
         $env:SOURCE_DATE_EPOCH="1735689600"
-        & $python -m PyInstaller --windowed --onedir --name Moonlight --distpath $stage --workpath .cache/work --specpath .cache --icon "$PSScriptRoot\ui\assets\icon\moonlight.ico" ui/main.py
+        & $python -m PyInstaller --windowed --onedir --name Selene --distpath $stage --workpath .cache/work --specpath .cache --icon "$PSScriptRoot\ui\assets\icon\moonlight.ico" ui/main.py
         if ($LASTEXITCODE) {throw 'Packaging failed'}
-        $bin="$stage\Moonlight"
+        $bin="$stage\Selene"
         Copy-Item "$EngineBin/*" $bin -Recurse
         & $python scripts/ffmpeg_runtime.py $bin --source $FFmpegDir
         if ($LASTEXITCODE) {throw 'FFmpeg staging failed'}
         Copy-Item ui/*.qml,ui/assets $bin -Recurse
         Copy-Item *.cmd $bin
+        New-Item -ItemType Directory "$bin/licenses" | Out-Null
+        Get-ChildItem .venv/Lib/site-packages/*.dist-info -Directory | Where-Object {
+            $_.Name -match '^(pyside6_|shiboken6-|pyinstaller-)'
+        } | ForEach-Object {
+            Copy-Item "$($_.FullName)/licenses" "$bin/licenses/$($_.Name)" -Recurse
+        }
         Set-Content "$bin/build-id.txt" $Id -Encoding ascii
         if ($StageOnly) {Write-Output $bin; return}
     }
     if ((Resolve-Path -LiteralPath $stage).Path -ne $stage -or [IO.Path]::GetFullPath($dest) -ne $dest) {throw 'Unexpected build path'}
-    if ((Get-Content "$stage/Moonlight/build-id.txt") -ne $Id) {throw 'Stage ID mismatch'}
+    if ((Get-Content "$stage/Selene/build-id.txt") -ne $Id) {throw 'Stage ID mismatch'}
     if (!(Test-Path $python)) { $python='python' }
-    & $python scripts/ffmpeg_runtime.py "$stage/Moonlight"
+    & $python scripts/ffmpeg_runtime.py "$stage/Selene"
     if ($LASTEXITCODE) {throw 'Invalid staged FFmpeg runtime'}
     New-Item -ItemType Directory -Force -Path "$PSScriptRoot/builds" | Out-Null
     Move-Item -LiteralPath $stage -Destination $dest
-    $bin="$dest\Moonlight"
+    $bin="$dest\Selene"
     $evidence=New-Item -ItemType Directory -Force -Path "handoff/ui/$Id"
     Get-ChildItem -LiteralPath $bin -File -Recurse | Get-FileHash | Select-Object Hash,@{Name='Path';Expression={$_.Path.Substring($bin.Length+1)}} | Export-Csv "$evidence/manifest.csv" -NoTypeInformation
     Set-Content current.txt $Id -Encoding ascii

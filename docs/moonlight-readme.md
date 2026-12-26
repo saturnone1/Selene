@@ -111,7 +111,7 @@ for different architectures, which handle building deps and extra linking for yo
     * Perform these steps each time you pull new changes from the Git repository.
 3. Open the project in Qt Creator or build from qmake on the command line.
     * To build a binary for use on non-development machines, use the scripts in the `scripts` folder.
-        * For Windows builds, use `scripts\build-arch.bat` and `scripts\generate-bundle.bat`. Execute these scripts from the root of the repository within a Qt command prompt. Ensure  7-Zip binary directory is on your `%PATH%`.
+        * For portable Windows Qt builds use `scripts/build-arch.bat` from a Qt command prompt with 7-Zip on PATH. For the workspace installer see the packaging instructions below.
         * For macOS builds, use `scripts/generate-dmg.sh`. Execute this script from the root of the repository and ensure Qt's `bin` folder is in your `$PATH`.
         * For Steam Link builds, run `scripts/build-steamlink-app.sh` from the root of the repository.
     * To build from the command line for development use on macOS or Linux, run `qmake6 moonlight-qt.pro` then `make debug` or `make release`.
@@ -202,18 +202,20 @@ the files together. Supply this directory to
 finalization check every SHA-256. To repair a release from a verified copy,
 run `python scripts/ffmpeg_runtime.py dist --source <directory>`.
 
-Use `python scripts/build-windows-installers.py <major.minor.build> Moonlight Sunshine`
-from a workspace containing both projects and their `dist` payloads. Each product
-is staged in a fresh temporary directory and validated before replacing its
-previous staging directory, so removed files cannot leak into a rebuilt MSI.
-Moonlight defaults to this repository's `dist`. Pass `--moonlight-dir builds/<id>/Moonlight`
-to package a finalized workspace build directly. The legacy Qt MSI path is
-selected by `--qt-dir` and reads the workspace's `dist/Moonlight`. The separate
-WiX x64 project stages FFmpeg from repository `dist` or the MSBuild property
-`FFmpegDir`. The bundle checks the x64 MSI before embedding it.
-Use `--qt-dir`, `--crt-dir`, repeatable `--runtime-dir`, `--runtime-license-dir`,
-`--workspace-root` and `--wix` to select another build environment explicitly.
-Missing dependencies stop packaging rather than being silently omitted.
+Run `pwsh ./scripts/build-selene.ps1 -Version 6.2.0` from a Windows x64
+checkout with Python 3.13, Rust MSVC, Visual Studio C++ and .NET installed.
+This downloads hash-checked dependencies and WiX, builds the locked Rust
+engine and PyInstaller workspace, then embeds the validated MSI in
+`dist/windows/6.2.0/Selene-6.2.0-windows-x64.exe`. Distribute the EXE.
+The shortcut starts `Selene.exe --mode default --offline-start`. The x64
+runtime requires Windows media components (Media Feature Pack on N editions).
+
+For an existing build, run
+`python scripts/build-windows-installers.py 6.2.0 Moonlight --workspace-root . --moonlight-dir builds/<id>/Selene --wix .build-tools/wix/tools/net6.0/any/wix.exe --wix-extensions .build-tools`.
+The internal product key remains Moonlight. The default input is repository
+`dist`. Use `--crt-dir`, `--runtime-dir` and `--runtime-license-dir` for
+additional redistribution files. No Qt installation selects another UI.
+The separate Qt PC/app lists are available in portable Qt builds only.
 
 ## Contribute
 1. Fork us

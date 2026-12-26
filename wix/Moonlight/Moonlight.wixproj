@@ -1,4 +1,7 @@
-<Project Sdk="WixToolset.Sdk/7.0.1" ToolsVersion="5.0">
+<Project InitialTargets="RequireWorkspaceInstaller" Sdk="WixToolset.Sdk/7.0.1" ToolsVersion="5.0">
+  <Target Name="RequireWorkspaceInstaller">
+    <Error Text="The Qt installer has been retired. Build the Selene EXE with scripts/build-selene.ps1 -Version X.Y.Z." />
+  </Target>
   <PropertyGroup Condition=" '$(Configuration)' == 'Debug' ">
     <DefineConstants>Debug</DefineConstants>
   </PropertyGroup>
