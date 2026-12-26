@@ -45,7 +45,7 @@ jobs:
           npm install --global create-dmg
 
       - name: Install Qt
-        uses: jurplel/install-qt-action@v4
+        uses: jurplel/install-qt-action@b344308e4483fc892e0d27b3cd1b173ebdd95f06
         with:
           cache: true
           set-env: ${{ runner.os != 'Windows' }}
@@ -56,7 +56,7 @@ jobs:
 
       - name: Install Qt ARM64 (Windows)
         if: runner.os == 'Windows'
-        uses: jurplel/install-qt-action@v4
+        uses: jurplel/install-qt-action@b344308e4483fc892e0d27b3cd1b173ebdd95f06
         with:
           cache: true
           set-env: false
