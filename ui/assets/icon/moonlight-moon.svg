@@ -1,11 +1,49 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256">
-  <title>Moonlight</title>
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- SPDX-License-Identifier: GPL-3.0-only -->
+<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256">
+  <title>Selene</title>
   <defs>
-    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#262a2c"/><stop offset="1" stop-color="#121415"/></linearGradient>
-    <radialGradient id="sun" cx="0.36" cy="0.3" r="0.85"><stop offset="0" stop-color="#ffd883"/><stop offset="0.55" stop-color="#ffa646"/><stop offset="1" stop-color="#f27a2e"/></radialGradient>
+    <radialGradient id="sky" cx=".48" cy=".42" r=".73">
+      <stop offset="0" stop-color="#38463c"/>
+      <stop offset="0.333" stop-color="#2b3232"/>
+      <stop offset="0.667" stop-color="#171a1c"/>
+      <stop offset="1" stop-color="#0b0e10"/>
+    </radialGradient>
+    <linearGradient id="silver" x1=".26" y1=".1" x2=".6" y2="1">
+      <stop offset="0" stop-color="#ffffff"/>
+      <stop offset="0.333" stop-color="#f1f4ef"/>
+      <stop offset="0.667" stop-color="#bbc9c8"/>
+      <stop offset="1" stop-color="#788c91"/>
+    </linearGradient>
+    <linearGradient id="shadow" x1=".1" y1=".8" x2=".9" y2=".4">
+      <stop offset="0" stop-color="#718987"/>
+      <stop offset="0.5" stop-color="#afc4ba"/>
+      <stop offset="1" stop-color="#e6f7d9"/>
+    </linearGradient>
+    <linearGradient id="flight" x1=".08" y1=".95" x2=".85" y2=".3">
+      <stop offset="0" stop-color="#84c340"/>
+      <stop offset="0.5" stop-color="#bcfa52"/>
+      <stop offset="1" stop-color="#f6ffdb"/>
+    </linearGradient>
+    <radialGradient id="star" cx=".5" cy=".5" r=".5">
+      <stop offset="0" stop-color="#ffffff"/>
+      <stop offset="0.333" stop-color="#d3ff86"/>
+      <stop offset="0.667" stop-color="#bcfa52"/>
+      <stop offset="1" stop-color="#80be40"/>
+    </radialGradient>
   </defs>
-  <rect x="8" y="8" width="240" height="240" rx="58" fill="url(#bg)"/>
-  <rect x="9.5" y="9.5" width="237" height="237" rx="56.5" fill="none" stroke="#bcfa52" stroke-opacity=".22" stroke-width="3"/>
-  <mask id="m" maskUnits="userSpaceOnUse" x="0" y="0" width="256" height="256"><rect width="256" height="256" fill="#fff"/><circle cx="154" cy="104" r="68" fill="#000"/></mask>
-  <circle cx="118" cy="138" r="82" fill="#bcfa52" mask="url(#m)"/>
+  <rect x="2" y="2" width="252" height="252" rx="59" fill="url(#sky)" stroke="#bcfa52" stroke-opacity=".27" stroke-width="2"/>
+  <path fill="url(#silver)" d="M45 102C57 59 103 31 151 43C108 45 78 82 86 123Q61 115 45 102Z"/>
+  <path fill="url(#shadow)" d="M63 112Q71 52 151 43C106 47 78 84 86 123Z"/>
+  <path fill="#ffffff" d="M62 112Q68 54 151 43Q75 55 65 114Z"/>
+  <path fill="url(#shadow)" d="M42 140Q47 170 66 188L104 170C94 152 70 179 56 151Q48 149 42 140Z M79 200C137 242 213 204 218 127C207 170 168 191 124 173Q101 191 79 200Z"/>
+  <path fill="url(#silver)" d="M88 196Q175 241 218 127C207 170 168 191 124 173Z"/>
+  <path fill="#f1f4ef" d="M101 190Q182 221 218 127Q186 227 97 193Z"/>
+  <path fill="url(#silver)" d="M32 97C62 128 101 118 105 151Q106 158 112 163L103 169C93 148 72 173 61 152Q74 154 93 151C75 143 52 156 42 129Q58 137 90 141C70 128 37 138 32 97Z"/>
+  <path fill="#f6ffef" d="M32 97C62 128 101 118 105 151L110 161C97 129 59 136 32 97Z M42 129Q58 137 90 141Q54 141 42 129Z M61 152Q74 154 93 151Q73 159 61 152Z"/>
+  <path fill="url(#flight)" d="M96 123C173 79 163 159 72 192C32 208 18 193 44 160C24 194 45 198 85 177C145 145 155 101 96 123Z"/>
+  <path fill="#f2ffd6" d="M96 123C155 101 145 145 85 177C68 186 55 190 46 190C73 194 150 144 138 119Q132 104 96 123Z"/>
+  <path fill="url(#star)" d="M177 49C183 79 184 81 214 87C184 93 183 95 177 125C171 95 170 93 140 87C170 81 171 79 177 49Z"/>
+  <path fill="#f6ffdd" d="M177 49Q176 87 140 87Q172 82 177 49 M177 125Q178 87 214 87Q182 92 177 125"/>
+  <path fill="#fff" d="M177 70Q178 86 194 87Q178 88 177 104Q176 88 160 87Q176 86 177 70"/>
 </svg>
