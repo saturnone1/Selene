@@ -114,7 +114,7 @@ flowchart TB
 | `ui/` | fork의 Qt Quick 작업 공간. 다섯 페이지(스튜디오, 분할, 기기, 배치, 설정), 내장 웹 칸, `ui/main.py`의 Rust DLL 연결부. 옆에 있는 다수의 `*.py`는 검증·QA 스크립트입니다. |
 | `engine/` | fork의 Rust 크레이트. `lib.rs`는 작업 공간 문서(칸, 분할 배치 트리, 프리셋)와 검증을 담고, 프로토콜 모듈은 페어링, RTSP, UDP 미디어, FFmpeg 디코딩, ENet 입력, 파일·텍스트 전송을 구현합니다. `examples/moon151.rs`가 JSON 명령 진입점 `ml_call`과 프레임 getter `ml_frame`을 가진 `moon151.dll`로 내보냅니다(`handoff/engine/ABI.md`). |
 | `moonlight-common-c`, `qmdnsengine` | 서브모듈이며 둘 다 `saturnone1` 아래의 fork를 가리킵니다(`.gitmodules`). |
-| `Build.ps1`, `scripts/`, `wix/` | 패키징: `ui/main.py`를 `Moonlight` 이름으로 PyInstaller 빌드, 고정 FFmpeg 런타임 검사, 런타임 DLL 검증, MSI 스크립트. |
+| `Build.ps1`, `scripts/`, `wix/` | 패키징: `ui/main.py`를 `Selene` 이름으로 PyInstaller 빌드, 고정 FFmpeg 런타임 검사, 런타임 DLL 검증, MSI 스크립트. |
 | `tests/`, `engine/tests` | qmake 테스트(작업 공간, 클립보드, 로컬호스트 가드), 브랜딩·설치 스테이징 Python 테스트, Rust 테스트. |
 
 `engine/src/main.rs`와 그것만 쓰는 파일들(`library.rs`, `studio.rs`, `sidebar.rs` 등)은 이력 보존용 옛 코드입니다.
@@ -193,7 +193,7 @@ flowchart LR
 | 언어 | Weblate 번역 | 한국어 문구와 번들 Pretendard·Noto Sans KR 글꼴 추가 | `app/res/fonts/`, `ui/` |
 | 메인 창 | 업데이트·Discord 버튼 있음 | 버튼 제거 | `app/gui/main.qml` |
 | Windows 패키징 | 원본 스크립트 | FFmpeg SHA-256 런타임 검사, 런타임 DLL 검증, MSI 검사 | `scripts/`, `Build.ps1` |
-| 이름·아이콘 | Moonlight | Selene(표시 이름만. `Moonlight.exe`와 설정 경로는 그대로) | `NOTICE`, `branding/` |
+| 이름·아이콘 | Moonlight | Selene(Windows 작업 공간 `Selene.exe`, Qt `Moonlight.exe`, 설정 경로 유지) | `NOTICE`, `branding/` |
 | 나머지 | 디코더, HDR, 서라운드, 게임패드 | 변경 없음, 같은 코드 기반 | `app/streaming/` |
 
 비교 기준은 `NOTICE`에 적힌 원본 리비전 `f36f2c67`입니다. "찾지 못함"은 저장소를 검색해 찾지 못했다는 뜻이며, 이 문서를 위해
@@ -204,8 +204,6 @@ flowchart LR
 - **Helios 내부.** Helios 저장소는 읽지 않았습니다. Helios가 Sunshine과 무엇이 다른지, Selene이 Helios 고유 기능을 쓰는지는 적지 않았습니다.
 - 실제 동작. 이 문서를 위해 빌드하거나 실행하지 않았습니다. 흐름은 소스에서 읽은 것이며, `handoff/engine` 문서는 물리 입력, 하드웨어
   디코딩, LAN 검색, 실제 전송이 그들의 검사 범위 밖이라고 적고 있습니다.
-- 배포되는 `Moonlight.exe`가 `ui/`인지 `app/`인지. `Build.ps1`은 `ui/main.py`를 `Moonlight` 이름으로 패키징하고, README는 `app/`도
-  Qt 클라이언트로 부릅니다. 둘이 함께 릴리스되는 방식은 확인하지 못했습니다.
 - Qt 워커 모드(`MOONLIGHT_WORKSPACE_SERVER`)를 Rust 쪽에서 어떻게 띄우는지. `engine/src/session.rs`는 `--fixture-worker`로 워커를
   시작하는데 테스트용 픽스처로 보입니다. 둘의 연결은 확인하지 못했습니다.
 - 엔진이 쓰는 ENet 입력 포트와 RTP 포트가 모든 설정에서 Sunshine 기본값과 일치하는지.

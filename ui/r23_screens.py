@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-only
 # Copyright (C) 2026 saturnone1 and contributors. Modifications to moonlight-stream/moonlight-qt (GPL-3.0).
-"""r23: real Moonlight.exe (isolated LOCALAPPDATA + private desktop) entry paths and screens, captures + operation table.
+"""r23: real Selene.exe (isolated LOCALAPPDATA + private desktop) entry paths and screens, captures + operation table.
 usage: r23_screens.py BUILD_DIR OUT_DIR [scenario ...]    scenarios: empty web pcerr legacy direct
 Never touches the user's profile, desktop or clipboard."""
 import os, sys, time, json, tempfile, shutil, hashlib, ctypes as c
@@ -60,7 +60,7 @@ def env(tag):
 def sha(p): return hashlib.sha256(Path(p).read_bytes()).hexdigest()[:16] if Path(p).exists() else "-"
 ops = []
 def op(scn, step, result, shot=""): ops.append((scn, step, result, shot)); note(f"[{scn}] {step} -> {result} {shot}")
-exe = build / "Moonlight.exe"
+exe = build / "Selene.exe"
 R22 = Path("E:/Moonlight-QML-151/.cache/r22")
 STEPS = {
     "settings": 0x79,   # F10

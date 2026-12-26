@@ -13,7 +13,7 @@ Each item below was checked against the source in this repository.
   layouts), **Devices** (registered PCs, search, check all, LAN scan, add PC, add screen, file and text transfer),
   **Layout** (1 to 9 panes, drag or two-click swap preview, source assignment as PC or web (each pane can show a Sunshine/GameStream PC or a web page; web panes and PC panes can be open together), ratio resize, quick swap,
   apply and undo) and **Settings**. Panes can be detached into their own window, and input is directed to one chosen pane.
-  Needs the Rust `engine/` library (`moon151.dll`); `Build.ps1` packages it as the Windows `Moonlight.exe`.
+  Needs the Rust `engine/` library (`moon151.dll`); `Build.ps1` packages it as the Windows `Selene.exe`.
 - **Multi-host workspace window in the Qt client** (`app/workspace/`, Qt Widgets). Open it with the workspace button in the
   main window or the command line `workspace` action. It has saved layouts (presets), JSON export and import,
   optional auto-connect when opened, reconnect handling, and a host manager with discovery and connection-timing settings.

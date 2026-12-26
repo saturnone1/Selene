@@ -116,7 +116,7 @@ flowchart TB
 | `ui/` | The fork's Qt Quick workspace: five pages (Studio, Split, Devices, Layout, Settings), the embedded web panes, and the bridge to the Rust DLL in `ui/main.py`. Many `*.py` files beside it are verification and QA scripts. |
 | `engine/` | The fork's Rust crate. `lib.rs` holds the workspace document (panes, split-layout tree, presets) and its validation. The protocol modules implement pairing, RTSP, UDP media, decoding through FFmpeg, ENet input and file/text transfer. `examples/moon151.rs` exports it as `moon151.dll` with a JSON command entry `ml_call` and a frame getter `ml_frame` (`handoff/engine/ABI.md`). |
 | `moonlight-common-c`, `qmdnsengine` | Submodules, both pointing to forks under `saturnone1` (`.gitmodules`). |
-| `Build.ps1`, `scripts/`, `wix/` | Packaging: PyInstaller build of `ui/main.py` named `Moonlight`, pinned FFmpeg runtime checks, runtime DLL validation, MSI scripts. |
+| `Build.ps1`, `scripts/`, `wix/` | Packaging: PyInstaller build of `ui/main.py` named `Selene`, pinned FFmpeg runtime checks, runtime DLL validation, MSI scripts. |
 | `tests/`, `engine/tests` | qmake tests (workspace, clipboard, localhost guard), Python tests for branding and installer staging, Rust tests. |
 
 `engine/src/main.rs` and the files only it uses (`library.rs`, `studio.rs`, `sidebar.rs`, ...) are older code kept
@@ -195,7 +195,7 @@ flowchart LR
 | Language | Weblate translations | plus Korean text and bundled Pretendard and Noto Sans KR fonts | `app/res/fonts/`, `ui/` |
 | Main window | has update and Discord buttons | buttons removed | `app/gui/main.qml` |
 | Windows packaging | upstream scripts | FFmpeg SHA-256 runtime check, runtime DLL validation, MSI check | `scripts/`, `Build.ps1` |
-| Name and icon | Moonlight | Selene (display name only; `Moonlight.exe` and settings paths unchanged) | `NOTICE`, `branding/` |
+| Name and icon | Moonlight | Selene (Windows workspace `Selene.exe`, Qt `Moonlight.exe`, same settings paths) | `NOTICE`, `branding/` |
 | Everything else | decoders, HDR, surround, gamepad | unchanged, same code base | `app/streaming/` |
 
 The comparison is against upstream revision `f36f2c67` as recorded in `NOTICE`. "None found" means not found by searching
@@ -206,8 +206,6 @@ the repository. No upstream comparison was re-run for this document.
 - **Helios internals.** The Helios repository was not read. Nothing here claims what Helios changes relative to Sunshine, or that every Helios feature is used by Selene.
 - Live behaviour. Nothing was built or run for this page. The flows are read from source, and the
   `handoff/engine` notes say that physical input, hardware decoding, LAN discovery and live transfers were outside their checks.
-- Which of `ui/` and `app/` is the shipped `Moonlight.exe`. `Build.ps1` packages `ui/main.py` under the name `Moonlight`,
-  while the README text also refers to `app/` as the Qt client. How both are released together was not established.
 - How the Qt worker mode (`MOONLIGHT_WORKSPACE_SERVER`) is launched from the Rust side. `engine/src/session.rs` starts a
   worker with `--fixture-worker`, which looks like a test fixture. The link between the two was not confirmed.
 - Whether the ENet input port and RTP ports used by the engine match Sunshine's defaults in every configuration.

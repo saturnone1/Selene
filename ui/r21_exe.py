@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-only
 # Copyright (C) 2026 saturnone1 and contributors. Modifications to moonlight-stream/moonlight-qt (GPL-3.0).
-"""Real Moonlight.exe on a private desktop with a private LOCALAPPDATA. No user desktop, clipboard or install is touched.
+"""Real Selene.exe on a private desktop with a private LOCALAPPDATA. No user desktop, clipboard or install is touched.
 usage: r21_exe.py BUILD_DIR(…/Moonlight) OUT_DIR"""
 import os, sys, time, json, tempfile, subprocess, ctypes as c
 from pathlib import Path
@@ -63,7 +63,7 @@ other = tmp / "elsewhere"; other.mkdir()
 os.environ.update(LOCALAPPDATA=str(local), APPDATA=str(local), QT_QUICK_BACKEND="software", QML_DISABLE_DISK_CACHE="1")
 os.environ["QTWEBENGINE_CHROMIUM_FLAGS"] = "--disable-gpu --no-sandbox"
 data = local / "Moonlight151"
-exe = build / "Moonlight.exe"
+exe = build / "Selene.exe"
 # 1. no-arg launch from an unrelated working directory: new profile shows three first-run paths
 a = App([exe], other)
 a.snap("exe-1-welcome")

@@ -17,8 +17,8 @@
 GameStream 프로토콜 호스트에 접속하는 PC 클라이언트입니다. 짝 호스트는 Sunshine 기반 fork인 [Helios](https://github.com/saturnone1/Helios)이며,
 [Sunshine](https://github.com/LizardByte/Sunshine) 같은 다른 GameStream 호스트와도 호환됩니다.
 Moonlight 클라이언트(페어링, 호스트 검색, 하드웨어 영상 디코딩, 입력)를 그대로 두고 다중 호스트 작업 공간, 텍스트 클립보드 교환,
-한국어 화면 문구, 인터넷이 없는 PC용 Windows 패키징을 더했습니다. 내부 이름, 프로토콜, 실행 파일 이름(`Moonlight.exe`), 설정 경로는
-Moonlight 그대로라서 기존 페어링과 설정이 계속 동작합니다.
+한국어 화면 문구, 인터넷이 없는 PC용 Windows 패키징을 더했습니다. 내부 이름과 프로토콜, 설정 경로는 유지합니다.
+Windows 설치판은 `Selene.exe`로 작업 공간을 열고, 별도 Qt 클라이언트는 `Moonlight.exe`를 사용합니다.
 
 | 스튜디오: 한 칸을 크게, 나머지는 띠로 | 분할: PC와 웹 페이지를 한 무대에 |
 |---|---|
@@ -63,8 +63,8 @@ flowchart LR
 ## 설치와 빌드
 
 소스에서 빌드합니다. 아직 릴리스는 없습니다. 서브모듈과 함께 복제한 뒤 플랫폼별 절차는
-[docs/moonlight-readme.md](docs/moonlight-readme.md#building)를 따르세요(Qt 6.11, `setup-deps`, `qmake`). Windows 작업 공간 빌드는
-`Build.ps1 -FFmpegDir <폴더>`이며 `engine/bin/moon151.dll`이 필요합니다. 전체 절차와 테스트:
+[docs/moonlight-readme.md](docs/moonlight-readme.md#building)를 따르세요(Qt 6.11, `setup-deps`, `qmake`). Windows x64 작업 공간 설치 파일은
+`pwsh ./scripts/build-selene.ps1 -Version 6.2.0`으로 빌드합니다. 결과 EXE는 `dist/windows/6.2.0/`에 있습니다. 전체 절차와 테스트:
 [docs/features.ko.md](docs/features.ko.md#설치와-빌드).
 
 ```
