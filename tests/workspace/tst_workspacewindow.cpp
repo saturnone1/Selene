@@ -73,10 +73,10 @@ class WorkspaceWindowTests : public QObject {
     std::unique_ptr<ComputerManager> m_Manager;
     std::unique_ptr<WorkspaceWindow> m_Window;
     QString m_First;
-    NvComputer* fixtureHost(const QString& id,const QString& address,bool registered=true,bool discovered=false,bool online=true,bool paired=true) {
+    QSharedPointer<NvComputer> fixtureHost(const QString& id,const QString& address,bool registered=true,bool discovered=false,bool online=true,bool paired=true) {
         QSettings values(m_Directory->filePath(id+".ini"),QSettings::IniFormat);
         values.setValue("hostname","MSS");values.setValue("uuid",id);
-        auto* host=new NvComputer(values);
+        auto host=QSharedPointer<NvComputer>::create(values);
         host->activeAddress=NvAddress(address,47989);host->localAddress=host->activeAddress;
         host->state=online?NvComputer::CS_ONLINE:NvComputer::CS_OFFLINE;
         host->pairState=paired?NvComputer::PS_PAIRED:NvComputer::PS_NOT_PAIRED;
@@ -765,7 +765,7 @@ class WorkspaceWindowTests : public QObject {
         QCOMPARE(WorkspaceSplitter::proportions(root),(QList<int>{1,1}));
     }
     void sameNameHostsShowDistinctAddressesAndKeepRealNameAfterAlias() {
-        auto* first=fixtureHost("host-a","10.90.0.21");
+        auto first=fixtureHost("host-a","10.90.0.21");
         fixtureHost("host-b","10.90.0.22");
         m_Window->refreshHosts();
         QCOMPARE(m_Window->m_HostList->count(),2);
@@ -781,7 +781,7 @@ class WorkspaceWindowTests : public QObject {
         QVERIFY(m_Window->m_HostList->item(0)->toolTip().contains("MSS"));
     }
     void unregisterCancelsEarlierManualAddButAllowsLaterExplicitRegistration() {
-        auto* host=fixtureHost("cancelled-add","127.0.0.1");host->serverCert=QSslCertificate();
+        auto host=fixtureHost("cancelled-add","127.0.0.1");host->serverCert=QSslCertificate();
         QTcpServer server;QVERIFY(server.listen(QHostAddress::LocalHost));
         int requests=0;
         connect(&server,&QTcpServer::newConnection,this,[&]{while(auto* socket=server.nextPendingConnection()) {
@@ -802,7 +802,7 @@ class WorkspaceWindowTests : public QObject {
         QTRY_VERIFY(completed.count()>0);QVERIFY(host->registered);
     }
     void stoppingDiscoveryClearsCandidateMembershipAndRejectsOldVersion() {
-        auto* candidate=fixtureHost("candidate","10.90.0.23",false,true);
+        auto candidate=fixtureHost("candidate","10.90.0.23",false,true);
         QMdnsEngine::Service service;service.setName("old");service.setType("_nvstream._tcp.local.");service.setHostname("missing.invalid.");service.setPort(47989);
         m_Manager->m_MdnsServer.reset(new QMdnsEngine::Server);
         m_Manager->discoveryServiceChanged(service);
@@ -837,7 +837,7 @@ class WorkspaceWindowTests : public QObject {
         worker.stop();QVERIFY(!worker.isRunning());socket->deleteLater();
     }
     void unregisterUpdatesListOnceAndDropsStalePollingNotifications() {
-        auto* first=fixtureHost("host-a","10.90.0.21");fixtureHost("host-b","10.90.0.22");
+        auto first=fixtureHost("host-a","10.90.0.21");fixtureHost("host-b","10.90.0.22");
         m_Window->refreshHosts();
         QSignalSpy removed(m_Manager.get(),&ComputerManager::hostUnregistered);
         m_Manager->deleteHost(first);m_Manager->deleteHost(first);
@@ -850,7 +850,7 @@ class WorkspaceWindowTests : public QObject {
         QCOMPARE(m_Manager->m_KnownHosts.value("host-a"),first);
     }
     void unregisterDiscoveredHostMovesToCandidateListAndCanBeRegisteredAgain() {
-        auto* host=fixtureHost("host-a","10.90.0.21",true,true);
+        auto host=fixtureHost("host-a","10.90.0.21",true,true);
         const auto certificate=host->serverCert;
         m_Window->refreshHosts();
         m_Manager->deleteHost(host);
@@ -866,7 +866,7 @@ class WorkspaceWindowTests : public QObject {
         QTRY_COMPARE(QSettings().value("hosts/size").toInt(),1);
     }
     void candidatesAreNotPersistedAndVerifiedTrustSurvivesUnregisterRestart() {
-        auto* saved=fixtureHost("host-a","10.90.0.21");fixtureHost("host-b","10.90.0.22",false,true);
+        auto saved=fixtureHost("host-a","10.90.0.21");fixtureHost("host-b","10.90.0.22",false,true);
         m_Window->refreshHosts();
         m_Manager->renameHost(saved,"Alias");
         QTRY_COMPARE(QSettings().value("hosts/size").toInt(),1);
@@ -879,9 +879,9 @@ class WorkspaceWindowTests : public QObject {
         QCOMPARE(m_Manager->m_TrustedCertificates.value("host-a"),certificate);
     }
     void hostCardsKeepLongEndpointsWithinSidebar() {
-        auto* registered = fixtureHost("long-host", "2001:db8:1234:5678:9abc:def0:1234:5678");
+        auto registered = fixtureHost("long-host", "2001:db8:1234:5678:9abc:def0:1234:5678");
         registered->name = QString(120, QChar('W'));
-        auto* discovered = fixtureHost("long-candidate", "2001:db8:abcd:5678:9abc:def0:1234:5678", false, true);
+        auto discovered = fixtureHost("long-candidate", "2001:db8:abcd:5678:9abc:def0:1234:5678", false, true);
         discovered->name = QString(120, QChar('M'));
         m_Window->refreshHosts();
         settle();
@@ -961,8 +961,8 @@ class WorkspaceWindowTests : public QObject {
             table->selectRow(0);
             auto* originalItem=table->item(0,0);
             const auto selectedId=originalItem->data(Qt::UserRole).toString();
-            NvComputer* selectedHost=nullptr;
-            for(auto* host:m_Manager->getComputers())if(host->uuid==selectedId)selectedHost=host;
+            QSharedPointer<NvComputer> selectedHost;
+            for(const auto& host:m_Manager->getComputers())if(host->uuid==selectedId)selectedHost=host;
             QVERIFY(selectedHost);
             {QWriteLocker lock(&selectedHost->lock);selectedHost->state=NvComputer::CS_OFFLINE;}
             emit m_Manager->computerStateChanged(selectedHost);
@@ -977,7 +977,7 @@ class WorkspaceWindowTests : public QObject {
         }
     }
     void streamWorkersCannotRewriteHostRegistry() {
-        auto* host=fixtureHost("host-a","10.90.0.21");
+        auto host=fixtureHost("host-a","10.90.0.21");
         qputenv("MOONLIGHT_WORKSPACE_SERVER","isolated-test");
         m_Manager->deleteHost(host);m_Manager->registerHost(host->uuid);
         qunsetenv("MOONLIGHT_WORKSPACE_SERVER");
@@ -1001,7 +1001,7 @@ class WorkspaceWindowTests : public QObject {
         QTRY_VERIFY_WITH_TIMEOUT(server.queries>queries,1600);
     }
     void workerLoadsVerifiedTargetWithoutWaitingForSharedRegistry() {
-        auto* host=fixtureHost("snapshot-only","10.90.0.22");
+        auto host=fixtureHost("snapshot-only","10.90.0.22");
         const auto file=m_Directory->filePath("worker.ini");
         {QSettings snapshot(file,QSettings::IniFormat);snapshot.beginWriteArray("hosts",1);snapshot.setArrayIndex(0);host->serialize(snapshot,true);snapshot.endArray();snapshot.sync();}
         qputenv("MOONLIGHT_WORKSPACE_HOST_FILE",file.toUtf8());
