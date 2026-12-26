@@ -12,6 +12,8 @@ extern "C" {
 #include <wrl/client.h>
 #include <wrl/wrappers/corewrappers.h>
 
+#include <vector>
+
 class D3D11VARenderer : public IFFmpegRenderer
 {
 public:
@@ -72,6 +74,8 @@ private:
     int m_AdapterIndex;
     Microsoft::WRL::ComPtr<ID3D11Device5> m_RenderDevice, m_DecodeDevice;
     Microsoft::WRL::ComPtr<ID3D11DeviceContext4> m_RenderDeviceContext, m_DecodeDeviceContext;
+    Microsoft::WRL::ComPtr<ID3D11Texture2D> m_DecodeTextureArray;
+    UINT m_DecodeTextureArraySize;
     Microsoft::WRL::ComPtr<ID3D11Texture2D> m_RenderSharedTextureArray;
     Microsoft::WRL::ComPtr<IDXGISwapChain4> m_SwapChain;
     Microsoft::WRL::ComPtr<ID3D11RenderTargetView> m_RenderTargetView;
@@ -91,12 +95,13 @@ private:
     int m_DisplayWidth;
     int m_DisplayHeight;
     bool m_WorkspaceSurface = false;
-    AVColorTransferCharacteristic m_LastColorTrc;
+    AVColorTransferCharacteristic m_SwapChainColorTrc;
 
     bool m_AllowTearing;
 
     std::array<Microsoft::WRL::ComPtr<ID3D11PixelShader>, PixelShaders::_COUNT> m_VideoPixelShaders;
     Microsoft::WRL::ComPtr<ID3D11Buffer> m_VideoVertexBuffer;
+    Microsoft::WRL::ComPtr<ID3D11Buffer> m_VideoConstantBuffer;
 
     // Only valid if !m_BindDecoderOutputTextures
     Microsoft::WRL::ComPtr<ID3D11Texture2D> m_VideoTexture;

@@ -54,7 +54,7 @@ QJsonArray WorkspaceWindow::hostRows() const {
         assignments[pane["host"].toString()]<<tr("화면 %1").arg(paneNumber(pane["id"].toString()));
     }
     QJsonArray rows;
-    for(auto* host:m_Manager->getComputers()) {
+    for(const auto& host:m_Manager->getComputers()) {
         QReadLocker lock(&host->lock);
         auto address=host->activeAddress;
         if(address.isNull()) address=host->manualAddress.isNull()?host->localAddress:host->manualAddress;
@@ -124,7 +124,7 @@ void WorkspaceWindow::toggleHostFavorite(const QString& uuid) {
 }
 
 void WorkspaceWindow::unregisterHost(const QString& uuid) {
-    for(auto* host:m_Manager->getComputers()) if(host->uuid==uuid) {
+    for(const auto& host:m_Manager->getComputers()) if(host->uuid==uuid) {
         if(!host->registered) {m_Status->setText(tr("아직 등록하지 않은 네트워크 발견 호스트입니다."));return;}
         QString label;{QReadLocker lock(&host->lock);label=host->name+" · "+host->activeAddress.toString();}
         if(QMessageBox::question(this,tr("호스트 등록 해제"),tr("%1\n이 호스트의 연결과 자동 재연결을 종료하고 등록 목록에서 제거할까요?\nPIN 페어링은 유지합니다. 온라인이면 네트워크 발견 목록에서 다시 등록할 수 있습니다.").arg(label),QMessageBox::Yes|QMessageBox::No,QMessageBox::No)!=QMessageBox::Yes) return;
@@ -197,7 +197,7 @@ void WorkspaceWindow::showHostManager() {
     button(tr("선택 화면에 연결"),actions,[this,&dialog,selected]{const auto id=selected();if(!id.isEmpty()){dialog.accept();connectHost(id);}});
     button(tr("PIN 페어링"),actions,[this,&dialog,selected]{const auto id=selected();if(!id.isEmpty()){dialog.accept();pairHost(id);}});
     button(tr("즐겨찾기"),actions,[this,selected,refresh]{const auto id=selected();if(!id.isEmpty()){toggleHostFavorite(id);refresh();}});
-    button(tr("별칭 변경"),secondaryActions,[this,&dialog,selected,refresh]{const auto id=selected();for(auto* host:m_Manager->getComputers())if(host->uuid==id){QString current;{QReadLocker lock(&host->lock);current=host->name;}bool ok;const auto name=QInputDialog::getText(&dialog,tr("별칭 변경"),tr("표시할 별칭"),QLineEdit::Normal,current,&ok);if(ok&&!name.trimmed().isEmpty())m_Manager->renameHost(host,name.trimmed());refresh();break;}});
+    button(tr("별칭 변경"),secondaryActions,[this,&dialog,selected,refresh]{const auto id=selected();for(const auto& host:m_Manager->getComputers())if(host->uuid==id){QString current;{QReadLocker lock(&host->lock);current=host->name;}bool ok;const auto name=QInputDialog::getText(&dialog,tr("별칭 변경"),tr("표시할 별칭"),QLineEdit::Normal,current,&ok);if(ok&&!name.trimmed().isEmpty())m_Manager->renameHost(host,name.trimmed());refresh();break;}});
     button(tr("등록 해제"),secondaryActions,[this,selected,refresh]{const auto id=selected();if(!id.isEmpty()){unregisterHost(id);refresh();}});
     button(tr("닫기"),secondaryActions,[&dialog]{dialog.accept();});
     refresh();table->resizeColumnsToContents();dialog.exec();

@@ -54,26 +54,27 @@ ApplicationWindow {
             window.showFullScreen()
         }
 
-        // Display any modal dialogs for configuration warnings
-        if (runConfigChecks) {
-            if (SystemProperties.isWow64) {
-                wow64Dialog.open()
+        if (isGuiLaunch) {
+            // Display any modal dialogs for configuration warnings
+            if (StreamingPreferences.configurationWarnings) {
+                if (SystemProperties.isWow64) {
+                    wow64Dialog.open()
+                }
+
+                // Hardware acceleration and unmapped gamepads are checked asynchronously
+                SystemProperties.hasHardwareAccelerationChanged.connect(hasHardwareAccelerationChanged)
+                SystemProperties.unmappedGamepadsChanged.connect(hasUnmappedGamepadsChanged)
             }
 
-            // Hardware acceleration and unmapped gamepads are checked asynchronously
-            SystemProperties.hasHardwareAccelerationChanged.connect(hasHardwareAccelerationChanged)
+            // We still need to load the remaining properties even if config warnings are disabled,
+            // since some of them are used by the SettingsView to enable/disable certain options.
             SystemProperties.startAsyncLoad()
         }
     }
 
     function hasHardwareAccelerationChanged() {
         if (!SystemProperties.hasHardwareAcceleration && StreamingPreferences.videoDecoderSelection !== StreamingPreferences.VDS_FORCE_SOFTWARE) {
-            if (SystemProperties.isRunningXWayland) {
-                xWaylandDialog.open()
-            }
-            else {
-                noHwDecoderDialog.open()
-            }
+            noHwDecoderDialog.open()
         }
     }
 
@@ -92,6 +93,10 @@ ApplicationWindow {
     ToolTip.toolTip.contentWidth: Math.min(tooltipTextLayoutHelper.width, 400)
 
     function goBack() {
+        if (stackView.busy) {
+            return
+        }
+
         if (clearOnBack) {
             // Pop all items except the first one
             stackView.pop(null)
@@ -122,6 +127,10 @@ ApplicationWindow {
         }
 
         Keys.onEscapePressed: {
+            if (!toolBar.visible || stackView.busy) {
+                return
+            }
+
             if (depth > 1) {
                 goBack()
             }
@@ -131,6 +140,10 @@ ApplicationWindow {
         }
 
         Keys.onBackPressed: {
+            if (!toolBar.visible || stackView.busy) {
+                return
+            }
+
             if (depth > 1) {
                 goBack()
             }
@@ -140,14 +153,14 @@ ApplicationWindow {
         }
 
         Keys.onMenuPressed: {
-            settingsButton.clicked()
+            settingsButton.activate()
         }
 
         // This is a keypress we've reserved for letting the
         // SdlGamepadKeyNavigation object tell us to show settings
         // when Menu is consumed by a focused control.
         Keys.onHangupPressed: {
-            settingsButton.clicked()
+            settingsButton.activate()
         }
     }
 
@@ -167,24 +180,28 @@ ApplicationWindow {
     }
 
     onVisibleChanged: {
-        // When we become invisible while streaming is going on,
-        // stop polling immediately.
-        if (!visible) {
-            inactivityTimer.stop()
+        // Polling is only managed from the window for a normal GUI launch;
+        // CLI commands (stream/quit/pair) manage it via the ComputerSeeker.
+        if (isGuiLaunch) {
+            // When we become invisible while streaming is going on,
+            // stop polling immediately.
+            if (!visible) {
+                inactivityTimer.stop()
 
-            if (pollingActive) {
-                ComputerManager.stopPollingAsync()
-                pollingActive = false
+                if (pollingActive) {
+                    ComputerManager.stopPollingAsync()
+                    pollingActive = false
+                }
             }
-        }
-        else if (active) {
-            // When we become visible and active again, start polling
-            inactivityTimer.stop()
+            else if (active) {
+                // When we become visible and active again, start polling
+                inactivityTimer.stop()
 
-            // Restart polling if it was stopped
-            if (!pollingActive) {
-                ComputerManager.startPolling()
-                pollingActive = true
+                // Restart polling if it was stopped
+                if (!pollingActive) {
+                    ComputerManager.startPolling()
+                    pollingActive = true
+                }
             }
         }
 
@@ -193,20 +210,24 @@ ApplicationWindow {
     }
 
     onActiveChanged: {
-        if (active) {
-            // Stop the inactivity timer
-            inactivityTimer.stop()
+        // Polling is only managed from the window for a normal GUI launch;
+        // CLI commands (stream/quit/pair) manage it via the ComputerSeeker.
+        if (isGuiLaunch) {
+            if (active) {
+                // Stop the inactivity timer
+                inactivityTimer.stop()
 
-            // Restart polling if it was stopped
-            if (!pollingActive) {
-                ComputerManager.startPolling()
-                pollingActive = true
+                // Restart polling if it was stopped
+                if (!pollingActive) {
+                    ComputerManager.startPolling()
+                    pollingActive = true
+                }
             }
-        }
-        else {
-            // Start the inactivity timer to stop polling
-            // if focus does not return within a few minutes.
-            inactivityTimer.restart()
+            else {
+                // Start the inactivity timer to stop polling
+                // if focus does not return within a few minutes.
+                inactivityTimer.restart()
+            }
         }
 
         // Poll for gamepad input only when the window is in focus
@@ -215,6 +236,10 @@ ApplicationWindow {
 
     function navigateTo(url, objectType)
     {
+        if (stackView.busy) {
+            return
+        }
+
         var existingItem = stackView.find(function(item, index) {
             return item instanceof objectType
         })
@@ -303,8 +328,9 @@ ApplicationWindow {
 
                 Shortcut {
                     id: newPcShortcut
+                    enabled: addPcButton.visible && addPcButton.enabled
                     sequence: StandardKey.New
-                    onActivated: addPcButton.clicked()
+                    onActivated: addPcButton.activate()
                 }
 
                 onClicked: {
@@ -329,8 +355,9 @@ ApplicationWindow {
 
                 Shortcut {
                     id: settingsShortcut
+                    enabled: settingsButton.visible && settingsButton.enabled
                     sequence: StandardKey.Preferences
-                    onActivated: settingsButton.clicked()
+                    onActivated: settingsButton.activate()
                 }
 
                 ToolTip.delay: 1000
@@ -349,12 +376,6 @@ ApplicationWindow {
         id: noHwDecoderDialog
         text: qsTr("No functioning hardware accelerated video decoder was detected by Moonlight. " +
                    "Your streaming performance may be severely degraded in this configuration.")
-    }
-
-    ErrorMessageDialog {
-        id: xWaylandDialog
-        text: qsTr("Hardware acceleration doesn't work on XWayland. Continuing on XWayland may result in poor streaming performance. " +
-                   "Try running with QT_QPA_PLATFORM=wayland or switch to X11.")
     }
 
     NavigableMessageDialog {
