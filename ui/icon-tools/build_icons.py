@@ -15,7 +15,7 @@ def render(svg, n):
     p = QPainter(im); p.setRenderHints(QPainter.Antialiasing | QPainter.SmoothPixmapTransform); r.render(p); p.end(); return im
 def png(im):
     b = QBuffer(); b.open(QIODevice.WriteOnly); im.save(b, "PNG"); return bytes(b.data())
-FAMILY = {"moonlight": ("moonlight-moon.svg", "moonlight-moon.svg"),
+FAMILY = {"moonlight": ("moonlight-moon.svg", "moonlight-moon-small.svg"),
           "sunshine": ("sunshine-sun.svg", "sunshine-sun-small.svg"),
           "moonlight-sunshine": ("moonlight-icon.svg", "moonlight-icon-small.svg")}
 for name, (big, small) in FAMILY.items():

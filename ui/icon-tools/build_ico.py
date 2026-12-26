@@ -7,7 +7,7 @@ from render import render
 S=[16,24,32,48,64,128,256]
 ims=[]
 for n in S:
-    im=render("moonlight-icon-small.svg" if n<=32 else "moonlight-icon.svg",n)
+    im=render("moonlight-moon-small.svg" if n<=32 else "moonlight-moon.svg",n)
     b=QBuffer(); b.open(QIODevice.WriteOnly); im.save(b,"PNG"); ims.append(bytes(b.data()))
 hdr=struct.pack("<HHH",0,1,len(S)); off=6+16*len(S); ent=b""; body=b""
 for n,d in zip(S,ims):

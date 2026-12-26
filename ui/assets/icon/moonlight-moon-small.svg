@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- SPDX-License-Identifier: GPL-3.0-only -->
+<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256">
+  <title>Selene</title>
+  <defs>
+    <radialGradient id="sky" cx=".48" cy=".42" r=".73">
+      <stop offset="0" stop-color="#38463c"/>
+      <stop offset="0.333" stop-color="#2b3232"/>
+      <stop offset="0.667" stop-color="#171a1c"/>
+      <stop offset="1" stop-color="#0b0e10"/>
+    </radialGradient>
+  </defs>
+  <rect x="2" y="2" width="252" height="252" rx="59" fill="url(#sky)" stroke="#bcfa52" stroke-opacity=".27" stroke-width="2"/>
+  <path fill="#f1f4ef" d="M39 95Q66 23 157 29Q83 48 88 115Z M44 154Q53 182 69 194L111 171Q66 177 44 154 M92 211Q199 255 228 119Q196 197 142 182Z"/>
+  <path fill="#bcfa52" d="M23 91C62 130 105 107 113 159C82 143 59 170 39 135L78 141C53 132 33 135 23 91Z"/>
+  <path fill="#bcfa52" d="M103 119C229 64 126 218 37 216Q2 214 30 166Q17 226 113 163Q169 111 103 119Z"/>
+  <path fill="#bcfa52" d="M176 39Q181 78 216 83Q181 88 176 127Q171 88 136 83Q171 78 176 39Z"/>
+</svg>
