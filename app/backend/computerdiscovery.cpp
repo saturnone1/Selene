@@ -2,12 +2,12 @@
 
 // Host objects outlive queued polling/pairing callbacks. Registration controls
 // persistence; discovery controls visibility of unregistered network candidates.
-void ComputerManager::deleteHost(NvComputer* computer)
+void ComputerManager::deleteHost(QSharedPointer<NvComputer> computer)
 {
     QString uuid;
     {
         QWriteLocker lock(&m_Lock);
-        if (!m_KnownHosts.values().contains(computer)) return;
+        if (m_KnownHosts.value(computer->uuid) != computer) return;
         QWriteLocker computerLock(&computer->lock);
         if (!computer->registered) return;
         uuid=computer->uuid;
@@ -23,7 +23,7 @@ void ComputerManager::deleteHost(NvComputer* computer)
 
 void ComputerManager::registerHost(const QString& uuid)
 {
-    NvComputer* computer=nullptr;
+    QSharedPointer<NvComputer> computer;
     {
         QWriteLocker lock(&m_Lock);
         computer=m_KnownHosts.value(uuid);
@@ -103,7 +103,7 @@ void ComputerManager::discoveryServiceRemoved(const QMdnsEngine::Service& servic
     }
     {
         QWriteLocker lock(&m_Lock);m_DiscoveryServices.remove(id);m_DiscoveryVersions.remove(id);
-        for(auto* host:m_KnownHosts) {
+        for(const auto& host:std::as_const(m_KnownHosts)) {
             QWriteLocker hostLock(&host->lock);host->discoveryServices.remove(id);
             if(!host->registered && host->discoveryServices.isEmpty())
                 if(auto* entry=m_PollEntries.value(host->uuid)) entry->interrupt();
@@ -116,7 +116,7 @@ void ComputerManager::clearDiscoveryStateLocked()
 {
     m_DiscoveryServices.clear();
     m_DiscoveryVersions.clear();
-    for(auto* host:m_KnownHosts) {
+    for(const auto& host:std::as_const(m_KnownHosts)) {
         QWriteLocker hostLock(&host->lock);
         host->discoveryServices.clear();
         if(!host->registered) if(auto* entry=m_PollEntries.value(host->uuid)) entry->interrupt();

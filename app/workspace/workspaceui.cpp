@@ -770,7 +770,7 @@ void WorkspaceWindow::buildUi() {
                                            : tr("호스트를 찾지 못했습니다. 주소와 Sunshine 실행 상태를 확인하세요."));
         refreshHosts();
     });
-    connect(m_Manager, &ComputerManager::pairingCompleted, this, [this](NvComputer* host, const QString& error) {
+    connect(m_Manager, &ComputerManager::pairingCompleted, this, [this](QSharedPointer<NvComputer> host, const QString& error) {
         if (host->uuid != m_PairHost)
             return;
         if (m_PairDialog)
@@ -787,7 +787,7 @@ void WorkspaceWindow::refreshApps() {
     m_Updating = true;
     const auto selected = selectedConfig()["app"].toString("Desktop");
     m_AppName->clear();
-    for (auto* host : m_Manager->getComputers())
+    for (const auto& host : m_Manager->getComputers())
         if (host->uuid == m_HostSelector->currentData().toString()) {
             QReadLocker lock(&host->lock);
             for (const auto& app : host->appList)
@@ -976,7 +976,7 @@ void WorkspaceWindow::connectHost(const QString& uuid) {
     if (!apply())
         return;
     connectPane(m_Selected);
-    for (auto* host : m_Manager->getComputers())
+    for (const auto& host : m_Manager->getComputers())
         if (host->uuid == uuid) {
             bool pair;
             {
@@ -1004,7 +1004,7 @@ void WorkspaceWindow::pairHost(const QString& uuid) {
         m_PairDialog->raise();
         return;
     }
-    for (auto* host : m_Manager->getComputers())
+    for (const auto& host : m_Manager->getComputers())
         if (host->uuid == uuid) {
             bool online, paired;
             QString targetLabel;
@@ -1084,7 +1084,7 @@ void WorkspaceWindow::showHostMenu(const QPoint& point, QListWidget* list) {
     if(chosen==favorite) {toggleHostFavorite(uuid);return;}
     if(chosen==disconnectAction) {disconnectHost(uuid);return;}
     if(chosen==forget) {unregisterHost(uuid);return;}
-    for (auto* host : m_Manager->getComputers())
+    for (const auto& host : m_Manager->getComputers())
         if (host->uuid == uuid) {
             if (chosen == rename) {
                 QString current;

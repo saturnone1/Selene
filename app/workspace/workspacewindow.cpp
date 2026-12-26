@@ -304,7 +304,7 @@ QJsonObject WorkspaceWindow::selectedConfig() const {
 }
 
 QString WorkspaceWindow::hostName(const QString& uuid) const {
-    for (auto* host : m_Manager->getComputers()) {
+    for (const auto& host : m_Manager->getComputers()) {
         QReadLocker lock(&host->lock);
         if (host->uuid == uuid)
             return host->name;
@@ -1276,7 +1276,7 @@ void WorkspaceWindow::connectPane(const QString& id) {
     bool ready = false;
     bool online = false;
     bool registered = false;
-    for (auto* host : m_Manager->getComputers()) {
+    for (const auto& host : m_Manager->getComputers()) {
         QReadLocker lock(&host->lock);
         if (host->uuid == pane["host"].toString()) {
             registered=host->registered;
@@ -1317,7 +1317,7 @@ void WorkspaceWindow::recoverWhenReady(Runtime* runtime, quint64 retry) {
     };
     const auto hostId = QJsonDocument::fromJson(runtime->activeKey.toUtf8()).object()["host"].toString();
     RecoveryProbe* probe = nullptr;
-    for (auto* host : m_Manager->getComputers()) {
+    for (const auto& host : m_Manager->getComputers()) {
         QReadLocker lock(&host->lock);
         if (host->uuid == hostId) { probe = new RecoveryProbe(*host); break; }
     }
@@ -1326,7 +1326,7 @@ void WorkspaceWindow::recoverWhenReady(Runtime* runtime, quint64 retry) {
         if (m_Closing || !runtime->reconnect.current(retry) || !runtime->wanted ||
             !m_Applied["autoReconnect"].toBool(true)) return;
         if (!probe->ready) { again(); return; }
-        for (auto* host : m_Manager->getComputers()) {
+        for (const auto& host : m_Manager->getComputers()) {
             if (host->uuid == hostId) {
                 host->update(*probe->ready);
                 if (runtime->reconnect.consume(retry)) {
@@ -1372,8 +1372,8 @@ void WorkspaceWindow::startWorker(Runtime* runtime) {
             }
         }
     bool paired = false;
-    NvComputer* selectedHost=nullptr;
-    for (auto* host : m_Manager->getComputers()) {
+    QSharedPointer<NvComputer> selectedHost;
+    for (const auto& host : m_Manager->getComputers()) {
         QReadLocker lock(&host->lock);
         if (host->uuid == pane["host"].toString()) {
             selectedHost=host;
