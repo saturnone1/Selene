@@ -18,6 +18,13 @@ class DisplayNameTests(unittest.TestCase):
         self.assertIn('setApplicationDisplayName("Selene")', main)
         self.assertIn('QCoreApplication::setApplicationName("Moonlight")', main)
 
+    def test_multi_session_ui_uses_new_name(self):
+        qml = text('ui/Main.qml')
+        self.assertIn('text:"Selene"', qml)
+        self.assertIn('value:"Selene"', qml)
+        self.assertIn('Selene', text('ui/main.py'))
+        self.assertIn('setApplicationName("Moonlight")', text('ui/main.py'))
+
     def test_workspace_window_uses_new_name(self):
         self.assertIn('tr("Selene · 작업 공간")', text('app/workspace/workspacewindow.cpp'))
         self.assertIn('new QLabel("Selene")', text('app/workspace/workspaceui.cpp'))
@@ -70,7 +77,12 @@ class NoticeTests(unittest.TestCase):
         self.assertTrue(list((ROOT / 'licenses/third-party').glob('*')))
 
     def test_screenshots_are_png_files(self):
-        for name in ('selene-pc-list', 'selene-settings-ko', 'selene-settings-en'):
+        for name in ('studio', 'split', 'menu', 'devices', 'layout'):
+            for suffix in ('', '-en'):
+                data = (ROOT / f'docs/images/selene-{name}{suffix}.png').read_bytes()
+                self.assertTrue(data.startswith(b'\x89PNG'), name)
+                self.assertGreater(len(data), 10000, name)
+        for name in ():
             data = (ROOT / f'docs/images/{name}.png').read_bytes()
             self.assertTrue(data.startswith(b'\x89PNG'), name)
             self.assertGreater(len(data), 10000, name)

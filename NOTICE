@@ -23,7 +23,7 @@ https://github.com/saturnone1/Moonlight . The code was last merged with upstream
 revision f36f2c67 (moonlight-stream/moonlight-qt, 2026-12-25). Files written for
 this version carry an SPDX GPL-3.0-only header.
 
-Name change: only the display name (window titles, the workspace window, Windows
+Name change: only the display name (window titles, the ui/ multi-session workspace, the Qt workspace window, Windows
 file properties, installer product name, Korean strings and the icon) changed.
 Internal identifiers, the executable name Moonlight.exe, the application name used
 for settings and data paths, the protocol, and the Linux desktop and AppStream

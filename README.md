@@ -23,33 +23,42 @@ aimed at machines without internet access. The program keeps Moonlight's interna
 
 ## Screenshots
 
-The images below are the real QML interface from `app/gui`, rendered off-screen. Because the full application could not
-be built on the machine used for this README, a throwaway script (outside this repository) supplied stand-in data in
-place of the C++ backend: made-up host names, default-looking setting values and the version text `dev`. No real host,
-address or device name appears, and the check boxes show the stand-in values, not a recommended configuration.
-They are not screenshots of a running stream, and the multi-host workspace window (written in Qt Widgets) is not shown.
+These are the real multi-session workspace screens from `ui/` (Qt Quick, `ui/Main.qml`), rendered off-screen. The
+engine library that normally feeds this interface was not available on the machine used for this README, so a throwaway
+script (kept outside this repository) supplied stand-in data: four made-up PCs on documentation-only addresses
+(`192.0.2.x`), and a **synthetic test pattern in each pane in place of the remote video**. The panes show an example
+pattern, not a real stream. The layout, menus and texts are the real ones. No real host, address or device name appears.
 
-| PC list | Settings (Korean) |
+| Studio: one pane in focus, the others as a strip | Split: all panes on one stage |
 |---|---|
-| ![PC list](docs/images/selene-pc-list.png) | ![Settings, Korean](docs/images/selene-settings-ko.png) |
+| ![Studio](docs/images/selene-studio-en.png) | ![Split](docs/images/selene-split-en.png) |
 
-| Settings (English strings) |
+| Quick layout menu, opened from the top edge | Devices: registered PCs, search, status check, LAN scan |
+|---|---|
+| ![Quick layout menu](docs/images/selene-menu-en.png) | ![Devices](docs/images/selene-devices-en.png) |
+
+| Layout: 1 to 9 panes, swap preview, source assignment |
 |---|
-| ![Settings, English](docs/images/selene-settings-en.png) |
+| ![Layout](docs/images/selene-layout-en.png) |
 
-Some labels are Korean in every language because the added settings were written with Korean text. In the English
-screenshot, a few dialogs and labels still say "Moonlight" (for example "Mute audio stream when Moonlight is not the
-active window"), because the English source strings were not changed, to keep the existing translations working. The
-Korean translation file does use the new name.
+Not shown: the pane move handles (they are drawn on a separate edge overlay that the off-screen capture does not include),
+live video, and the Qt Widgets workspace window of the `app/` client. Korean screenshots are in the
+[Korean README](README.ko.md). Some labels are Korean in every language because the translation tables were never
+completed for them.
 
 ## Highlights
 
 Each item below was checked against the source in this repository.
 
-- **Multi-host workspace.** A separate window (`app/workspace/`) that shows several hosts side by side. Open it with the
-  workspace button in the main window or the command line `workspace` action. It has saved layouts (presets), JSON export
-  and import, optional auto-connect when opened, reconnect handling, and a host manager with discovery and
-  connection-timing settings.
+- **Multi-session workspace UI** (`ui/Main.qml`, started by `ui/main.py`). One window with five pages: **Studio** (one pane
+  in focus with a strip of the others and previous/next buttons), **Split** (all panes on a stage, with an edge menu for quick
+  layouts), **Devices** (registered PCs, search, check all, LAN scan, add PC, add screen, file and text transfer),
+  **Layout** (1 to 9 panes, drag or two-click swap preview, source assignment as PC or web, ratio resize, quick swap,
+  apply and undo) and **Settings**. Panes can be detached into their own window, and input is directed to one chosen pane.
+  Needs the Rust `engine/` library (`moon151.dll`); `Build.ps1` packages it as the Windows `Moonlight.exe`.
+- **Multi-host workspace window in the Qt client** (`app/workspace/`, Qt Widgets). Open it with the workspace button in the
+  main window or the command line `workspace` action. It has saved layouts (presets), JSON export and import,
+  optional auto-connect when opened, reconnect handling, and a host manager with discovery and connection-timing settings.
 - **Text clipboard exchange** between this PC and the active streaming session (`app/streaming/clipboardsync.cpp`),
   with a setting to turn it off. Only UTF-8 plain text up to 1 MiB is exchanged. The host must support it; the notes in
   [docs/moonlight-readme.md](docs/moonlight-readme.md) say this needs a matching Sunshine build, which was not tested here.
@@ -59,8 +68,8 @@ Each item below was checked against the source in this repository.
 - **Windows packaging for offline machines.** `scripts/ffmpeg_runtime.py` checks the pinned FFmpeg 8.1.2 runtime files by
   SHA-256, `scripts/validate-windows-runtime.py` checks the deployment folder for missing runtime DLLs, and
   `scripts/Test-MoonlightMsi.ps1` checks the built MSI. Whether the result works with no network at all has not been tested.
-- **A Rust crate in `engine/`** (`moonlight-workspace`, library `moon151` and a command-line tool). `Build.ps1` requires
-  `moon151.dll` for the Windows workspace build. The Qt application's streaming core is still moonlight-common-c and FFmpeg.
+- **A Rust crate in `engine/`** (`moonlight-workspace`, library `moon151` and a command-line tool) behind the `ui/` workspace.
+  `Build.ps1` requires `moon151.dll`. The `app/` Qt client's streaming core is still moonlight-common-c and FFmpeg.
 - **Everything else from Moonlight is kept.** No upstream file was deleted in this fork (compared with upstream
   revision `f36f2c67`). Hardware-accelerated decoding, H.264/HEVC/AV1, HDR, surround sound, gamepad support and the
   other client features come from Moonlight; see the upstream project for details.
@@ -69,8 +78,8 @@ Each item below was checked against the source in this repository.
 
 | Area | Moonlight (upstream) | Selene |
 |---|---|---|
-| Name, icon | Moonlight | Selene (window titles, workspace window, Windows file properties, installer product name, Korean strings, icon) |
-| Several hosts at once | One stream per client window | Workspace window with several panes, presets, JSON import and export |
+| Name, icon | Moonlight | Selene (window titles, workspace UI and window, Windows file properties, installer product name, Korean strings, icon) |
+| Several hosts at once | One stream per client window | Multi-session workspace UI (studio, split, devices, layout pages) and a workspace window in the Qt client |
 | Text clipboard exchange | Not in the upstream client | Setting-controlled plain-text exchange with the active session |
 | Interface language | Translations through Weblate | Same translations plus Korean text in the added screens and bundled Korean fonts |
 | Update and Discord buttons | Present in the main window | Removed from the main window |
