@@ -82,13 +82,22 @@ def missing_pe_dependencies(payload: Path, system_dlls: Path | None = None):
     """Inspect every plugin against the target OS catalog, never this PC's System32."""
     catalog = system_dlls or Path(__file__).with_name('windows-system-dlls.json')
     system = {name.lower() for name in json.loads(catalog.read_text(encoding='utf-8'))['libraries']}
-    files = [p for p in payload.rglob('*') if p.is_file() and p.suffix.lower() in ('.exe', '.dll')]
+    files = [p for p in payload.rglob('*') if p.is_file() and p.suffix.lower() in ('.exe', '.dll', '.pyd')]
     if not files:
         raise RuntimeError('No Windows executable files in payload')
     root_files = {p.name.lower() for p in payload.iterdir() if p.is_file()}
+    internal = payload / '_internal'
+    # PyInstaller sets the DLL directory to _internal. PySide adds its Qt binary directory.
+    frozen = {p.name.lower() for p in internal.glob('*.dll')}
+    qt = {p.name.lower() for p in (internal / 'PySide6').glob('*.dll')}
+    qt.update(p.name.lower() for p in (internal / "shiboken6").glob("*.dll"))
     errors = []
     for path in files:
         siblings = {p.name.lower() for p in path.parent.iterdir() if p.is_file()}
+        if path.is_relative_to(internal):
+            siblings.update(frozen)
+            if path.is_relative_to(internal / 'PySide6'):
+                siblings.update(qt)
         for name in sorted(pe_imports(path)):
             low = name.lower()
             if low.startswith(('api-ms-', 'ext-ms-')) or low in system or low in root_files or low in siblings:

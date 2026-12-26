@@ -44,6 +44,38 @@ class StagingTests(unittest.TestCase):
                 installer.stage('Moonlight')
         self.assertTrue(marker.exists())
 
+    def test_workspace_validates_frozen_modules_and_collects_licenses(self):
+        source = self.source
+        (source / 'assets').mkdir()
+        qt = source / '_internal/PySide6'
+        qt.mkdir(parents=True)
+        (qt / 'QtCore.pyd').write_bytes(pe('Qt6Core.dll', 'python313.dll'))
+        (qt / 'Qt6Core.dll').write_bytes(pe())
+        (qt / 'QtQuick.pyd').write_bytes(pe())
+        (qt / 'QtWebEngineProcess.exe').write_bytes(pe())
+        (qt / 'plugins/platforms').mkdir(parents=True)
+        (qt / 'plugins/platforms/qwindows.dll').write_bytes(pe())
+        (source / '_internal/python313.dll').write_bytes(pe())
+        (source / '_internal/VCRUNTIME140.dll').write_bytes(pe())
+        for name in ('Selene.exe', 'moon151.dll', 'moon151-cli.exe', 'build-id.txt',
+                     'libcrypto-3-x64.dll', 'libssl-3-x64.dll', 'libopus-0.dll',
+                     'Main.qml', 'Shell.qml', 'Web.qml', 'Default.cmd', 'Direct.cmd',
+                     'Moonlight.cmd', 'LICENSE-Opus.txt', 'ffmpeg.exe'):
+            (source / name).write_bytes(pe())
+        with mock.patch.object(installer, 'ROOT', self.root), \
+             mock.patch.object(installer, 'MOONLIGHT_DIR', source), \
+             mock.patch.object(installer, 'CRT_DIR', source / '_internal'), \
+             mock.patch.object(installer.ffmpeg, 'FILES', {'ffmpeg.exe': hashlib.sha256(pe()).hexdigest()}), \
+             mock.patch.dict(os.environ, {'QTDIR': str(self.root / 'legacy')}):
+            payload = installer.stage('Moonlight')
+            for name in ('Selene.exe', 'licenses/BUILD.txt', 'licenses/LICENSE', 'licenses/LICENSE-Opus.txt',
+                         'licenses/third-party/Qt-LGPL-3.0.txt', 'licenses/THIRD_PARTY_LICENSES.md'):
+                self.assertTrue((payload / name).is_file(), name)
+            (qt / 'Qt6Core.dll').unlink()
+            with self.assertRaisesRegex(RuntimeError, 'Qt6Core.dll'):
+                installer.stage('Moonlight')
+            self.assertTrue((payload / '_internal/PySide6/Qt6Core.dll').is_file())
+
     def test_decoder_staging_rejects_conflicting_qt_library(self):
         self.stage.mkdir()
         dll = 'avcodec-63.dll'

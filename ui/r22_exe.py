@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-only
 # Copyright (C) 2026 saturnone1 and contributors. Modifications to moonlight-stream/moonlight-qt (GPL-3.0).
-"""r22 real Moonlight.exe on a private desktop with a private LOCALAPPDATA (web panes only, local pages).
+"""r22 real Selene.exe on a private desktop with a private LOCALAPPDATA (web panes only, local pages).
 usage: r22_exe.py BUILD_DIR(.../Moonlight) OUT_DIR [W H]   (QT_SCALE_FACTOR may be set for 150/200 %)"""
 import os, sys, time, json, tempfile, shutil, ctypes as c
 from pathlib import Path
@@ -84,7 +84,7 @@ seed = Path("E:/Moonlight-QML-151/.cache/r22/p1")
 shutil.copy(seed / "workspace.json.web-v2.json", data / "workspace.json.web-v2.json")
 doc = json.loads((data / "workspace.json.web-v2.json").read_text(encoding="utf8"))
 colors = {p["id"]: COL[int(p["target"]["url"].rstrip("/")[-1])] for p in doc["panes"]}
-exe = build / "Moonlight.exe"
+exe = build / "Selene.exe"
 a = App([exe], tmp)
 a.resize(W0, H0)
 time.sleep(5)

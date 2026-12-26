@@ -19,7 +19,7 @@ A PC client for hosts that speak the GameStream protocol: its paired host is [He
 (this author's Sunshine-based fork), and other GameStream hosts such as [Sunshine](https://github.com/LizardByte/Sunshine) stay compatible.
 It keeps the Moonlight client (pairing, host discovery, hardware video decoding, input) and adds a multi-host workspace,
 text clipboard exchange, Korean interface text and Windows packaging for machines without internet access. Internal names,
-protocol, executable name (`Moonlight.exe`) and settings paths are Moonlight's, so existing pairings and settings keep working.
+protocol and settings paths remain compatible. The Windows installer launches `Selene.exe`. The separate Qt client uses `Moonlight.exe`.
 
 | Studio: one pane in focus, the others in a strip | Split: PCs and web pages on one stage |
 |---|---|
@@ -64,8 +64,8 @@ Blue is upstream Moonlight code, orange is added by this fork. Modules, data flo
 ## Install and build
 
 Selene is built from source. There are no releases yet. Clone with submodules, then follow the per-platform steps in
-[docs/moonlight-readme.md](docs/moonlight-readme.md#building) (Qt 6.11, `setup-deps`, `qmake`). For the Windows workspace
-build, run `Build.ps1 -FFmpegDir <directory>`; it needs `engine/bin/moon151.dll`. Full steps and the tests:
+[docs/moonlight-readme.md](docs/moonlight-readme.md#building) (Qt 6.11, `setup-deps`, `qmake`). For the Windows x64 workspace installer, run
+`pwsh ./scripts/build-selene.ps1 -Version 6.2.0`. The EXE is written to `dist/windows/6.2.0/`. Full steps and tests:
 [docs/features.md](docs/features.md#install-and-build).
 
 ```
