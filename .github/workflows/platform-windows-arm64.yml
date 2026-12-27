@@ -50,6 +50,7 @@ jobs:
           $env:CARGO_TARGET_DIR = "$tools/target"
           $env:PATH = "$runtime;$env:PATH"
           $env:MOONLIGHT_FFMPEG = "$runtime/ffmpeg.exe"
+          $env:MOONLIGHT_SDL = "$runtime/SDL3.dll"
           cargo test --manifest-path engine/Cargo.toml --release --locked --lib --tests --example moon151
           if ($LASTEXITCODE) { exit 1 }
           cargo test --manifest-path engine/Cargo.toml --release --locked --lib -- --ignored

@@ -5,7 +5,8 @@
 //! input packet as one JSON line. Never bind it outside a test machine.
 //!
 //! Usage: test_host IP PORT CLIP. PORT is HTTP, PORT+1 HTTPS, then RTSP, audio,
-//! video and control. The first line on stdin is the pairing PIN.
+//! video and control. Lines on stdin set the pairing PIN, or with "rumble LOW HIGH"
+//! make the client's first controller vibrate.
 use openssl::{
     asn1::Asn1Time,
     bn::BigNum,
@@ -18,7 +19,7 @@ use openssl::{
     symm::{Cipher, Crypter, Mode, decrypt_aead, encrypt, encrypt_aead},
     x509::{X509, X509NameBuilder},
 };
-use rusty_enet::{Event, Host as Enet, HostSettings};
+use rusty_enet::{Event, Host as Enet, HostSettings, Packet};
 use serde_json::json;
 use std::{
     collections::HashMap,
@@ -54,6 +55,7 @@ struct Host {
     pin: Mutex<Option<String>>,
     pairing: Mutex<Pairing>,
     session: Mutex<Session>,
+    rumble: Mutex<Option<[u16; 2]>>,
 }
 
 fn report(value: serde_json::Value) {
@@ -306,7 +308,26 @@ impl Host {
             ..Default::default()
         };
         let mut enet = Enet::new(socket, settings).map_err(|_| "control socket")?;
+        let mut seq = 0u32;
         loop {
+            if let Some([low, high]) = self.rumble.lock().unwrap().take() {
+                let mut plain = vec![];
+                for word in [0x010b, 10, 0, 0, 0, low, high] {
+                    plain.extend(u16::to_le_bytes(word));
+                }
+                let key = self.session.lock().unwrap().key;
+                let (mut iv, mut tag) = ([0; 12], [0; 16]);
+                iv[..4].copy_from_slice(&seq.to_le_bytes());
+                iv[10..].copy_from_slice(b"HC");
+                let gcm = Cipher::aes_128_gcm();
+                let body = encrypt_aead(gcm, &key, Some(&iv), b"", &plain, &mut tag)?;
+                let mut data = 1u16.to_le_bytes().to_vec();
+                data.extend((body.len() as u16 + 20).to_le_bytes());
+                data.extend(seq.to_le_bytes());
+                data.extend([&tag[..], &body].concat());
+                enet.broadcast(0, &Packet::reliable(data.as_slice()));
+                seq += 1;
+            }
             while let Some(event) = enet.service()? {
                 match event {
                     Event::Connect { .. } => report(json!({"event":"control"})),
@@ -438,6 +459,7 @@ fn main() -> Result<()> {
         pin: Mutex::default(),
         pairing: Mutex::default(),
         session: Mutex::default(),
+        rumble: Mutex::default(),
     });
     let run = |name: &'static str, work: Box<dyn FnOnce(&Arc<Host>) -> Result<()> + Send>| {
         let host = host.clone();
@@ -468,7 +490,13 @@ fn main() -> Result<()> {
     report(json!({"event":"ready"}));
     // Lives until the test closes stdin.
     for line in std::io::stdin().lock().lines() {
-        *host.pin.lock().unwrap() = Some(line?);
+        let line = line?;
+        if let Some(motors) = line.strip_prefix("rumble ") {
+            let (low, high) = motors.split_once(' ').ok_or("rumble LOW HIGH")?;
+            *host.rumble.lock().unwrap() = Some([low.parse()?, high.parse()?]);
+        } else {
+            *host.pin.lock().unwrap() = Some(line);
+        }
     }
     Ok(())
 }
