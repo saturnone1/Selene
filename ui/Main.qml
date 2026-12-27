@@ -462,7 +462,7 @@ Rectangle {
     // ---- r22: content-only split view -------------------------------------------------
     readonly property bool stage:page===1&&!directMode&&!welcome&&!!doc.layout
     readonly property real dpr:Math.max(1,Screen.devicePixelRatio)
-    readonly property bool modalOpen:dialog.visible||keysDialog.visible||ratio.visible||picker.visible||pathPicker.visible||presetEditor.visible||closeDraft.visible||help.visible||assignDialog.visible||technical.visible||commands.visible
+    readonly property bool modalOpen:dialog.visible||keysDialog.visible||ratio.visible||picker.visible||pathPicker.visible||shareOpen.visible||saveTarget.visible||presetEditor.visible||closeDraft.visible||help.visible||assignDialog.visible||technical.visible||commands.visible
     property string zoomId:""
     property string menuKind:""
     property bool hoverMenu:false
@@ -537,6 +537,40 @@ Rectangle {
     function toggleMenu(){
         if(menuKind!==""){closeMenu();return}
         if(stage)openMenu("layout")
+    }
+    // Sharing is separate from selection (chosen), keyboard input (app.active) and audio.
+    property string shareFrom:""
+    property string shareTo:""
+    property bool dropActive:false
+    property string dropCell:""
+    function shareRef(id){let s=session(id);return s.ready&&!isWeb(id)?{id:id,generation:s.generation,label:numberAt(id)+" "+name(id)}:null}
+    function shareEnds(){
+        let src=shareFrom?shareRef(shareFrom):null,dst=shareTo==="local"?null:shareRef(shareTo)
+        if(!shareTo||(shareFrom&&!src)||(shareTo!=="local"&&!dst)){warn(tx("공유 대상을 다시 지정하세요"));return null}
+        return {src:src,dst:dst}
+    }
+    function share(action,extra){
+        let e=shareEnds()
+        if(!e)return false
+        return call("share",Object.assign({action:action,source:e.src,targets:[e.dst],confirmed:true},extra)).ok===true
+    }
+    function shareDropped(urls,ids){
+        let paths=[],targets=[]
+        for(let u of urls){let p=bridge.localPath(u,false);if(p)paths.push(p)}
+        for(let id of ids){let r=shareRef(id);if(r)targets.push(r)}
+        if(!paths.length||!targets.length){warn(tx("보낼 파일이나 연결된 칸이 없습니다"));return}
+        call("share",{action:"send",source:null,targets:targets,paths:paths,confirmed:true})
+    }
+    function connectedIds(){return cells.filter(c=>!!shareRef(c.id)).map(c=>c.id)}
+    function jobStatus(j){
+        let moved=j.action==="moveTo"||j.action==="moveFrom"
+        return ({queued:tx("대기"),running:tx("전송 중"),canceling:tx("취소 중"),canceled:tx("취소됨"),failed:tx("실패"),
+                 stale:tx("세션 변경됨"),conflict:tx("클립보드 변경됨"),retained:tx("원본 유지"),unconfirmed:tx("확인 필요"),
+                 done:moved?tx("이동 완료"):tx("복사 완료 · 원본 유지")})[j.status]||j.status
+    }
+    function shareSummary(){
+        let j=engineState.sharing||[],run=j.filter(x=>x.status==="running"||x.status==="queued"||x.status==="canceling").length
+        return run?tx("진행")+" "+run:j.length?jobStatus(j[j.length-1]):tx("대기 없음")
     }
     function presetCount(kind){return {single:1,lr:2,tb:2,big:3,four:4}[kind]||1}
     function presetTree(kind,ids){
@@ -2200,11 +2234,11 @@ Rectangle {
                         Field{id:remotePath;identifier:true;hint:tx("원격 파일 이름")}
                         ActionRow{
                             DeviceAction{label:tx("보내기");primary:enabled;enabled:management.canSend;onTap:confirmTransfer("send",label,false)}
-                            DeviceAction{label:tx("받기");enabled:management.canReceive;onTap:confirmTransfer("receive",label,false)}
+                            DeviceAction{label:tx("받기");enabled:management.ready&&!!remotePath.query.trim();onTap:{saveTarget.mode="management";saveTarget.op="receive";saveTarget.currentFile=bridge.suggestFile(remotePath.query.trim());saveTarget.open()}}
                         }
                         ActionRow{
                             DeviceAction{quiet:true;label:tx("호스트로 이동");enabled:management.canSend;onTap:confirmTransfer("moveTo",label,false)}
-                            DeviceAction{quiet:true;label:tx("이 PC로 이동");enabled:management.canReceive;onTap:confirmTransfer("moveFrom",label,false)}
+                            DeviceAction{quiet:true;label:tx("이 PC로 이동");enabled:management.ready&&!!remotePath.query.trim();onTap:{saveTarget.mode="management";saveTarget.op="moveFrom";saveTarget.currentFile=bridge.suggestFile(remotePath.query.trim());saveTarget.open()}}
                         }
                     }
                     DeviceSection{heading:tx("텍스트 및 클립보드");symbol:"devices"
@@ -2223,8 +2257,8 @@ Rectangle {
                             DeviceAction{label:tx("클립보드 받기");enabled:management.ready;onTap:confirmTransfer("receiveText",label,true)}
                         }
                         ActionRow{
-                            DeviceAction{quiet:true;label:tx("수신 확인");onTap:{let r=call("transferText");if(r.ok)transferString.query=r.text}}
-                            DeviceAction{quiet:true;label:tx("전송 취소");enabled:management.busy;onTap:call("cancelTransfer")}
+                            DeviceAction{quiet:true;label:tx("수신 확인");onTap:{let b=engineState.inbox||[],k=b.length?b[b.length-1].jobId:"";if(!k){warn(tx("수신한 텍스트가 없습니다"));return}let r=call("transferText",{jobId:k});if(r.ok)transferString.query=r.text}}
+                            DeviceAction{quiet:true;label:tx("전송 취소");enabled:management.busy;onTap:call("cancelTransfer",{jobId:engineState.transfer?.jobId})}
                         }
                     }
                 }
@@ -2556,6 +2590,22 @@ Rectangle {
         }
     }
     property string newProfilePath:""
+    Files.FileDialog{
+        id:shareOpen;title:tx("보낼 파일");fileMode:Files.FileDialog.OpenFiles
+        onAccepted:share("send",{paths:selectedFiles.map(u=>bridge.localPath(u,false)).filter(p=>!!p)})
+    }
+    Files.FileDialog{
+        // Receiving always asks where to save; an existing file is never replaced.
+        id:saveTarget;title:tx("받은 파일 저장");fileMode:Files.FileDialog.SaveFile
+        property string mode:"share"
+        property string op:"receive"
+        onAccepted:{
+            let p=bridge.localPath(selectedFile,true)
+            if(!p){warn(tx("저장 위치를 확인하세요"));return}
+            if(mode==="share")share("receive",{paths:[p],remote:shareRemote.query.trim()})
+            else{localPath.query=p;confirmTransfer(op,op==="moveFrom"?tx("이 PC로 이동"):tx("받기"),false)}
+        }
+    }
     property string savedLocation:""
     property var transferIntent:null
     function confirmTransfer(op,caption,clipboard){
@@ -2819,6 +2869,37 @@ Rectangle {
             if(!a||!b||!stageCells.some(c=>c.id===a)||!stageCells.some(c=>c.id===b))return
             sourceId=a;destId=b
             if(!commit()){sourceId="";destId=""}
+        }
+        DropArea{
+            // External files only. Internal pane moves use MouseArea, not Drag, so they never match.
+            id:fileDrop;objectName:"fileDrop";anchors.fill:parent;keys:["text/uri-list"]
+            function cellAt(p){let x=p.x*dpr,y=p.y*dpr;return stageCells.find(c=>x>=c.l&&x<c.r&&y>=c.t&&y<c.b)}
+            onEntered:drag=>{if(!drag.hasUrls){drag.accepted=false;return}app.dropActive=true;app.dropCell=""}
+            onPositionChanged:drag=>{app.dropCell=drag.y<56?"*":(cellAt(Qt.point(drag.x,drag.y))?.id||"")}
+            onExited:{app.dropActive=false;app.dropCell=""}
+            onDropped:drop=>{
+                let all=app.dropCell==="*",id=all?"":(cellAt(Qt.point(drop.x,drop.y))?.id||"")
+                app.dropActive=false;app.dropCell=""
+                if(!drop.hasUrls)return
+                drop.accepted=true
+                shareDropped(drop.urls,all?connectedIds():id?[id]:[])
+            }
+        }
+        Item{
+            visible:app.dropActive;anchors.fill:parent;enabled:false
+            Repeater{model:app.dropActive?stageCells:[]
+                Rectangle{
+                    x:modelData.l/dpr+2;y:modelData.t/dpr+2;width:(modelData.r-modelData.l)/dpr-4;height:(modelData.b-modelData.t)/dpr-4
+                    radius:8;color:app.dropCell===modelData.id?"#42bcfa52":"#22212729";border.width:3
+                    border.color:shareRef(modelData.id)?lime:"#80ffffff"
+                    T{anchors.centerIn:parent;width:parent.width-20;horizontalAlignment:Text.AlignHCenter;elide:Text.ElideMiddle;font.pixelSize:18;font.weight:700;color:"white"
+                        text:numberAt(modelData.id)+" "+name(modelData.id)+(shareRef(modelData.id)?"":" · "+tx("연결 필요"))}
+                }
+            }
+            Rectangle{
+                x:12;y:6;width:parent.width-24;height:44;radius:8;color:app.dropCell==="*"?lime:"#ee153846";border.width:2;border.color:lime
+                T{anchors.centerIn:parent;font.pixelSize:17;font.weight:700;color:app.dropCell==="*"?ink:"white";text:tx("전체 연결 칸에 보내기")}
+            }
         }
         MouseArea{
             id:topGrab;objectName:"topGrab";width:parent.width;height:22
@@ -3129,6 +3210,79 @@ Rectangle {
                     CellTool{glyph:"devices";label:tx("PC 추가");onTap:{closeMenu(false);addScreen("pc")}}
                     CellTool{label:tx("전체 연결");onTap:connectAll(true)}
                     CellTool{label:tx("전체 연결 해제");onTap:connectAll(false)}
+                }
+                Rectangle{
+                    id:sharePanel;objectName:"sharePanel";visible:menuKind==="layout"&&cells.length>0
+                    width:parent.width;height:shareCol.height+24;radius:10;color:app.well
+                    Column{
+                        id:shareCol;x:14;y:12;width:parent.width-28;spacing:8
+                        T{objectName:"shareStatus";width:parent.width;elide:Text.ElideMiddle;color:muted;font.pixelSize:14;font.weight:650
+                            text:tx("선택")+" "+numberAt(chosen)+" · "+tx("입력")+" "+(app.active?numberAt(app.active):"-")+" · "+tx("공유")+" "+
+                                 (shareFrom?numberAt(shareFrom):tx("로컬"))+" → "+(shareTo==="local"?tx("로컬"):shareTo?numberAt(shareTo):"-")+" · "+tx("전송")+" "+shareSummary()}
+                        Row{width:parent.width;spacing:6
+                            T{width:56;height:targetSize;verticalAlignment:Text.AlignVCenter;text:tx("출발");color:muted;font.pixelSize:14}
+                            Strip{width:parent.width-62;columns:Math.min(5,cells.length+1)
+                                CellTool{label:tx("로컬");active:!shareFrom;onTap:{hoverMenu=false;shareFrom="";if(shareTo==="local")shareTo=""}}
+                                Repeater{model:menuKind==="layout"?cells:[]
+                                    CellTool{label:chipName(modelData.id);accessibilityLabel:tx("공유 출발")+" "+commandName(modelData.id,true)
+                                        active:shareFrom===modelData.id;enabled:!!shareRef(modelData.id)
+                                        onTap:{hoverMenu=false;shareFrom=modelData.id;if(shareTo===modelData.id)shareTo=""}}
+                                }
+                            }
+                        }
+                        Row{width:parent.width;spacing:6
+                            T{width:56;height:targetSize;verticalAlignment:Text.AlignVCenter;text:tx("대상");color:muted;font.pixelSize:14}
+                            Strip{width:parent.width-62;columns:Math.min(5,cells.length+1)
+                                CellTool{visible:!!shareFrom;label:tx("로컬");active:shareTo==="local";onTap:{hoverMenu=false;shareTo="local"}}
+                                Repeater{model:menuKind==="layout"?cells:[]
+                                    CellTool{label:chipName(modelData.id);accessibilityLabel:tx("공유 대상")+" "+commandName(modelData.id,true)
+                                        active:shareTo===modelData.id;enabled:!!shareRef(modelData.id)&&shareFrom!==modelData.id
+                                        onTap:{hoverMenu=false;shareTo=modelData.id}}
+                                }
+                            }
+                        }
+                        Search{id:shareText;width:parent.width;radius:7;color:app.well;identifier:true;hint:tx("보낼 텍스트")
+                            border.width:activeEditor?2:1;border.color:activeEditor?accent:app.lineColor
+                            onActiveEditorChanged:bridge.sharingPanel(activeEditor||shareRemote.activeEditor)}
+                        Search{id:shareRemote;width:parent.width;radius:7;color:app.well;identifier:true;hint:tx("출발 칸의 파일 이름 (받기)")
+                            border.width:activeEditor?2:1;border.color:activeEditor?accent:app.lineColor
+                            onActiveEditorChanged:bridge.sharingPanel(activeEditor||shareText.activeEditor)}
+                        Strip{columns:3
+                            CellTool{label:tx("텍스트 보내기");primary:enabled;enabled:!!shareTo&&!shareFrom&&shareTo!=="local"&&!!shareText.query
+                                onTap:{hoverMenu=false;if(share("sendText",{text:shareText.query}))shareText.query=""}}
+                            CellTool{label:tx("클립보드 보내기");enabled:!!shareTo&&!shareFrom&&shareTo!=="local";onTap:{hoverMenu=false;share("sendText",{clipboard:true})}}
+                            CellTool{label:shareFrom&&shareTo&&shareTo!=="local"?tx("텍스트 중계"):tx("텍스트 받기");enabled:!!shareFrom&&!!shareTo
+                                onTap:{hoverMenu=false;share("receiveText",{})}}
+                            CellTool{label:tx("파일 보내기");enabled:!!shareTo&&!shareFrom&&shareTo!=="local";onTap:{hoverMenu=false;shareOpen.open()}}
+                            CellTool{label:shareTo==="local"?tx("파일 받기"):tx("파일 중계");enabled:!!shareFrom&&!!shareTo&&!!shareRemote.query.trim()
+                                onTap:{hoverMenu=false;if(shareTo==="local"){saveTarget.mode="share";saveTarget.currentFile=bridge.suggestFile(shareRemote.query.trim());saveTarget.open()}
+                                       else share("receive",{paths:[""],remote:shareRemote.query.trim()})}}
+                            CellTool{label:tx("전체 전송 취소");enabled:(engineState.sharing||[]).some(j=>j.status==="running"||j.status==="queued")
+                                onTap:{for(let j of (engineState.sharing||[]))if(j.status==="running"||j.status==="queued")call("cancelTransfer",{jobId:j.jobId})}}
+                        }
+                        T{visible:(engineState.inbox||[]).length>0;text:tx("수신함");color:muted;font.pixelSize:14;font.weight:650}
+                        Repeater{model:menuKind==="layout"?(engineState.inbox||[]):[]
+                            Row{width:shareCol.width;spacing:6;objectName:"inbox-"+modelData.jobId
+                                T{width:parent.width-3*88-18;height:targetSize;verticalAlignment:Text.AlignVCenter;elide:Text.ElideMiddle;font.weight:modelData.unread?700:400
+                                    text:(modelData.unread?"● ":"")+modelData.route}
+                                CellTool{width:88;label:tx("읽기");onTap:{hoverMenu=false;let r=call("transferText",{jobId:modelData.jobId});if(r.ok)shareText.query=r.text}}
+                                CellTool{width:88;label:tx("복사");onTap:{hoverMenu=false;call("copyReceived",{jobId:modelData.jobId})}}
+                                CellTool{width:88;label:tx("삭제");onTap:{hoverMenu=false;call("deleteReceived",{jobId:modelData.jobId})}}
+                            }
+                        }
+                        T{visible:(engineState.sharing||[]).length>0;text:tx("전송 큐");color:muted;font.pixelSize:14;font.weight:650}
+                        Repeater{model:menuKind==="layout"?(engineState.sharing||[]).slice(-12):[]
+                            Row{width:shareCol.width;spacing:6;objectName:"job-"+modelData.jobId
+                                readonly property bool live:modelData.status==="queued"||modelData.status==="running"
+                                T{width:parent.width-(live?88:modelData.retryable?132:0)-6;height:targetSize;verticalAlignment:Text.AlignVCenter;elide:Text.ElideMiddle
+                                    text:modelData.name+" · "+modelData.route+" · "+jobStatus(modelData)+
+                                         (modelData.status==="running"&&modelData.bytesTotal?" "+Math.floor(100*modelData.bytesDone/modelData.bytesTotal)+"%":"")+
+                                         (modelData.status==="failed"&&modelData.message?" · "+modelData.message:"")}
+                                CellTool{visible:live;width:88;label:tx("취소");onTap:{hoverMenu=false;call("cancelTransfer",{jobId:modelData.jobId})}}
+                                CellTool{visible:!live&&!!modelData.retryable;width:132;label:tx("실패 대상 재시도");onTap:{hoverMenu=false;call("retryGroup",{groupId:modelData.groupId})}}
+                            }
+                        }
+                    }
                 }
                 Row{id:hiddenRow;width:parent.width;spacing:8;visible:menuKind==="layout"&&usedHidden.length>0
                     readonly property var usedHidden:hiddenPanes.filter(p=>host(p)||p.target?.url||session(p.id).id)

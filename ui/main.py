@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-only
 # Copyright (C) 2026 saturnone1 and contributors. Modifications to moonlight-stream/moonlight-qt (GPL-3.0).
 import argparse
-import plain_clipboard
+from sharing import Sharing, new_path
 from workspace import SessionLog
 import tempfile
 import time
@@ -93,7 +93,8 @@ class Bridge(QObject):
         self.mouse_motion = False
         self.trace = os.environ.get("MOON151_TRACE")
         self.last_trace = None
-        self.clip_request = None
+        self.sharing = Sharing(self.call, lambda: int(self.view.winId()))
+        self.share_open = False
         self.video_surfaces = {}
         view.frameSwapped.connect(self.rendered)
         self.defer_close = False
@@ -202,6 +203,31 @@ class Bridge(QObject):
     def call(self, obj):
         return json.loads(self.dll.ml_call(json.dumps(obj, ensure_ascii=False).encode()))
 
+    @Slot(str, result=QUrl)
+    def suggestFile(self, name):
+        leaf = Path(name).name
+        if not leaf or leaf in (".", "..") or ":" in leaf:
+            leaf = "download"
+        folder = Path.home() / "Downloads"
+        try:
+            return QUrl.fromLocalFile(str(new_path((folder if folder.is_dir() else Path.home()) / leaf)))
+        except (OSError, ValueError):
+            return QUrl()
+
+    @Slot(QUrl, bool, result=str)
+    def localPath(self, url, fresh):
+        path = url.toLocalFile()
+        try:
+            if path and Path(path).is_absolute():
+                return str(new_path(path) if fresh else Path(path))
+        except (OSError, ValueError):
+            pass
+        return ""
+
+    @Slot(bool)
+    def sharingPanel(self, opened):
+        self.share_open = opened
+
     @Slot(result=str)
     def translations(self):
         tables = json.loads((root / "assets/legacy_locales.json").read_text(encoding="utf8"))
@@ -242,23 +268,11 @@ class Bridge(QObject):
                 self.completed.emit(obj["op"], json.dumps(result))
             self.pool.submit(work)
             return "{}"
-        clip = None
-        if obj["op"] == "transfer" and obj.pop("clipboard", False):
-            if obj.get("confirmed") is not True or obj.get("action") not in ("sendText","receiveText"):
-                return json.dumps(dict(ok=False,error="Confirm clipboard transfer"))
-            try:
-                if obj["action"] == "sendText":
-                    obj["text"] = plain_clipboard.read(int(self.view.winId()))
-                else:
-                    seq = plain_clipboard.sequence()
-                    if not seq:
-                        raise ValueError("Cannot verify clipboard sequence")
-                    clip = (obj["id"],obj["generation"],seq)
-            except (OSError, ValueError):
-                return json.dumps(dict(ok=False,error="Clipboard unavailable. Check plain Unicode text and the 64 KiB limit."))
-        result = self.call(obj)
-        if result.get("ok") and obj["op"] in ("transfer","cancelTransfer"):
-            self.clip_request = clip
+        if obj["op"] in ("share", "transfer", "cancelTransfer", "transferText",
+                         "copyReceived", "deleteReceived", "retryGroup"):
+            result = self.sharing.command(obj, self.sessions)
+        else:
+            result = self.call(obj)
         if obj["op"] == "saveAs" and result.get("ok"):
             self.args.profile = result["path"]
             self.log = SessionLog(Path(self.args.profile))
@@ -313,21 +327,7 @@ class Bridge(QObject):
                 self.motion_off = off
                 self.motionChanged.emit(off)
         state = self.call(dict(op="state"))
-        job = state.get("transfer") or {}
-        if self.clip_request and job.get("status") != "running":
-            pane,gen,seq = self.clip_request
-            self.clip_request = None
-            if job.get("status") == "done":
-                received = self.call(dict(op="transferText"))
-                valid = any(s["id"] == pane and s["generation"] == gen and s["ready"] and not s["finished"]
-                            for s in state.get("sessions", []))
-                if valid and (job.get("id"),job.get("generation")) == (pane,gen) and received.get("ok"):
-                    try:
-                        plain_clipboard.publish(int(self.view.winId()),seq,received["text"])
-                    except (ValueError,OSError):
-                        self.failed.emit("Local clipboard changed or unavailable. Received text discarded.")
-                else:
-                    self.failed.emit("Session changed or no text received. Clipboard unchanged.")
+        self.sharing.poll(state)
         if self.log:
             self.log.update(state.get("sessions", []))
             state["history"] = self.log.history
@@ -532,6 +532,9 @@ class Bridge(QObject):
                     return True
                 if ev.type() == QEvent.KeyPress:
                     self.released_keys.discard(vk)  # previous up lost outside the window
+            # Keep the current session captured but never type panel edits into it.
+            if self.share_open and vk not in self.held:
+                return False
             if self.management(ev):
                 return True
         if ev.type() in (QEvent.WindowActivate, QEvent.WindowDeactivate) and self.timer.isActive():
@@ -618,6 +621,7 @@ class Bridge(QObject):
         self.pool.shutdown(wait=True, cancel_futures=True)
         if self.dll and hasattr(self.dll,"ml_call"):
             self.call(dict(op="shutdown"))
+        self.sharing.store.clear()
 
 
 class PrivatePointerTrace:

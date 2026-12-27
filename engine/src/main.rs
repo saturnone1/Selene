@@ -1262,7 +1262,8 @@ fn poll_transfer(h: HWND, a: &mut App) {
     }
     for update in job.rx.try_iter() {
         match update {
-            transfer::Update::Progress(value) => a.msg = format!("{} · {value}", job.description),
+            transfer::Update::Progress(done,total) => a.msg = format!("{} · {done} / {total} bytes", job.description),
+            transfer::Update::Verified(_) | transfer::Update::Retained | transfer::Update::Unconfirmed => (),
             transfer::Update::Text(seq, value) => {
                 if !current || job.canceled() {
                     a.msg = "Received text discarded".into();
@@ -1272,7 +1273,7 @@ fn poll_transfer(h: HWND, a: &mut App) {
                     a.msg = "Copied text to this PC".into();
                 }
             }
-            transfer::Update::Done(value) => {
+            transfer::Update::Done(_,value) => {
                 if value != "Text received" {
                     a.msg = format!("{} · {value}", job.description);
                 }

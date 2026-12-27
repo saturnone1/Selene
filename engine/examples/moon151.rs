@@ -72,7 +72,7 @@ struct Engine {
     last_release: V,
     transfer: Option<transfer::Job>,
     transfer_state: V,
-    text: Option<String>,
+    inbox: BTreeMap<String, String>,
     profile: PathBuf,
     identity: PathBuf,
     doc: V,
@@ -283,19 +283,21 @@ impl Engine {
         if let Some(job) = &self.transfer {
             while let Ok(update) = job.rx.try_recv() {
                 match update {
-                    transfer::Update::Progress(msg) => self.transfer_state["message"] = json!(msg),
+                    transfer::Update::Progress(done,total) => {
+                        self.transfer_state["bytesDone"] = json!(done);
+                        self.transfer_state["bytesTotal"] = json!(total);
+                        self.transfer_state["message"] = json!(format!("{done} / {total} bytes"));
+                    }
                     transfer::Update::Text(sequence, text) => {
                         if sequence == 0 && !job.canceled() && !job.surface.disconnected() {
-                            self.text = Some(text)
+                            self.inbox.insert(self.transfer_state["jobId"].as_str().unwrap().to_owned(), text);
                         }
                     }
-                    transfer::Update::Done(msg) => {
-                        self.transfer_state["status"] =
-                            json!(if msg.starts_with("Transfer stopped:") {
-                                "failed"
-                            } else {
-                                "done"
-                            });
+                    transfer::Update::Verified(hash) => self.transfer_state["verified"] = json!(hash),
+                    transfer::Update::Retained => self.transfer_state["sourceRetained"] = json!(true),
+                    transfer::Update::Unconfirmed => self.transfer_state["unconfirmed"] = json!(true),
+                    transfer::Update::Done(status, msg) => {
+                        self.transfer_state["status"] = json!(status);
                         self.transfer_state["message"] = json!(msg);
                         self.transfer = None;
                         break;
@@ -703,14 +705,26 @@ fn dispatch(r: V) -> R<V> {
                 .map_err(|x| x.to_string())?;
             return Ok(json!({"sent":true}));
         }
-        "cancelTransfer" => e.transfer.as_ref().ok_or("No transfer")?.cancel(),
-        "transferText" => return Ok(json!({"text":e.text.take().ok_or("No received text")?})),
+        "cancelTransfer" => {
+            if string(&r,"jobId")? != e.transfer_state["jobId"] {
+                return Err("Transfer changed".into());
+            }
+            e.transfer.as_ref().ok_or("No transfer")?.cancel()
+        }
+        "transferText" => {
+            let key = string(&r,"jobId")?;
+            return Ok(json!({"text":e.inbox.get(key).ok_or("No received text")?}));
+        }
+        "deleteTransferText" => {
+            e.inbox.remove(string(&r,"jobId")?);
+        }
         "transfer" => {
             use transfer::Operation::*;
-            if e.transfer.is_some() || id != e.selected || r["confirmed"] != true {
-                return Err("Confirm transfer to selected pane, one at a time".into());
+            let key = string(&r,"jobId")?;
+            if e.transfer.is_some() || e.inbox.contains_key(key) || r["confirmed"] != true {
+                return Err("Confirm a new transfer, one at a time".into());
             }
-            e.release();
+            // Sharing is independent of the keyboard, audio policy and selection.
             let s = e.sessions.get(id).ok_or("Missing session")?;
             if r["generation"] != s.p.generation || !s.p.surface.interactive() {
                 return Err("Session changed".into());
@@ -731,6 +745,7 @@ fn dispatch(r: V) -> R<V> {
             };
             let action = match string(&r, "action")? {
                 "send" => Send(path()?, remote_name()),
+                "forward" => Forward(path()?, string(&r,"remote")?.into(), string(&r,"verified")?.into()),
                 "receive" => Receive(path()?, string(&r, "remote")?.into()),
                 "moveTo" => MoveToHost(path()?, remote_name()),
                 "moveFrom" => MoveFromHost(path()?, string(&r, "remote")?.into()),
@@ -744,7 +759,6 @@ fn dispatch(r: V) -> R<V> {
                 "receiveText" => ReceiveText(0),
                 _ => return Err("Unknown transfer".into()),
             };
-            e.text = None;
             let job = transfer::Job::start(
                 id.into(),
                 s.p.surface.clone(),
@@ -752,7 +766,7 @@ fn dispatch(r: V) -> R<V> {
                 action,
                 &s.p.address.to_string(),
             );
-            e.transfer_state = json!({"id":id,"status":"running","message":job.description,"generation":s.p.generation});
+            e.transfer_state = json!({"jobId":key,"id":id,"status":"running","message":job.description,"generation":s.p.generation});
             e.transfer = Some(job)
         }
         "apply" | "save" | "saveAs" | "edit" | "template" | "preset" | "restore" | "balance" | "swap"

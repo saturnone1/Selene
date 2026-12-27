@@ -23,6 +23,7 @@ const CHUNK: usize = 65536;
 
 pub enum Operation {
     Send(std::path::PathBuf, Option<String>),
+    Forward(std::path::PathBuf, String, String),
     Receive(std::path::PathBuf, String),
     MoveToHost(std::path::PathBuf, Option<String>),
     MoveFromHost(std::path::PathBuf, String),
@@ -32,7 +33,7 @@ pub enum Operation {
 impl Operation {
     pub fn description(&self, label: &str) -> String {
         match self {
-            Self::Send(..) => format!("Copy · This PC → {label}"),
+            Self::Send(..) | Self::Forward(..) => format!("Copy · This PC → {label}"),
             Self::Receive(..) => format!("Copy · {label} → this PC"),
             Self::MoveToHost(..) => format!("Move · This PC → {label}"),
             Self::MoveFromHost(..) => format!("Move · {label} → this PC"),
@@ -42,9 +43,12 @@ impl Operation {
     }
 }
 pub enum Update {
-    Progress(String),
+    Progress(u64, u64),
     Text(u32, String),
-    Done(String),
+    Verified(String),
+    Retained,
+    Unconfirmed,
+    Done(&'static str, String),
 }
 pub struct Job {
     pub pane: String,
@@ -103,9 +107,11 @@ impl Job {
                     Ok(value) => Ok(value),
                 }
             })();
-            let _ = tx.send(Update::Done(
-                result.unwrap_or_else(|e| format!("Transfer stopped: {e}")),
-            ));
+            let update = match result {
+                Ok(message) => Update::Done("done", message),
+                Err(e) => Update::Done(if cancel.load(Ordering::Acquire) {"canceled"} else {"failed"}, format!("Transfer stopped: {e}")),
+            };
+            let _ = tx.send(update);
         }));
         job
     }
@@ -232,13 +238,18 @@ fn run(
     tx: &Sender<Update>,
 ) -> Result<String> {
     let progress = |done: u64, total: u64| {
-        let _ = tx.send(Update::Progress(format!("{done} / {total} bytes")));
+        let _ = tx.send(Update::Progress(done, total));
     };
     let moving = matches!(
         operation,
         Operation::MoveToHost(..) | Operation::MoveFromHost(..)
     );
+    let mut expected = None;
     let (path, send, remote) = match operation {
+        Operation::Forward(p, n, digest) => {
+            expected = Some(digest);
+            (p, true, Some(n))
+        }
         Operation::Send(p, n) | Operation::MoveToHost(p, n) => (p, true, n),
         Operation::Receive(p, n) | Operation::MoveFromHost(p, n) => (p, false, Some(n)),
         Operation::SendText(text) => {
@@ -328,6 +339,9 @@ fn run(
             hash.update(&buf[..n]);
         }
         let digest = hex::encode(hash.finish());
+        if expected.is_some_and(|v| v != digest) {
+            return Err("Relay payload changed".into());
+        }
         src.rewind()?;
         post(
             "put-begin",
@@ -346,8 +360,9 @@ fn run(
         }
         let commit = post("put-commit", "", &[])
             .or_else(|_| post("put-commit", "", &[]))
-            .map_err(|e| format!("Destination commit unconfirmed ({e})"))?;
+            .map_err(|e| { let _ = tx.send(Update::Unconfirmed); format!("Destination commit unconfirmed ({e})") })?;
         if commit != digest.as_bytes() {
+            let _ = tx.send(Update::Unconfirmed);
             return Err("Destination receipt mismatch".into());
         }
         if moving {
@@ -365,6 +380,7 @@ fn run(
             match recheck() {
                 Ok(()) => return Ok(format!("Moved {size} bytes. SHA256 {digest}")),
                 Err(e) => {
+                    let _ = tx.send(Update::Retained);
                     return Ok(format!(
                         "Copied {size} bytes. SHA256 {digest}. Source retained: {e}"
                     ));
@@ -397,6 +413,7 @@ fn run(
         tmp.file.sync_all()?;
         check()?;
         tmp.publish(&path)?;
+        let _ = tx.send(Update::Verified(digest.clone()));
         if moving {
             // Keep a write/delete-denying handle until the host acknowledges deletion.
             let mut verify = || -> Result<()> {
@@ -415,6 +432,7 @@ fn run(
             match verify() {
                 Ok(()) => (),
                 Err(e) => {
+                    let _ = tx.send(Update::Retained);
                     return Err(format!("Copied {size} bytes. SHA256 {digest}. Source retained; durable publication unconfirmed: {e}").into());
                 }
             };
@@ -433,6 +451,7 @@ fn run(
             if result.is_ok_and(|ack| ack == digest.as_bytes()) {
                 return Ok(format!("Moved {size} bytes. SHA256 {digest}"));
             }
+            let _ = tx.send(Update::Unconfirmed);
             return Ok(format!(
                 "Copied {size} bytes. SHA256 {digest}. Host source removal unconfirmed."
             ));
