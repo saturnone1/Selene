@@ -49,7 +49,7 @@ Selene은 소스에서 빌드합니다. 이 저장소에는 아직 릴리스가 
 2. 복제: `git clone https://github.com/saturnone1/Selene.git`. 서브모듈은 없습니다.
 3. `pwsh ./scripts/build-selene.ps1 -Version 6.2.0`을 실행합니다. 해시를 확인한 의존성을 내려받아 `engine/`과 `ui/`를 빌드하고
    설치 파일을 `dist/windows/6.2.0/`에 만듭니다. [패키징 안내](moonlight-readme.md#windows-installer-packaging)를 참고하세요.
-4. 테스트: `python -m unittest discover -s tests/runtime`(패키징), `python ui/sharing_checks.py`(전송), `engine/`에서 `cargo test`.
+4. 테스트: `python -m unittest discover -s tests/runtime`(패키징), `python ui/sharing_checks.py`(전송), `python ui/top_menu_checks.py`(상단 메뉴 버튼, 화면 밖 실행), `engine/`에서 `cargo test`.
    Rust 테스트에는 `build-selene.ps1`이 설정하는 `OPENSSL_*` 변수와 `PATH`에 넣은 `.build-tools/runtime-*` 폴더가 필요합니다.
 5. PC 목록에서 호스트와 페어링한 뒤 스트림을 시작합니다.
 
@@ -68,7 +68,7 @@ Selene은 소스에서 빌드합니다. 이 저장소에는 아직 릴리스가 
 |---|---|
 | ![스튜디오](images/selene-studio.png) | ![분할](images/selene-split.png) |
 
-| 상단 가장자리에서 여는 빠른 배치 메뉴 | 화면 추가: 웹 UI 또는 PC 연결 |
+| 상단 가장자리의 버튼을 클릭해 여는 빠른 배치 메뉴 | 화면 추가: 웹 UI 또는 PC 연결 |
 |---|---|
 | ![빠른 배치 메뉴](images/selene-menu.png) | ![화면 추가](images/selene-add-web.png) |
 

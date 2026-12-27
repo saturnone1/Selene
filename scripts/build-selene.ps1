@@ -44,7 +44,7 @@ if ($LASTEXITCODE) { throw 'Engine build failed' }
 Copy-Item "$tools/target/release/examples/moon151.dll" $runtime
 Copy-Item "$tools/target/release/moonlight-workspace.exe" "$runtime/moon151-cli.exe"
 $id = "installer-$([guid]::NewGuid())"
-& ./Build.ps1 -StageOnly -SkipEngine -EngineBin $runtime -Id $id
+& ./Build.ps1 -StageOnly -SkipEngine -EngineBin $runtime -Id $id -Version $Version
 $env:DOTNET_ROLL_FORWARD = 'Major'
 python scripts/build-windows-installers.py $Version Moonlight --workspace-root . --moonlight-dir ".staging/$id/Selene" --wix "$tools/wix/tools/net6.0/any/wix.exe" --wix-extensions $tools
 if ($LASTEXITCODE) { throw 'Selene installer build failed' }

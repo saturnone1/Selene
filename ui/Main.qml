@@ -102,7 +102,7 @@ Rectangle {
             Row{spacing:8;Btn{label:tx("취소");onTap:keysDialog.reject()}Btn{label:tx("저장");primary:true;onTap:saveBindings()}}
         }
     }
-    Dialog{id:help;objectName:"managementHelp";anchors.centerIn:parent;width:Math.min(640,app.width-32);height:directMode?414:Math.min(560,app.height-32);padding:24;modal:true;focus:true
+    Dialog{id:help;objectName:"managementHelp";anchors.centerIn:parent;width:Math.min(640,app.width-32);height:directMode?414:Math.min(590,app.height-32);padding:24;modal:true;focus:true
         property var origin
         onOpened:{contentItem.parent.Accessible.name=tx("도움말");dismissHelp.takeFocus()}
         onClosed:if(origin)origin.forceActiveFocus()
@@ -110,7 +110,7 @@ Rectangle {
         contentItem:Column{spacing:12
             T{text:"Selene   "+buildId+"   /   "+(directMode?"Direct":"Default");font.pixelSize:24;font.weight:700}
             T{visible:!directMode;width:parent.width;wrapMode:Text.Wrap;font.weight:650;text:tx("상단 메뉴 · 빠른 배치 · 소스 · 칸 추가")}
-            T{visible:!directMode;width:parent.width;wrapMode:Text.Wrap;color:muted;font.pixelSize:15;text:tx("화면 맨 위에 마우스를 잠시 두거나 클릭하면 메뉴가 열립니다. 칸 오른쪽 아래 모서리에 마우스를 대고 점 여섯 개를 다른 칸으로 끌어 교환하세요. 키보드는 손잡이에서 방향키로 고른 뒤 Enter로 교환합니다. 경계를 끌면 크기가 바뀝니다.")}
+            T{visible:!directMode;width:parent.width;wrapMode:Text.Wrap;color:muted;font.pixelSize:15;text:tx("마우스를 화면 맨 위로 옮기면 ‘메뉴 열기’ 버튼이 나타나고, 버튼을 클릭하면 메뉴가 열립니다. 터치 화면에서는 맨 위를 한 번 누르면 버튼이 나타납니다. 원격 PC에 입력 중일 때는 맨 위에 잠시 멈추면 버튼이 나타나고, 메뉴를 닫으면 입력이 이어집니다. 상대 마우스 모드에서는 Ctrl+Alt+Space로 메뉴를 여세요. 칸 오른쪽 아래 모서리에 마우스를 대고 점 여섯 개를 다른 칸으로 끌어 교환하세요. 키보드는 손잡이에서 방향키로 고른 뒤 Enter로 교환합니다. 경계를 끌면 크기가 바뀝니다.")}
             T{visible:!directMode;width:parent.width;wrapMode:Text.Wrap;color:accent;text:tx("Ctrl+Alt+Space 로컬 조작 · 숫자 칸 선택 · Enter 확대/복귀 · Esc 닫기")}
             T{text:tx("메뉴 열기")+"    "+(doc.hostKey||"F12")+" + M    "+(doc.menuShortcut||"");color:accent}
             T{text:tx("전체 화면")+"    "+(doc.hostKey||"F12")+" + F    "+(doc.fullscreenShortcut||"");color:accent}
@@ -425,13 +425,13 @@ Rectangle {
         session(chosen).generation===foregroundHint.generation && !!session(chosen).ready
     onHintCurrentChanged: if(!hintCurrent) foregroundHint=null
     // The shell owns the main window caption, including with older packaged launchers.
-    Binding{target:app.Window.window;property:"title";value:"Moonlight";when:!!app.Window.window}
+    Binding{target:app.Window.window;property:"title";value:"Selene";when:!!app.Window.window}
     property bool isFull: false
     property var activationPress:null
     Connections{
         target:app.Window.window
         function onTitleChanged(){
-            if(app.Window.window.title!=="Moonlight")app.Window.window.title="Moonlight"
+            if(app.Window.window.title!=="Selene")app.Window.window.title="Selene"
         }
         function onVisibilityChanged(){
             if(!app.Window.window)return
@@ -475,7 +475,6 @@ Rectangle {
     property string zoomId:""
     property string menuKind:""
     property string menuTab:"layout"
-    property bool hoverMenu:false
     property var menuOrigin:null
     property var keepSet:({})
     property int keepTarget:0
@@ -528,10 +527,22 @@ Rectangle {
         if(!stageCells.some(c=>c.id===active)&&!detachItems[active])bridge.unlock()
     }
     onStageCellsChanged:guardCapture()
+    // The pane that has the input, or gave it up within this event (the shortcut releases it before opening the menu).
+    property string inputPane:""
+    property string resumePane:""
+    onActiveChanged:if(active)inputPane=active;else Qt.callLater(()=>{if(!active)inputPane=""})
+    // Mouse buttons the remote PC currently holds.
+    property int remoteButtons:0
+    function resumeInput(id){
+        if(active||requestedInput||menuKind!==""||modalOpen||!stage||chosen!==id||detachItems[id]||!session(id).ready||
+           !app.Window.window.active||!stageCells.some(c=>c.id===id))return
+        wantInput=id;wantTimer.n=0;wantTimer.restart()
+    }
     function openMenu(kind){
         if(!stage||modalOpen)return
-        openDelay.stop()
         if(menuKind===kind)return
+        if(menuKind==="")resumePane=inputPane
+        wantInput=""
         let keepOrigin=menuKind===""
         bridge.unlock()
         if(keepOrigin)menuOrigin=app.Window.window.activeFocusItem
@@ -540,7 +551,9 @@ Rectangle {
     }
     function closeMenu(restore=true){
         if(menuKind==="")return
-        hoverMenu=false;menuKind="";keepSet={}
+        menuKind="";keepSet={}
+        if(restore&&resumePane)Qt.callLater(resumeInput,resumePane)
+        resumePane=""
         let o=menuOrigin;menuOrigin=null
         if(restore&&o&&o.visible!==false&&o.enabled!==false)o.forceActiveFocus();else app.forceActiveFocus()
     }
@@ -1761,6 +1774,7 @@ Rectangle {
             anchors.fill:parent;anchors.margins:-1
             enabled:video.captured;hoverEnabled:true;acceptedButtons:Qt.LeftButton|Qt.RightButton|Qt.MiddleButton|Qt.BackButton|Qt.ForwardButton
             property int held:0
+            onHeldChanged:app.remoteButtons=held
             property double epoch:video.s.generation||0
             onEpochChanged:held=0
             onEnabledChanged:if(!enabled)held=0
@@ -2409,7 +2423,7 @@ Rectangle {
                 }
                 if(row[1]==="connectionWarnings")return tx("영상 복구 요청 시 해당 화면에 표시")
                 if(row[1]==="detectBlockedConnections")return tx("연결 실패 시 포트 차단 여부 확인")
-                if(row[1]==="absoluteMouseMode")return tx("끄면 마우스 이동량을 전송합니다")
+                if(row[1]==="absoluteMouseMode")return tx("끄면 마우스 이동량을 전송합니다 · 입력 중 메뉴는 Ctrl+Alt+Space")
                 return effects[catalog.findIndex(t=>t[1]===row[1])]||groups[row[0]]
             }
             function shown(row){
@@ -2784,7 +2798,7 @@ Rectangle {
                     Btn{width:120;label:tx("시작");outlined:true;onTap:startEmpty()}
                 }
             }
-            T{objectName:"controlsHint";visible:!directMode;width:parent.width;wrapMode:Text.Wrap;lineHeight:1.35;color:muted;font.pixelSize:14;text:tx("맨 위를 클릭해 배치와 소스를 관리하세요. 칸 오른쪽 아래 모서리의 점 여섯 개를 끌면 자리가 바뀌고 경계를 끌면 크기가 바뀝니다. Ctrl+Alt+Space로 메뉴 열기 · F11 전체화면")}
+            T{objectName:"controlsHint";visible:!directMode;width:parent.width;wrapMode:Text.Wrap;lineHeight:1.35;color:muted;font.pixelSize:14;text:tx("마우스를 맨 위로 옮기면 나타나는 ‘메뉴 열기’ 버튼을 클릭해 배치와 소스를 관리하세요. 칸 오른쪽 아래 모서리의 점 여섯 개를 끌면 자리가 바뀌고 경계를 끌면 크기가 바뀝니다. Ctrl+Alt+Space로 메뉴 열기 · F11 전체화면")}
         }
         onVisibleChanged:if(visible)Qt.callLater(()=>(directMode?firstAddress:firstWeb).takeFocus())
     }
@@ -2890,7 +2904,7 @@ Rectangle {
             objectName:"detached:"+pid
             visible:true;color:"#0b0e10"
             width:Math.max(480,Math.round(app.width*.6));height:Math.max(320,Math.round(app.height*.6))
-            title:"Moonlight"
+            title:"Selene"
             Item{id:dwBody;anchors.fill:parent
                 Video{anchors.fill:parent;pid:dw.pid;enabled:true}
                 MouseArea{
@@ -2979,27 +2993,6 @@ Rectangle {
                 T{anchors.centerIn:parent;font.pixelSize:17;font.weight:700;color:app.dropCell==="*"?ink:"white";text:tx("전체 연결 칸에 보내기")}
             }
         }
-        MouseArea{
-            id:topGrab;objectName:"topGrab";width:parent.width;height:22
-            visible:!edgeZones.origin;hoverEnabled:true;cursorShape:Qt.PointingHandCursor
-            activeFocusOnTab:true;Accessible.role:Accessible.Button;Accessible.name:tx("메뉴 열기")
-            Accessible.onPressAction:openMenu("layout")
-            Keys.onReturnPressed:openMenu("layout")
-            Keys.onSpacePressed:openMenu("layout")
-            onClicked:toggleMenu()
-            readonly property bool hot:containsMouse||activeFocus||pressed
-            Rectangle{width:parent.width;height:3;color:lime;opacity:topGrab.hot?1:0;visible:opacity>0.01
-                Behavior on opacity { NumberAnimation { duration: app.motionFast } }
-            }
-            Rectangle{
-                opacity:topGrab.hot?1:0;visible:opacity>0.01;anchors.horizontalCenter:parent.horizontalCenter
-                y:topGrab.hot?0:-6
-                width:hintText.implicitWidth+32;height:parent.height;radius:6;color:lime
-                Behavior on opacity { NumberAnimation { duration: app.motionFast; easing.type: Easing.OutCubic } }
-                Behavior on y { NumberAnimation { duration: app.motionFast; easing.type: Easing.OutCubic } }
-                T{id:hintText;anchors.centerIn:parent;text:tx("메뉴 열기")+"  ▾";font.pixelSize:13;font.weight:700;color:ink}
-            }
-        }
         Repeater{model:edgeZones.visible&&!contentOnly&&stageCells.length>1?stageCells:[]
             delegate:Item{
                 id:tileHandle
@@ -3021,7 +3014,7 @@ Rectangle {
                     anchors.right:parent.right;anchors.bottom:parent.bottom
                     anchors.margins:5
                     width:Math.min(36,parent.width-10)
-                    height:Math.min(36,parent.height-5-(tileHandle.y===0?topGrab.height:5))
+                    height:Math.min(36,parent.height-5-(tileHandle.y===0?topEdge.height:5))
                     visible:width>=14&&height>=14
                     hoverEnabled:true;activeFocusOnTab:true
                     Accessible.role:Accessible.Button;Accessible.name:tx("칸 이동")+" "+(tileHandle.index+1)
@@ -3076,6 +3069,60 @@ Rectangle {
             acceptedButtons:Qt.NoButton;hoverEnabled:true;cursorShape:Qt.ClosedHandCursor
         }
     }
+    // Hovering the top edge only slides the menu button in; the menu itself needs a click.
+    // The strip watches the pointer without taking it, so everything beside the button stays clickable.
+    // While a PC has the input, the button waits for a 0.4 s rest within 6 px of the edge and gives way to any
+    // press beside it. Relative mouse mode has no local pointer, so only the shortcut opens the menu there.
+    Item{
+        id:topEdge;objectName:"topEdge";z:10;width:parent.width;height:22
+        readonly property bool remote:!!app.active
+        visible:stage&&menuKind===""&&!modalOpen&&!seamLayer.dragging&&!edgeZones.origin&&!app.dropActive&&!backgroundTarget&&
+                !(remote&&(doc.absoluteMouseMode===false||!!engineState.rawMouse))
+        property bool shown:false
+        property bool rested:false
+        property bool busy:false
+        readonly property bool near:edgeHover.hovered||topGrab.containsMouse||topGrab.pressed||topGrab.activeFocus
+        readonly property bool wanted:near&&(!remote||rested)
+        function clear(){rested=false;busy=false}
+        onNearChanged:if(!near)clear()
+        onRemoteChanged:clear()
+        onWantedChanged:{edgeTouch.stop();if(wanted){edgeHide.stop();shown=visible}else edgeHide.start()}
+        onVisibleChanged:{edgeHide.stop();edgeTouch.stop();shown=visible&&wanted}
+        HoverHandler{id:edgeHover;blocking:false}
+        Item{width:parent.width;height:6;HoverHandler{id:thinHover;blocking:false}}
+        Timer{interval:400;running:topEdge.visible&&topEdge.remote&&thinHover.hovered&&!topEdge.busy&&!app.remoteButtons
+            onTriggered:topEdge.rested=true}
+        Connections{target:app;function onRemoteButtonsChanged(){if(topEdge.near){topEdge.rested=false;topEdge.busy=true}}}
+        // Touch cannot hover: the first tap on the edge shows the button for a moment and goes no further.
+        TapHandler{
+            acceptedDevices:PointerDevice.TouchScreen;enabled:!topEdge.shown&&!topEdge.remote
+            gesturePolicy:TapHandler.ReleaseWithinBounds
+            onTapped:{topEdge.shown=true;edgeTouch.restart()}
+        }
+        Timer{id:edgeHide;interval:350;onTriggered:topEdge.shown=topEdge.wanted}
+        Timer{id:edgeTouch;interval:3000;onTriggered:topEdge.shown=topEdge.wanted}
+        MouseArea{
+            id:topGrab;objectName:"topGrab"
+            anchors.horizontalCenter:parent.horizontalCenter
+            width:hintText.implicitWidth+36;height:28
+            // Parked above the window while hidden, so it cannot take a click.
+            y:hot?0:-height-2;opacity:hot?1:0
+            hoverEnabled:true;cursorShape:Qt.PointingHandCursor
+            activeFocusOnTab:true;Accessible.role:Accessible.Button;Accessible.name:tx("메뉴 열기")
+            Accessible.onPressAction:openMenu("layout")
+            Keys.onReturnPressed:openMenu("layout")
+            Keys.onSpacePressed:openMenu("layout")
+            onClicked:toggleMenu()
+            readonly property bool hot:topEdge.shown
+            Behavior on opacity { NumberAnimation { duration: app.motionFast; easing.type: Easing.OutCubic } }
+            Behavior on y { NumberAnimation { duration: app.motionFast; easing.type: Easing.OutCubic } }
+            Rectangle{
+                anchors.fill:parent;color:topGrab.pressed?Qt.darker(lime,1.12):lime
+                bottomLeftRadius:10;bottomRightRadius:10;border.width:1;border.color:"#40212729"
+                T{id:hintText;anchors.centerIn:parent;text:tx("메뉴 열기")+"  ▾";font.pixelSize:13;font.weight:700;color:ink}
+            }
+        }
+    }
     Shortcut{sequence:"Escape";enabled:!!edgeZones.origin;onActivated:{bridge.menuEscape();edgeZones.abort()}}
     // Resize without moving the surfaces until release.
     Item{id:seamLayer;objectName:"seamLayer";anchors.fill:parent;z:9
@@ -3090,7 +3137,7 @@ Rectangle {
         onVisibleChanged:if(!visible){dragging=false;reset()}
         function track(p){
             if(dragging)return
-            if(p.y<topGrab.height){reset();return}
+            if(p.y<topEdge.height){reset();return}
             let px=p.x*dpr,py=p.y*dpr,hit=Math.max(3,Math.round(3*dpr)),best={},list=[]
             for(let s of stageSeams){
                 let d=s.horiz?Math.abs(px-s.pos):Math.abs(py-s.pos),along=s.horiz?py:px
@@ -3162,33 +3209,9 @@ Rectangle {
         }
     }
     Shortcut{sequence:"Escape";enabled:seamLayer.dragging;onActivated:seamLayer.abort()}
-    // Keep tracking the strip while the drawer covers topGrab. Closing it
-    // under a stationary pointer must not trigger a second hover.
-    Item{
-        z:21;width:parent.width;height:topGrab.height
-        HoverHandler{
-            id:stripHover
-            onHoveredChanged:{
-                if(hovered&&topGrab.visible)openDelay.restart()
-                else openDelay.stop()
-            }
-        }
-        Timer{
-            id:openDelay;interval:400
-            onTriggered:if(topGrab.visible&&!topGrab.pressed){
-                openMenu("layout")
-                hoverMenu=menuKind==="layout"
-            }
-        }
-    }
     // Quick layout and source drawer. Overlays only; the content underneath never moves.
     FocusScope{
         id:menuLayer;objectName:"menuLayer";anchors.fill:parent;z:20;visible:menuKind!==""
-        Timer{
-            interval:300
-            running:hoverMenu&&menuKind==="layout"&&!stripHover.hovered&&!panelHover.hovered
-            onTriggered:closeMenu()
-        }
         function within(it){for(let p=it;p;p=p.parent)if(p===menuLayer)return true;return false}
         function focusFirst(){let it=menuLayer.nextItemInFocusChain(true);if(it&&within(it))it.forceActiveFocus(Qt.TabFocusReason);else menuLayer.forceActiveFocus()}
         function cycle(fwd){
@@ -3211,7 +3234,6 @@ Rectangle {
         MouseArea{anchors.fill:parent;acceptedButtons:Qt.AllButtons;onPressed:closeMenu();onWheel:w=>w.accepted=true}
         Rectangle{
             id:layoutPanel;objectName:"layoutPanel";visible:menuKind==="layout"||menuKind==="keep"
-            HoverHandler{id:panelHover}
             x:(parent.width-width)/2;y:10;width:Math.min(parent.width-24,920);height:Math.min(parent.height-20,layoutCol.height+28)
             radius:16;color:dockSurface;border.color:dockBorder;border.width:1
             transformOrigin:Item.Top
@@ -3269,14 +3291,14 @@ Rectangle {
                             T{anchors.centerIn:parent;text:tx("배치");font.pixelSize:14;font.weight:700;color:menuTab==="layout"?accent:buttonInk
                                 Behavior on color { ColorAnimation { duration: app.motionFast } }
                             }
-                            Hit{objectName:"tabLayout";onClicked:{hoverMenu=false;menuTab="layout"}}
+                            Hit{objectName:"tabLayout";onClicked:{menuTab="layout"}}
                         }
                         Item{
                             id:tabSessionBtn;width:parent.tabW;height:parent.height
                             T{anchors.centerIn:parent;text:tx("세션");font.pixelSize:14;font.weight:700;color:menuTab==="session"?accent:buttonInk
                                 Behavior on color { ColorAnimation { duration: app.motionFast } }
                             }
-                            Hit{objectName:"tabSession";onClicked:{hoverMenu=false;menuTab="session"}}
+                            Hit{objectName:"tabSession";onClicked:{menuTab="session"}}
                         }
                         Item{
                             id:tabShareBtn;width:parent.tabW;height:parent.height
@@ -3290,7 +3312,7 @@ Rectangle {
                                     color:lime
                                 }
                             }
-                            Hit{objectName:"tabShare";onClicked:{hoverMenu=false;menuTab="share"}}
+                            Hit{objectName:"tabShare";onClicked:{menuTab="share"}}
                         }
                     }
                 }
@@ -3412,22 +3434,22 @@ Rectangle {
                         Row{width:parent.width;spacing:8
                             T{width:56;height:targetSize;verticalAlignment:Text.AlignVCenter;text:tx("출발");color:muted;font.pixelSize:14}
                             Strip{width:parent.width-64;columns:Math.min(3,cells.length+1)
-                                CellTool{label:tx("로컬");outlined:true;active:!shareFrom;onTap:{hoverMenu=false;shareFrom="";if(shareTo==="local")shareTo=""}}
+                                CellTool{label:tx("로컬");outlined:true;active:!shareFrom;onTap:{shareFrom="";if(shareTo==="local")shareTo=""}}
                                 Repeater{model:menuKind==="layout"?cells:[]
                                     CellTool{label:chipName(modelData.id);outlined:true;accessibilityLabel:tx("공유 출발")+" "+commandName(modelData.id,true)
                                         active:shareFrom===modelData.id;enabled:!!shareRef(modelData.id)
-                                        onTap:{hoverMenu=false;shareFrom=modelData.id;if(shareTo===modelData.id)shareTo=""}}
+                                        onTap:{shareFrom=modelData.id;if(shareTo===modelData.id)shareTo=""}}
                                 }
                             }
                         }
                         Row{width:parent.width;spacing:8
                             T{width:56;height:targetSize;verticalAlignment:Text.AlignVCenter;text:tx("대상");color:muted;font.pixelSize:14}
                             Strip{width:parent.width-64;columns:Math.min(3,cells.length+1)
-                                CellTool{visible:!!shareFrom;label:tx("로컬");outlined:true;active:shareTo==="local";onTap:{hoverMenu=false;shareTo="local"}}
+                                CellTool{visible:!!shareFrom;label:tx("로컬");outlined:true;active:shareTo==="local";onTap:{shareTo="local"}}
                                 Repeater{model:menuKind==="layout"?cells:[]
                                     CellTool{label:chipName(modelData.id);outlined:true;accessibilityLabel:tx("공유 대상")+" "+commandName(modelData.id,true)
                                         active:shareTo===modelData.id;enabled:!!shareRef(modelData.id)&&shareFrom!==modelData.id
-                                        onTap:{hoverMenu=false;shareTo=modelData.id}}
+                                        onTap:{shareTo=modelData.id}}
                                 }
                             }
                         }
@@ -3439,13 +3461,13 @@ Rectangle {
                             onActiveEditorChanged:bridge.sharingPanel(activeEditor||shareText.activeEditor)}
                         Strip{columns:3
                             CellTool{label:tx("텍스트 보내기");primary:enabled;enabled:!!shareTo&&!shareFrom&&shareTo!=="local"&&!!shareText.query
-                                onTap:{hoverMenu=false;if(share("sendText",{text:shareText.query}))shareText.query=""}}
-                            CellTool{label:tx("클립보드 보내기");outlined:true;enabled:!!shareTo&&!shareFrom&&shareTo!=="local";onTap:{hoverMenu=false;share("sendText",{clipboard:true})}}
+                                onTap:{if(share("sendText",{text:shareText.query}))shareText.query=""}}
+                            CellTool{label:tx("클립보드 보내기");outlined:true;enabled:!!shareTo&&!shareFrom&&shareTo!=="local";onTap:{share("sendText",{clipboard:true})}}
                             CellTool{label:shareFrom&&shareTo&&shareTo!=="local"?tx("텍스트 중계"):tx("텍스트 받기");outlined:true;enabled:!!shareFrom&&!!shareTo
-                                onTap:{hoverMenu=false;share("receiveText",{})}}
-                            CellTool{label:tx("파일 보내기");outlined:true;enabled:!!shareTo&&!shareFrom&&shareTo!=="local";onTap:{hoverMenu=false;shareOpen.open()}}
+                                onTap:{share("receiveText",{})}}
+                            CellTool{label:tx("파일 보내기");outlined:true;enabled:!!shareTo&&!shareFrom&&shareTo!=="local";onTap:{shareOpen.open()}}
                             CellTool{label:shareTo==="local"?tx("파일 받기"):tx("파일 중계");outlined:true;enabled:!!shareFrom&&!!shareTo&&!!shareRemote.query.trim()
-                                onTap:{hoverMenu=false;if(shareTo==="local"){saveTarget.mode="share";saveTarget.currentFile=bridge.suggestFile(shareRemote.query.trim());saveTarget.open()}
+                                onTap:{if(shareTo==="local"){saveTarget.mode="share";saveTarget.currentFile=bridge.suggestFile(shareRemote.query.trim());saveTarget.open()}
                                        else share("receive",{paths:[""],remote:shareRemote.query.trim()})}}
                             CellTool{label:tx("전체 전송 취소");outlined:true;enabled:(engineState.sharing||[]).some(j=>j.status==="running"||j.status==="queued")
                                 onTap:{for(let j of (engineState.sharing||[]))if(j.status==="running"||j.status==="queued")call("cancelTransfer",{jobId:j.jobId})}}
@@ -3455,9 +3477,9 @@ Rectangle {
                             Row{width:shareCol.width;spacing:6;objectName:"inbox-"+modelData.jobId
                                 T{width:parent.width-3*88-18;height:targetSize;verticalAlignment:Text.AlignVCenter;elide:Text.ElideMiddle;font.weight:modelData.unread?700:400
                                     text:(modelData.unread?"● ":"")+modelData.route}
-                                CellTool{width:88;label:tx("읽기");onTap:{hoverMenu=false;let r=call("transferText",{jobId:modelData.jobId});if(r.ok)shareText.query=r.text}}
-                                CellTool{width:88;label:tx("복사");onTap:{hoverMenu=false;call("copyReceived",{jobId:modelData.jobId})}}
-                                CellTool{width:88;label:tx("삭제");onTap:{hoverMenu=false;call("deleteReceived",{jobId:modelData.jobId})}}
+                                CellTool{width:88;label:tx("읽기");onTap:{let r=call("transferText",{jobId:modelData.jobId});if(r.ok)shareText.query=r.text}}
+                                CellTool{width:88;label:tx("복사");onTap:{call("copyReceived",{jobId:modelData.jobId})}}
+                                CellTool{width:88;label:tx("삭제");onTap:{call("deleteReceived",{jobId:modelData.jobId})}}
                             }
                         }
                         T{visible:(engineState.sharing||[]).length>0;text:tx("전송 큐");color:muted;font.pixelSize:14;font.weight:650}
@@ -3468,8 +3490,8 @@ Rectangle {
                                     text:modelData.name+" · "+modelData.route+" · "+jobStatus(modelData)+
                                          (modelData.status==="running"&&modelData.bytesTotal?" "+Math.floor(100*modelData.bytesDone/modelData.bytesTotal)+"%":"")+
                                          (modelData.status==="failed"&&modelData.message?" · "+modelData.message:"")}
-                                CellTool{visible:live;width:88;label:tx("취소");onTap:{hoverMenu=false;call("cancelTransfer",{jobId:modelData.jobId})}}
-                                CellTool{visible:!live&&!!modelData.retryable;width:132;label:tx("실패 대상 재시도");onTap:{hoverMenu=false;call("retryGroup",{groupId:modelData.groupId})}}
+                                CellTool{visible:live;width:88;label:tx("취소");onTap:{call("cancelTransfer",{jobId:modelData.jobId})}}
+                                CellTool{visible:!live&&!!modelData.retryable;width:132;label:tx("실패 대상 재시도");onTap:{call("retryGroup",{groupId:modelData.groupId})}}
                             }
                         }
                     }
@@ -3509,7 +3531,7 @@ Rectangle {
         MouseArea{anchors.fill:parent;acceptedButtons:Qt.AllButtons;onWheel:wheel=>wheel.accepted=true}
         T{id:focusAdvice;anchors.left:parent.left;anchors.leftMargin:16;anchors.verticalCenter:parent.verticalCenter
             width:parent.width-focusDetails.width-44;wrapMode:Text.Wrap
-            text:tx("상대 입력을 시작하지 못했습니다. Moonlight 창을 클릭해 앞으로 가져온 뒤 입력 시작을 다시 누르세요.")
+            text:tx("상대 입력을 시작하지 못했습니다. Selene 창을 클릭해 앞으로 가져온 뒤 입력 시작을 다시 누르세요.")
             Accessible.role:Accessible.StaticText;Accessible.name:text
         }
         Btn{id:focusDetails;anchors.right:parent.right;anchors.rightMargin:12;anchors.verticalCenter:parent.verticalCenter

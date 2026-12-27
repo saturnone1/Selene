@@ -539,8 +539,10 @@ class Bridge(QObject):
                 down = ev.type() == QEvent.KeyPress
                 if down:
                     self.held.add(code)
-                else:
+                elif code in self.held:
                     self.held.discard(code)
+                else:
+                    return True  # pressed before the input started, e.g. Enter that closed the menu
                 self.input(json.dumps(dict(kind="key", code=code, down=down)))
                 if self.one_chord and not self.held:
                     self.unlock()
@@ -689,10 +691,12 @@ def run():
         args.profile = str(Path(temporary.name) / "stream.json")
     QtWebEngineQuick.initialize()
     app = QGuiApplication([sys.argv[0]])
+    # The application name selects the storage folders, so it keeps its old value. Only the display name is shown.
     app.setApplicationName("Moonlight")
+    app.setApplicationDisplayName("Selene")
     QFontDatabase.addApplicationFont(str(root / "assets/font.ttf"))
     view = QQuickView()
-    view.setTitle("Moonlight")
+    view.setTitle("Selene")
     view.setResizeMode(QQuickView.SizeRootObjectToView)
     bridge = Bridge(view, args)
     if not bridge.icon.isNull():
