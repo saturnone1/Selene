@@ -88,6 +88,7 @@ struct Engine {
     background_controller: String,
     /// Reads pads from the first moment the setting is on until shutdown.
     pads: Option<ml::pads::Hub>,
+    clipboard: Option<ml::clipboard::Exchange>,
     mode: String,
 }
 impl Engine {
@@ -95,6 +96,9 @@ impl Engine {
         self.mouse.take();
         self.system.take();
         self.touch = Default::default();
+        if let Some(clipboard) = &self.clipboard {
+            clipboard.deactivate();
+        }
         let id = if self.background_controller.is_empty() {
             &self.active
         } else {
@@ -210,6 +214,7 @@ impl Engine {
             }
         }
         self.doc = doc;
+        self.share_clipboard();
         let user_mappings = ml::mappings::doc_mappings(&self.doc);
         if self.pads.is_none()
             && (self.doc["controllerInput"] != false || self.doc["forceGamepad"] == true)
@@ -226,6 +231,34 @@ impl Engine {
                 json!({"id":id,"error":error})
             })
             .collect()
+    }
+    /// Follow the setting, which is on by default as in the old client.
+    fn share_clipboard(&mut self) {
+        let wanted = self.doc["clipboardSync"] != false;
+        if wanted == self.clipboard.is_some() {
+            return;
+        }
+        self.clipboard = wanted.then(|| {
+            ml::clipboard::Exchange::start(ml::clipboard::sequence, ml::clipboard::Desktop)
+        });
+        self.enter_clipboard();
+    }
+    fn enter_clipboard(&self) {
+        let Some(clipboard) = &self.clipboard else {
+            return;
+        };
+        let Some(surface) = self.sessions.get(&self.active).map(|s| &s.p.surface) else {
+            return;
+        };
+        let endpoint = surface.endpoint.lock().unwrap().clone();
+        if let Some(endpoint) = endpoint
+            && !surface.clipboard_unsupported.load(Acquire)
+        {
+            clipboard.activate(ml::clipboard::Target {
+                surface: surface.clone(),
+                host: Box::new(control::ClipboardChannel::new(endpoint)),
+            });
+        }
     }
     fn connect(&mut self, id: &str, restart: bool) -> R<()> {
         let p = self.doc["panes"]
@@ -384,7 +417,7 @@ impl Engine {
  let recoveries = f.recovery_requests.load(Acquire);
  let warning = self.doc["connectionWarnings"] != false && !p.finished()
      && recent_recovery(recoveries, f.last_recovery.lock().unwrap().map(|t|t.elapsed()));
- json!({"id":id,"slot":s.slot,"generation":p.generation,"address":p.address.to_string(),"status":*f.status.lock().unwrap(),"ready":f.interactive(),"finished":p.finished(),"frames":f.presented.load(Acquire),"audio":f.played.load(Acquire),"decoder":f.decoder_name(),"muted":f.muted.load(Acquire),"appId":f.launched_app.load(Acquire),"app":f.app_title.get(),"width":f.settings.width,"height":f.settings.height,"overlay":f.settings.overlay,"fps":f.settings.fps,"vsync":f.settings.vsync,"framePacing":f.settings.frame_pacing,"pacedFrames":f.paced_frames.load(Acquire),"compositorFlushes":f.compositor_flushes.load(Acquire),"recoveries":recoveries,"qualityWarning":warning,"stretch":f.settings.stretch,"retry":s.retry.is_some()})
+ json!({"id":id,"slot":s.slot,"generation":p.generation,"address":p.address.to_string(),"status":*f.status.lock().unwrap(),"ready":f.interactive(),"finished":p.finished(),"frames":f.presented.load(Acquire),"audio":f.played.load(Acquire),"decoder":f.decoder_name(),"muted":f.muted.load(Acquire),"appId":f.launched_app.load(Acquire),"app":f.app_title.get(),"width":f.settings.width,"height":f.settings.height,"overlay":f.settings.overlay,"fps":f.settings.fps,"vsync":f.settings.vsync,"framePacing":f.settings.frame_pacing,"pacedFrames":f.paced_frames.load(Acquire),"compositorFlushes":f.compositor_flushes.load(Acquire),"recoveries":recoveries,"qualityWarning":warning,"stretch":f.settings.stretch,"retry":s.retry.is_some(),"clipboardUnsupported":f.clipboard_unsupported.load(Acquire)})
  }).collect();
         let releasing = self.releasing();
         let gamepads: Vec<V> = self
@@ -426,7 +459,7 @@ impl Engine {
             "error": cap.error
         });
         Ok(
-            json!({"hardwareProbe":self.probe_state,"rawMouse":self.mouse.is_some(),"rawMouseEvents":self.mouse.as_ref().map_or(0, |m| m.count()),"systemCapture":self.system.is_some(),"backgroundController":self.background_controller,"gamepads":gamepads,"mappingCapture":mapping_capture,"transfer":self.transfer_state,"release":self.last_release,"releasing":releasing,"selected":self.selected,"active":self.active,"pair":self.pair,"sessions":sessions,"mode":self.mode}),
+            json!({"hardwareProbe":self.probe_state,"rawMouse":self.mouse.is_some(),"rawMouseEvents":self.mouse.as_ref().map_or(0, |m| m.count()),"systemCapture":self.system.is_some(),"backgroundController":self.background_controller,"gamepads":gamepads,"mappingCapture":mapping_capture,"transfer":self.transfer_state,"release":self.last_release,"releasing":releasing,"selected":self.selected,"active":self.active,"pair":self.pair,"sessions":sessions,"mode":self.mode,"clipboardFailures":self.clipboard.as_ref().map_or(0, |c| c.failures())}),
         )
     }
     fn event(&mut self, id: &str, r: &V) -> R<()> {
@@ -503,7 +536,11 @@ impl Engine {
                 if !(1..=255).contains(&k) {
                     return Err("Invalid VK".into());
                 }
-                Input::Key(k as u16, down()?)
+                let down = down()?;
+                if self.clipboard.as_ref().is_some_and(|c| c.key(k as u16, down)) {
+                    return Ok(());
+                }
+                Input::Key(k as u16, down)
             }
             "button" => {
                 let mut k = number(r, "code")?;
@@ -989,6 +1026,7 @@ fn dispatch(r: V) -> R<V> {
                 e.mouse = mouse;
             }
             e.active = id.into();
+            e.enter_clipboard();
             return Ok(
                 json!({"rawMouse":e.mouse.is_some(),"systemCapture":e.system.is_some(),"active":id,"generation":e.sessions[id].p.generation,"address":e.sessions[id].p.address.to_string()}),
             );
