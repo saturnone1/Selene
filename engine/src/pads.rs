@@ -686,10 +686,7 @@ impl Backend for Sdl {
     fn poll_capture(&mut self) -> Option<CaptureState> {
         let session = self.capture.as_mut()?;
         unsafe {
-            let mut message = std::mem::zeroed();
-            while PeekMessageW(&mut message, std::ptr::null_mut(), 0, 0, 1) != 0 {
-                DispatchMessageW(&message);
-            }
+            crate::platform::pump_pad_messages();
             (self.api.SDL_UpdateJoysticks)();
             (self.api.SDL_FlushEvents)(0, 0xffff);
         }
