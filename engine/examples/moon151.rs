@@ -215,10 +215,13 @@ impl Engine {
         }
         self.doc = doc;
         self.share_clipboard();
+        let user_mappings = ml::mappings::doc_mappings(&self.doc);
         if self.pads.is_none()
             && (self.doc["controllerInput"] != false || self.doc["forceGamepad"] == true)
         {
-            self.pads = Some(ml::pads::Hub::start());
+            self.pads = Some(ml::pads::Hub::start_with_mappings(user_mappings));
+        } else if let Some(pads) = &self.pads {
+            pads.set_mappings(user_mappings);
         }
         self.audio();
         restart
@@ -419,10 +422,18 @@ impl Engine {
                 p.list()
                     .into_iter()
                     .map(|g| {
+                        let bindings = ml::mappings::Mapping::parse(&g.mapping)
+                            .map(|m| json!(m.bindings))
+                            .unwrap_or_else(|_| json!({}));
                         json!({
                             "id": g.id,
+                            "guid": g.guid,
                             "name": g.name,
                             "kind": g.kind,
+                            "mapped": g.mapped,
+                            "mapping": g.mapping,
+                            "bindings": bindings,
+                            "custom": g.custom,
                             "battery": g.battery,
                             "slot": g.slot
                         })
@@ -430,8 +441,20 @@ impl Engine {
                     .collect()
             })
             .unwrap_or_default();
+        let cap = self
+            .pads
+            .as_ref()
+            .map(|p| p.capture_state())
+            .unwrap_or_default();
+        let mapping_capture = json!({
+            "status": cap.status,
+            "id": cap.id,
+            "control": cap.control,
+            "token": cap.token,
+            "error": cap.error
+        });
         Ok(
-            json!({"hardwareProbe":self.probe_state,"rawMouse":self.mouse.is_some(),"rawMouseEvents":self.mouse.as_ref().map_or(0, |m| m.count()),"systemCapture":self.system.is_some(),"backgroundController":self.background_controller,"gamepads":gamepads,"transfer":self.transfer_state,"release":self.last_release,"releasing":releasing,"selected":self.selected,"active":self.active,"pair":self.pair,"sessions":sessions,"mode":self.mode,"keepAwake":awake,"clipboardFailures":self.clipboard.as_ref().map_or(0, |c| c.failures())}),
+            json!({"hardwareProbe":self.probe_state,"rawMouse":self.mouse.is_some(),"rawMouseEvents":self.mouse.as_ref().map_or(0, |m| m.count()),"systemCapture":self.system.is_some(),"backgroundController":self.background_controller,"gamepads":gamepads,"mappingCapture":mapping_capture,"transfer":self.transfer_state,"release":self.last_release,"releasing":releasing,"selected":self.selected,"active":self.active,"pair":self.pair,"sessions":sessions,"mode":self.mode,"keepAwake":awake,"clipboardFailures":self.clipboard.as_ref().map_or(0, |c| c.failures())}),
         )
     }
     fn event(&mut self, id: &str, r: &V) -> R<()> {
@@ -1044,6 +1067,103 @@ fn dispatch(r: V) -> R<V> {
                 pads.aim(target, options);
             }
             return Ok(json!({"forwarding":target.is_some()}));
+        }
+        "gamepadCaptureStart" => {
+            let pad_id = r["id"]
+                .as_u64()
+                .and_then(|v| u32::try_from(v).ok())
+                .ok_or("Missing gamepad id")?;
+            let control = string(&r, "control")?.to_string();
+            if !ml::mappings::is_known_control(&control) {
+                return Err("Unknown gamepad control".into());
+            }
+            e.release();
+            if e.pads.is_none() {
+                e.pads = Some(ml::pads::Hub::start_with_mappings(
+                    ml::mappings::doc_mappings(&e.doc),
+                ));
+            }
+            if let Some(pads) = &e.pads {
+                pads.start_capture(pad_id, control);
+            }
+            return Ok(json!({"started": true}));
+        }
+        "gamepadCaptureCancel" => {
+            if let Some(pads) = &e.pads {
+                pads.cancel_capture();
+            }
+            return Ok(json!({"cancelled": true}));
+        }
+        "gamepadMappingFormat" => {
+            let guid = string(&r, "guid")?.trim().to_ascii_lowercase();
+            if !ml::mappings::valid_guid(&guid) {
+                return Err("Invalid gamepad GUID".into());
+            }
+            let name = ml::mappings::sanitize_name(r["name"].as_str().unwrap_or("Gamepad"));
+            let obj = r["bindings"]
+                .as_object()
+                .ok_or("Missing bindings object")?;
+            let mut bindings = std::collections::BTreeMap::new();
+            for (k, v) in obj {
+                let Some(tok) = v.as_str().map(str::trim).filter(|s| !s.is_empty()) else {
+                    continue;
+                };
+                if !ml::mappings::is_known_control(k) || !ml::mappings::valid_token(tok) {
+                    return Err(format!("Invalid binding {k}:{tok}"));
+                }
+                bindings.insert(k.clone(), tok.to_string());
+            }
+            if bindings.is_empty() {
+                return Err("At least one button or axis binding is required".into());
+            }
+            let m = ml::mappings::Mapping {
+                guid: guid.clone(),
+                name,
+                bindings,
+                extra: vec![],
+            };
+            return Ok(json!({"guid": guid, "mapping": m.to_sdl_string()}));
+        }
+        "gamepadMappingParse" => {
+            let text = string(&r, "text")?;
+            let parsed = ml::mappings::parse_database(text)?;
+            return Ok(json!({"mappings": parsed, "count": parsed.len()}));
+        }
+        "gamepadMappingImportFile" => {
+            let path = PathBuf::from(string(&r, "path")?.trim());
+            let meta = std::fs::metadata(&path).map_err(|e| e.to_string())?;
+            if meta.len() > 4 * 1024 * 1024 {
+                return Err("Mapping file exceeds 4 MiB limit".into());
+            }
+            let text = std::fs::read_to_string(&path).map_err(|e| e.to_string())?;
+            let parsed = ml::mappings::parse_database(&text)?;
+            return Ok(json!({"mappings": parsed, "count": parsed.len()}));
+        }
+        "gamepadMappingExportFile" => {
+            let path = PathBuf::from(string(&r, "path")?.trim());
+            if path.as_os_str().is_empty() {
+                return Err("Enter a file path to export".into());
+            }
+            let obj = r["mappings"]
+                .as_object()
+                .ok_or("Missing mappings to export")?;
+            let mut map = std::collections::BTreeMap::new();
+            for (k, v) in obj {
+                let line = v.as_str().ok_or("Invalid mapping entry")?;
+                let parsed = ml::mappings::Mapping::parse(line)?;
+                map.insert(k.to_ascii_lowercase(), parsed.to_sdl_string());
+            }
+            if map.is_empty() {
+                return Err("No mappings to export".into());
+            }
+            if let Some(parent) = path.parent()
+                && !parent.as_os_str().is_empty()
+            {
+                std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+            }
+            let out = ml::mappings::format_database(&map);
+            std::fs::write(&path, out).map_err(|e| e.to_string())?;
+            return Ok(json!({"count": map.len()}));
         }
         "mute" => {
             if !e.sessions.contains_key(id) {

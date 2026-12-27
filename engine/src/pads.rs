@@ -4,12 +4,13 @@
 //! SDL3.dll the thread reads XInput itself. Pads are opened only while a pane receives them.
 use crate::{
     gamepad::*,
+    mappings,
     playback::Surface,
-    sdl::{Api, Gamepad},
+    sdl::{Api, Gamepad, Guid, Joystick},
 };
 use std::{
     collections::BTreeMap,
-    ffi::{CStr, c_int},
+    ffi::{CStr, CString, c_char, c_int},
     sync::{
         Arc, Mutex,
         atomic::{AtomicBool, AtomicU32, Ordering},
@@ -41,16 +42,46 @@ pub fn connected_mask() -> u16 {
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Listed {
     pub id: u32,
+    pub guid: String,
     pub name: String,
     pub kind: u8,
+    pub mapped: bool,
+    pub mapping: String,
+    pub custom: bool,
     pub battery: Option<u8>,
     /// Controller number on the host while the pad is in use.
     pub slot: Option<usize>,
+}
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct CaptureState {
+    pub status: String,
+    pub id: u32,
+    pub control: String,
+    pub token: String,
+    pub error: String,
+}
+impl Default for CaptureState {
+    fn default() -> Self {
+        Self {
+            status: "idle".into(),
+            id: 0,
+            control: String::new(),
+            token: String::new(),
+            error: String::new(),
+        }
+    }
+}
+enum CaptureCommand {
+    Start { id: u32, control: String },
+    Cancel,
 }
 #[derive(Default)]
 struct Shared {
     router: Mutex<Router>,
     list: Mutex<Vec<Listed>>,
+    pending_mappings: Mutex<Option<BTreeMap<String, String>>>,
+    capture_cmd: Mutex<Option<CaptureCommand>>,
+    capture_state: Mutex<CaptureState>,
     stop: AtomicBool,
 }
 pub struct Hub {
@@ -59,8 +90,14 @@ pub struct Hub {
 }
 impl Hub {
     pub fn start() -> Self {
+        Self::start_with_mappings(BTreeMap::new())
+    }
+    pub fn start_with_mappings(initial_mappings: BTreeMap<String, String>) -> Self {
         PRESENT.store(SEARCHING, Ordering::Release);
         let shared = Arc::new(Shared::default());
+        if !initial_mappings.is_empty() {
+            *shared.pending_mappings.lock().unwrap() = Some(initial_mappings);
+        }
         let state = shared.clone();
         let thread = thread::spawn(move || {
             // SDL has one global state, so a second hub waits until the first has quit.
@@ -80,6 +117,37 @@ impl Hub {
         if let Some(thread) = &self.thread {
             thread.thread().unpark();
         }
+    }
+    /// Replace custom user mappings (GUID -> SDL mapping line) and reload immediately.
+    pub fn set_mappings(&self, mappings: BTreeMap<String, String>) {
+        *self.shared.pending_mappings.lock().unwrap() = Some(mappings);
+        if let Some(thread) = &self.thread {
+            thread.thread().unpark();
+        }
+    }
+    /// Begin capturing one physical button, hat, or axis press on `id` for `control`.
+    pub fn start_capture(&self, id: u32, control: String) {
+        *self.shared.capture_state.lock().unwrap() = CaptureState {
+            status: "waiting".into(),
+            id,
+            control: control.clone(),
+            token: String::new(),
+            error: String::new(),
+        };
+        *self.shared.capture_cmd.lock().unwrap() = Some(CaptureCommand::Start { id, control });
+        if let Some(thread) = &self.thread {
+            thread.thread().unpark();
+        }
+    }
+    pub fn cancel_capture(&self) {
+        *self.shared.capture_cmd.lock().unwrap() = Some(CaptureCommand::Cancel);
+        *self.shared.capture_state.lock().unwrap() = CaptureState::default();
+        if let Some(thread) = &self.thread {
+            thread.thread().unpark();
+        }
+    }
+    pub fn capture_state(&self) -> CaptureState {
+        self.shared.capture_state.lock().unwrap().clone()
     }
     pub fn list(&self) -> Vec<Listed> {
         self.shared.list.lock().unwrap().clone()
@@ -102,12 +170,58 @@ trait Backend {
     /// Stop everything the host asked for.
     fn calm(&mut self, id: u32);
     fn set_player_index(&mut self, _id: u32, _slot: Option<usize>) {}
+    fn reload_mappings(&mut self, _mappings: &BTreeMap<String, String>) {}
+    fn start_capture(&mut self, _id: u32, _control: &str) -> Result<(), String> {
+        Err("Gamepad mapping requires SDL3".into())
+    }
+    fn cancel_capture(&mut self) {}
+    fn poll_capture(&mut self) -> Option<CaptureState> {
+        None
+    }
 }
 fn run(shared: &Shared, backend: &mut dyn Backend) {
+    let mut capturing = false;
     while !shared.stop.load(Ordering::Acquire) {
+        if let Some(map) = shared.pending_mappings.lock().unwrap().take() {
+            backend.reload_mappings(&map);
+        }
+        if let Some(cmd) = shared.capture_cmd.lock().unwrap().take() {
+            match cmd {
+                CaptureCommand::Start { id, control } => {
+                    match backend.start_capture(id, &control) {
+                        Ok(()) => {
+                            capturing = true;
+                        }
+                        Err(error) => {
+                            capturing = false;
+                            *shared.capture_state.lock().unwrap() = CaptureState {
+                                status: "error".into(),
+                                id,
+                                control,
+                                token: String::new(),
+                                error,
+                            };
+                        }
+                    }
+                }
+                CaptureCommand::Cancel => {
+                    backend.cancel_capture();
+                    capturing = false;
+                }
+            }
+        }
+        if capturing {
+            if let Some(done) = backend.poll_capture() {
+                capturing = false;
+                *shared.capture_state.lock().unwrap() = done;
+            }
+            thread::sleep(Duration::from_millis(4));
+            continue;
+        }
         let wanted = shared.router.lock().unwrap().target().cloned();
         let (mut list, pads) = backend.poll(wanted.is_some());
-        PRESENT.store((1u32 << list.len().min(SLOTS)) - 1, Ordering::Release);
+        let mapped_count = list.iter().filter(|p| p.mapped).count();
+        PRESENT.store((1u32 << mapped_count.min(SLOTS)) - 1, Ordering::Release);
         let (quiet, asked) = {
             let mut router = shared.router.lock().unwrap();
             // The pane can change while the pads were read. Such a reading belongs to nobody.
@@ -133,6 +247,7 @@ fn run(shared: &Shared, backend: &mut dyn Backend) {
             thread::park_timeout(Duration::from_millis(100));
         }
     }
+    backend.cancel_capture();
     let quiet = shared.router.lock().unwrap().requests().0;
     quiet.into_iter().for_each(|id| backend.calm(id));
 }
@@ -157,9 +272,21 @@ struct Opened {
     battery: Option<(u8, u8)>,
     checked: Instant,
 }
+struct CaptureSession {
+    id: u32,
+    control: String,
+    js: *mut Joystick,
+    started: Instant,
+    base_buttons: Vec<bool>,
+    base_axes: Vec<i16>,
+    axis_initialized: Vec<bool>,
+    base_hats: Vec<u8>,
+}
 struct Sdl {
     api: Api,
     opened: BTreeMap<u32, Opened>,
+    user_mappings: BTreeMap<String, String>,
+    capture: Option<CaptureSession>,
 }
 impl Sdl {
     fn open() -> Option<Self> {
@@ -184,7 +311,37 @@ impl Sdl {
             (api.SDL_SetGamepadEventsEnabled)(false);
             (api.SDL_SetJoystickEventsEnabled)(false);
         }
-        Some(Self { api, opened: BTreeMap::new() })
+        Some(Self { api, opened: BTreeMap::new(), user_mappings: BTreeMap::new(), capture: None })
+    }
+    fn joystick_ids(&self) -> Vec<u32> {
+        unsafe {
+            let mut count = 0;
+            let list = (self.api.SDL_GetJoysticks)(&mut count);
+            if list.is_null() {
+                return vec![];
+            }
+            let ids = std::slice::from_raw_parts(list, count.max(0) as usize).to_vec();
+            (self.api.SDL_free)(list.cast());
+            ids
+        }
+    }
+    fn guid_string(&self, guid: Guid) -> String {
+        let mut buf = [0 as c_char; 64];
+        unsafe {
+            (self.api.SDL_GUIDToString)(guid, buf.as_mut_ptr(), buf.len() as c_int);
+            CStr::from_ptr(buf.as_ptr()).to_string_lossy().to_ascii_lowercase()
+        }
+    }
+    fn mapping_for_guid(&self, guid: Guid) -> String {
+        unsafe {
+            let ptr = (self.api.SDL_GetGamepadMappingForGUID)(guid);
+            if ptr.is_null() {
+                return String::new();
+            }
+            let text = CStr::from_ptr(ptr).to_string_lossy().into_owned();
+            (self.api.SDL_free)(ptr.cast());
+            text
+        }
     }
     fn ids(&self) -> Vec<u32> {
         unsafe {
@@ -331,6 +488,7 @@ impl Backend for Sdl {
             // Nobody reads SDL's own event queue.
             (self.api.SDL_FlushEvents)(0, 0xffff);
         }
+        let all_ids = self.joystick_ids();
         let ids = self.ids();
         for id in self.opened.keys().copied().collect::<Vec<_>>() {
             let gone = !ids.contains(&id) || !unsafe { (self.api.SDL_GamepadConnected)(self.opened[&id].pad) };
@@ -356,12 +514,29 @@ impl Backend for Sdl {
                 (o.battery, o.checked) = (battery, Instant::now());
             }
         }
-        let list = ids.iter().map(|id| unsafe {
-            let name = (self.api.SDL_GetGamepadNameForID)(*id);
+        let list = all_ids.iter().map(|id| unsafe {
+            let mapped = (self.api.SDL_IsGamepad)(*id);
+            let raw_guid = (self.api.SDL_GetJoystickGUIDForID)(*id);
+            let guid = self.guid_string(raw_guid);
+            let name_ptr = if mapped {
+                (self.api.SDL_GetGamepadNameForID)(*id)
+            } else {
+                (self.api.SDL_GetJoystickNameForID)(*id)
+            };
+            let name = if name_ptr.is_null() {
+                String::new()
+            } else {
+                CStr::from_ptr(name_ptr).to_string_lossy().into_owned()
+            };
+            let mapping = self.user_mappings.get(&guid).cloned().unwrap_or_else(|| self.mapping_for_guid(raw_guid));
             Listed {
                 id: *id,
-                name: if name.is_null() { String::new() } else { CStr::from_ptr(name).to_string_lossy().into_owned() },
-                kind: kind((self.api.SDL_GetGamepadTypeForID)(*id)),
+                custom: self.user_mappings.contains_key(&guid),
+                guid,
+                name,
+                kind: if mapped { kind((self.api.SDL_GetGamepadTypeForID)(*id)) } else { 0 },
+                mapped,
+                mapping,
                 battery: self.opened.get(id).and_then(|o| o.battery).map(|b| b.1).filter(|p| *p <= 100),
                 slot: None,
             }
@@ -434,9 +609,175 @@ impl Backend for Sdl {
             o.player_index = Some(index);
         }
     }
+    fn reload_mappings(&mut self, user: &BTreeMap<String, String>) {
+        for id in self.opened.keys().copied().collect::<Vec<_>>() {
+            self.close(id);
+        }
+        unsafe {
+            (self.api.SDL_ReloadGamepadMappings)();
+            let data = (self.api.SDL_IOFromConstMem)(MAPPINGS.as_ptr().cast(), MAPPINGS.len());
+            (self.api.SDL_AddGamepadMappingsFromIO)(data, true);
+            for line in user.values() {
+                if let Ok(cstr) = CString::new(line.as_str()) {
+                    (self.api.SDL_AddGamepadMapping)(cstr.as_ptr());
+                }
+            }
+            (self.api.SDL_UpdateGamepads)();
+        }
+        self.user_mappings = user.clone();
+    }
+    fn start_capture(&mut self, id: u32, control: &str) -> Result<(), String> {
+        self.cancel_capture();
+        if !mappings::is_known_control(control) {
+            return Err(format!("Unknown control: {control}"));
+        }
+        for open_id in self.opened.keys().copied().collect::<Vec<_>>() {
+            self.close(open_id);
+        }
+        unsafe {
+            (self.api.SDL_UpdateJoysticks)();
+            let js = (self.api.SDL_OpenJoystick)(id);
+            if js.is_null() {
+                return Err("Could not open selected gamepad".into());
+            }
+            (self.api.SDL_UpdateJoysticks)();
+            let nb = (self.api.SDL_GetNumJoystickButtons)(js).max(0) as usize;
+            let na = (self.api.SDL_GetNumJoystickAxes)(js).max(0) as usize;
+            let nh = (self.api.SDL_GetNumJoystickHats)(js).max(0) as usize;
+            let base_buttons = (0..nb).map(|i| (self.api.SDL_GetJoystickButton)(js, i as c_int)).collect();
+            let mut base_axes = Vec::with_capacity(na);
+            let mut axis_initialized = Vec::with_capacity(na);
+            for i in 0..na {
+                let mut init = 0i16;
+                if (self.api.SDL_GetJoystickAxisInitialState)(js, i as c_int, &mut init) {
+                    base_axes.push(init);
+                    axis_initialized.push(true);
+                } else {
+                    base_axes.push((self.api.SDL_GetJoystickAxis)(js, i as c_int));
+                    axis_initialized.push(false);
+                }
+            }
+            let base_hats = (0..nh).map(|i| (self.api.SDL_GetJoystickHat)(js, i as c_int)).collect();
+            self.capture = Some(CaptureSession {
+                id,
+                control: control.into(),
+                js,
+                started: Instant::now(),
+                base_buttons,
+                base_axes,
+                axis_initialized,
+                base_hats,
+            });
+        }
+        Ok(())
+    }
+    fn cancel_capture(&mut self) {
+        if let Some(session) = self.capture.take() {
+            unsafe { (self.api.SDL_CloseJoystick)(session.js) };
+        }
+    }
+    fn poll_capture(&mut self) -> Option<CaptureState> {
+        let session = self.capture.as_mut()?;
+        unsafe {
+            let mut message = std::mem::zeroed();
+            while PeekMessageW(&mut message, std::ptr::null_mut(), 0, 0, 1) != 0 {
+                DispatchMessageW(&message);
+            }
+            (self.api.SDL_UpdateJoysticks)();
+            (self.api.SDL_FlushEvents)(0, 0xffff);
+        }
+        let mut found = None;
+        unsafe {
+            for (i, &was_down) in session.base_buttons.iter().enumerate() {
+                let down = (self.api.SDL_GetJoystickButton)(session.js, i as c_int);
+                if down && !was_down {
+                    found = Some(format!("b{i}"));
+                    break;
+                }
+            }
+            if found.is_none() {
+                for (i, &was_hat) in session.base_hats.iter().enumerate() {
+                    let hat = (self.api.SDL_GetJoystickHat)(session.js, i as c_int);
+                    if hat != was_hat && hat != 0 {
+                        if let Some(dir) = [1u8, 2, 4, 8].into_iter().find(|d| hat & d != 0) {
+                            found = Some(format!("h{i}.{dir}"));
+                            break;
+                        }
+                    }
+                }
+            }
+            if found.is_none() {
+                let mut best: Option<(usize, i32, i16, i16)> = None;
+                for i in 0..session.base_axes.len() {
+                    let now = (self.api.SDL_GetJoystickAxis)(session.js, i as c_int);
+                    if !session.axis_initialized[i] {
+                        let mut init = 0i16;
+                        if (self.api.SDL_GetJoystickAxisInitialState)(session.js, i as c_int, &mut init) {
+                            session.axis_initialized[i] = true;
+                            // Triggers report 0 before the first HID report, then snap to resting -32768.
+                            if session.base_axes[i] == 0 && init == i16::MIN && now == i16::MIN {
+                                session.base_axes[i] = i16::MIN;
+                            }
+                        }
+                    }
+                    let base = session.base_axes[i];
+                    let delta = i32::from(now) - i32::from(base);
+                    if delta.abs() > 16384 && best.is_none_or(|(_, d, _, _)| delta.abs() > d) {
+                        best = Some((i, delta.abs(), base, now));
+                    }
+                }
+                if let Some((i, _, base, now)) = best {
+                    let token = match session.control.as_str() {
+                        "leftx" | "lefty" | "rightx" | "righty" => format!("a{i}"),
+                        "lefttrigger" | "righttrigger" => {
+                            if base < -16000 {
+                                format!("a{i}")
+                            } else if now > base {
+                                format!("+a{i}")
+                            } else {
+                                format!("-a{i}")
+                            }
+                        }
+                        _ => {
+                            if now > base {
+                                format!("+a{i}")
+                            } else {
+                                format!("-a{i}")
+                            }
+                        }
+                    };
+                    found = Some(token);
+                }
+            }
+        }
+        if let Some(token) = found {
+            let s = self.capture.take().unwrap();
+            unsafe { (self.api.SDL_CloseJoystick)(s.js) };
+            return Some(CaptureState {
+                status: "captured".into(),
+                id: s.id,
+                control: s.control,
+                token,
+                error: String::new(),
+            });
+        }
+        if session.started.elapsed() >= Duration::from_secs(10) {
+            let s = self.capture.take().unwrap();
+            unsafe { (self.api.SDL_CloseJoystick)(s.js) };
+            return Some(CaptureState {
+                status: "timeout".into(),
+                id: s.id,
+                control: s.control,
+                token: String::new(),
+                error: "Timed out waiting for controller input".into(),
+            });
+        }
+        None
+    }
 }
 impl Drop for Sdl {
     fn drop(&mut self) {
+        self.cancel_capture();
         for id in self.opened.keys().copied().collect::<Vec<_>>() {
             self.close(id);
         }
@@ -474,7 +815,14 @@ impl Backend for XInput {
             *found = state.is_some();
             let Some(state) = state else { continue };
             let id = slot + 1;
-            list.push(Listed { id, name: format!("Xbox {id}"), kind: XBOX, ..Default::default() });
+            list.push(Listed {
+                id,
+                guid: "xinput".into(),
+                name: format!("Xbox {id}"),
+                kind: XBOX,
+                mapped: true,
+                ..Default::default()
+            });
             if open {
                 let info = Info { kind: XBOX, capabilities: ANALOG_TRIGGERS | RUMBLE, buttons: 0xf3ff };
                 pads.push(Reading { id, info, state, ..Default::default() });
