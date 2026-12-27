@@ -169,6 +169,7 @@ pub fn label(text: &str) -> &str {
         "Video fit" => "영상 크기",
         "contain" => "비율 유지",
         "stretch" => "늘이기",
+        "cover" => "꽉 채우기(가장자리 잘림)",
         "Select preset" => "프리셋 선택",
         "Show selected streaming app in Discord Rich Presence" => {
             "Discord에 선택한 스트리밍 앱 표시"
