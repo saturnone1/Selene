@@ -9,7 +9,7 @@ import sys
 
 from PySide6.QtCore import QLocale
 
-from . import qt_clipboard as clipboard
+from . import keymap, qt_clipboard as clipboard
 
 __all__ = ["data_dir", "load_engine", "text_scale", "motion_off", "ui_language", "capture_target",
            "foreground", "virtual_key", "lock_file", "clipboard"]
@@ -50,7 +50,7 @@ def foreground():
 
 
 def virtual_key(event):
-    return 0
+    return keymap.translate(int(event.key()), int(event.nativeScanCode()), int(event.nativeVirtualKey()))
 
 
 def lock_file(file):
