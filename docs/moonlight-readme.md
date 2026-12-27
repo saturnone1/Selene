@@ -69,8 +69,8 @@ The x64 workspace client needs the FFmpeg 9.1 runtime listed in
 `swscale-10` and `dav1d` DLLs exactly as shipped in moonlight-qt-deps `v27`
 (`Windows-x64.zip`, SHA-256 `7ddf7857275f602fe342854a5ef458d0bddbca7a6dc409d266475149dff2ef59`),
 and the static LGPL `ffmpeg.exe` plus `LICENSE.txt` from FFmpeg-Builds release
-`autobuild-2026-12-25-12-42` (`ffmpeg-n9.1-60-g6e8d120833-win64-lgpl-9.1.zip`,
-SHA-256 `d5e00fd4e4ff56d89d58b8b211c54a3dd675a8b1214c50efbdce97b55036610c`, listed in that
+`autobuild-2026-11-30-12-45` (`ffmpeg-n9.1-7-gb19b76de55-win64-lgpl-9.1.zip`,
+SHA-256 `b6542fbb6d391bab3c52f77210e2403b3804b90241c3099f8497d8f4ca772536`, listed in that
 release's `checksums.sha256`). moonlight-qt-deps does not ship `ffmpeg.exe`. Keep
 the files together. Supply this directory to
 `Build.ps1 -FFmpegDir <directory>` (default `engine/bin`). Staging and
