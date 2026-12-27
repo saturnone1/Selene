@@ -560,8 +560,10 @@ class Bridge(QObject):
                 down = ev.type() == QEvent.KeyPress
                 if down:
                     self.held.add(code)
-                else:
+                elif code in self.held:
                     self.held.discard(code)
+                else:
+                    return True  # pressed before the input started, e.g. Enter that closed the menu
                 self.input(json.dumps(dict(kind="key", code=code, down=down)))
                 if self.one_chord and not self.held:
                     self.unlock()
