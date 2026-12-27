@@ -113,6 +113,23 @@ pub fn notify_window(window: usize) -> bool {
     unsafe { PostMessageW(window as _, WM_APP + 182, 0, 0) != 0 }
 }
 
+/// Whether Windows client-area animations are enabled.
+pub fn animations_enabled() -> bool {
+    use windows_sys::Win32::UI::WindowsAndMessaging::{
+        SPI_GETCLIENTAREAANIMATION, SystemParametersInfoW,
+    };
+    let mut enabled = 0i32;
+    unsafe {
+        SystemParametersInfoW(
+            SPI_GETCLIENTAREAANIMATION,
+            0,
+            (&mut enabled as *mut i32).cast(),
+            0,
+        ) != 0
+            && enabled != 0
+    }
+}
+
 pub mod files {
     use super::Result;
     use std::{
