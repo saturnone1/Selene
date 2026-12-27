@@ -507,7 +507,11 @@ impl Output {
         let small_sdr = !hdr && surface.settings.width <= 1280 && surface.settings.height <= 720;
         if small_sdr {
             cmd.args(["-threads", if software { "2" } else { "1" }, "-filter_threads", "2"]);
+        } else if software {
+            // Frame threading holds one picture per worker, i.e. one frame of delay each.
+            cmd.args(["-threads", "4"]);
         }
+        cmd.args(["-flags", "low_delay"]);
         let mut child = platform::quiet(&mut cmd)
             .args([
                 "-probesize",
@@ -529,7 +533,7 @@ impl Output {
             ])
             // Rawvideo needs no parallel compression. Auto frame threading
             // queues one picture per worker before writing the first BGRA frame.
-            .args(if small_sdr { &["-threads", "1"][..] } else { &[] })
+            .args(["-threads", "1"])
             .args(["-f", "rawvideo", "pipe:1"])
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())

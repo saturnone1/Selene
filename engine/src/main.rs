@@ -274,9 +274,10 @@ unsafe fn draw_stream(dc: HDC, r: Rect, rect: &mut RECT, player: &playback::Play
                 if band.right > band.left && band.bottom > band.top { FillRect(dc, &band, brush); }
             }
             // HALFTONE averages when shrinking but costs 8-16 ms per 1080p frame on this
-            // thread (examples/blt_bench.rs); nearest-neighbour is ~0.4 ms. Average only
+            // thread; nearest-neighbour is ~0.4 ms. Average only
             // when the picture is really shrunk, so 1:1 and upscaled frames stay cheap.
-            let shrink = player.surface.settings.width * 100 > dst.w * 115;
+            let settings = &player.surface.settings;
+            let shrink = settings.width * 100 > dst.w * 115 || settings.height * 100 > dst.h * 115;
             SetStretchBltMode(dc, if shrink { HALFTONE } else { COLORONCOLOR } as i32);
             SetBrushOrgEx(dc, 0, 0, std::ptr::null_mut());
             let lines = StretchDIBits(
