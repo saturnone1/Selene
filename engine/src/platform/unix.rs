@@ -35,6 +35,9 @@ pub fn flush_compositor() -> i32 {
 pub fn notify_window(_window: usize) -> bool {
     false
 }
+pub fn animations_enabled() -> bool {
+    true
+}
 
 pub mod files {
     use super::Result;

@@ -7,7 +7,7 @@
 //! - `FFMPEG`, `HARDWARE`: decoder executable and hardware decoders in order of preference
 //! - `protect`, `IDENTITY_FILE`: client key at rest
 //! - `read_gamepad`: controller state in XInput layout
-//! - `KeepAwake`, `flush_compositor`, `notify_window`: display services
+//! - `KeepAwake`, `flush_compositor`, `notify_window`, `animations_enabled`: display services
 //! - `files`: no-clobber publication and guarded sources for transfers
 //! - `discord`: the local Discord IPC endpoint
 #[cfg(windows)]

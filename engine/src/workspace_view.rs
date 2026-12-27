@@ -4,17 +4,7 @@ use serde_json::{Value, json};
 use std::time::Instant;
 
 fn animate() -> bool {
-    use windows_sys::Win32::UI::WindowsAndMessaging::*;
-    let mut enabled = 0i32;
-    unsafe {
-        SystemParametersInfoW(
-            SPI_GETCLIENTAREAANIMATION,
-            0,
-            (&mut enabled as *mut i32).cast(),
-            0,
-        ) != 0
-            && enabled != 0
-    }
+    crate::platform::animations_enabled()
 }
 
 #[derive(Default)]
