@@ -110,7 +110,7 @@ Rectangle {
         contentItem:Column{spacing:12
             T{text:"Selene   "+buildId+"   /   "+(directMode?"Direct":"Default");font.pixelSize:24;font.weight:700}
             T{visible:!directMode;width:parent.width;wrapMode:Text.Wrap;font.weight:650;text:tx("상단 메뉴 · 빠른 배치 · 소스 · 칸 추가")}
-            T{visible:!directMode;width:parent.width;wrapMode:Text.Wrap;color:muted;font.pixelSize:15;text:tx("화면 맨 위를 클릭하면 메뉴가 열립니다. 칸 오른쪽 아래 모서리에 마우스를 대고 점 여섯 개를 다른 칸으로 끌어 교환하세요. 키보드는 손잡이에서 방향키로 고른 뒤 Enter로 교환합니다. 경계를 끌면 크기가 바뀝니다.")}
+            T{visible:!directMode;width:parent.width;wrapMode:Text.Wrap;color:muted;font.pixelSize:15;text:tx("화면 맨 위에 마우스를 잠시 두거나 클릭하면 메뉴가 열립니다. 칸 오른쪽 아래 모서리에 마우스를 대고 점 여섯 개를 다른 칸으로 끌어 교환하세요. 키보드는 손잡이에서 방향키로 고른 뒤 Enter로 교환합니다. 경계를 끌면 크기가 바뀝니다.")}
             T{visible:!directMode;width:parent.width;wrapMode:Text.Wrap;color:accent;text:tx("Ctrl+Alt+Space 로컬 조작 · 숫자 칸 선택 · Enter 확대/복귀 · Esc 닫기")}
             T{text:tx("메뉴 열기")+"    "+(doc.hostKey||"F12")+" + M    "+(doc.menuShortcut||"");color:accent}
             T{text:tx("전체 화면")+"    "+(doc.hostKey||"F12")+" + F    "+(doc.fullscreenShortcut||"");color:accent}
@@ -416,13 +416,13 @@ Rectangle {
         session(chosen).generation===foregroundHint.generation && !!session(chosen).ready
     onHintCurrentChanged: if(!hintCurrent) foregroundHint=null
     // The shell owns the main window caption, including with older packaged launchers.
-    Binding{target:app.Window.window;property:"title";value:"Selene";when:!!app.Window.window}
+    Binding{target:app.Window.window;property:"title";value:"Moonlight";when:!!app.Window.window}
     property bool isFull: false
     property var activationPress:null
     Connections{
         target:app.Window.window
         function onTitleChanged(){
-            if(app.Window.window.title!=="Selene")app.Window.window.title="Selene"
+            if(app.Window.window.title!=="Moonlight")app.Window.window.title="Moonlight"
         }
         function onVisibilityChanged(){
             if(!app.Window.window)return
@@ -465,6 +465,7 @@ Rectangle {
     readonly property bool modalOpen:dialog.visible||keysDialog.visible||ratio.visible||picker.visible||pathPicker.visible||presetEditor.visible||closeDraft.visible||help.visible||assignDialog.visible||technical.visible||commands.visible
     property string zoomId:""
     property string menuKind:""
+    property bool hoverMenu:false
     property var menuOrigin:null
     property var keepSet:({})
     property int keepTarget:0
@@ -519,6 +520,7 @@ Rectangle {
     onStageCellsChanged:guardCapture()
     function openMenu(kind){
         if(!stage||modalOpen)return
+        openDelay.stop()
         if(menuKind===kind)return
         let keepOrigin=menuKind===""
         bridge.unlock()
@@ -528,7 +530,7 @@ Rectangle {
     }
     function closeMenu(restore=true){
         if(menuKind==="")return
-        menuKind="";keepSet={}
+        hoverMenu=false;menuKind="";keepSet={}
         let o=menuOrigin;menuOrigin=null
         if(restore&&o&&o.visible!==false&&o.enabled!==false)o.forceActiveFocus();else app.forceActiveFocus()
     }
@@ -1123,10 +1125,11 @@ Rectangle {
         else if(sourceId===id){sourceId="";destId=""}
         else {destinationInList=fromList;destId=id}
     }
-    function preview(id){return id===sourceId&&destId?destId:id===destId?sourceId:id}
+    function preview(id){return page===3?swapId(id):id}
+    function swapId(id){return id===sourceId&&destId?destId:id===destId?sourceId:id}
     function commit(){
         let d=clone()
-        function swap(n){if(n.pane)n.pane=preview(n.pane);else n.children.forEach(swap)}
+        function swap(n){if(n.pane)n.pane=swapId(n.pane);else n.children.forEach(swap)}
         swap(d.layout)
         let old=doc
         if(save(d)){undo={from:sourceId,to:destId,before:clone(old.layout),after:JSON.stringify(doc.layout)};sourceId="";destId="";return true}return false
@@ -1138,7 +1141,7 @@ Rectangle {
         if(stage&&!capturedId&&!contentOnly)return
         if(contentOnly&&!capturedId){contentOnly=false;return}
         if(capturedId) bridge.unlock()
-        else if(sourceId){let origin=sourceId;sourceId="";destId="";Qt.callLater(()=>focusSlot(origin,sourceInList))}
+        else if(page===3&&sourceId){let origin=sourceId;sourceId="";destId="";Qt.callLater(()=>focusSlot(origin,sourceInList))}
         else if(page===8)page=6
         else if(page>=5)page=2
         else page=0
@@ -1161,7 +1164,7 @@ Rectangle {
         previousPage=page
     }
     onReducedChanged:if(reduced){followPane.stop();arrival=1}
-    onPageChanged: {trackPage();if(menuKind!=="")closeMenu(false);if(page!==1)temporaryPair=[];resizeMode=false;if(page!==6){if(pairRetry.visible)pairRetry.close();if(recovery.visible)recovery.close();if(launchRequest)pending="";launchRequest=null;waitingLaunch=null}message="";addressError="";if(page>1)contentOnly=false;requestedInput=null;bridge.unlock();app.forceActiveFocus();sourceId="";destId="";if(!reduced)fade.restart()}
+    onPageChanged: {trackPage();if(menuKind!=="")closeMenu(false);if(page!==1)temporaryPair=[];resizeMode=false;if(page!==6){if(pairRetry.visible)pairRetry.close();if(recovery.visible)recovery.close();if(launchRequest)pending="";launchRequest=null;waitingLaunch=null}message="";addressError="";if(page>1)contentOnly=false;requestedInput=null;bridge.unlock();app.forceActiveFocus();if(!destId)sourceId="";if(!reduced)fade.restart()}
     Timer{id:hide;interval:6500;onTriggered:message=""}
     Connections {
         target: bridge
@@ -1960,7 +1963,7 @@ Rectangle {
                 delegate:Row{Btn{label:modelData.name||modelData.id;outlined:true;onTap:edit("preset",{presetId:modelData.id})}Btn{label:tx("편집");onTap:showPreset(modelData.id)}}
             }
             T{y:layoutHeader.height-34;width:parent.width;elide:Text.ElideRight;color:muted
-                text:resizeMode?tx("조절점을 끌거나 선택해 비율을 입력하세요."):cells.length===1?tx("선택한 칸에 소스를 배정하세요."):tx("칸을 끌어 놓거나 두 칸을 차례로 클릭하면 교환을 미리 볼 수 있습니다.")}
+                text:resizeMode?tx("조절점을 끌거나 선택해 비율을 입력하세요."):cells.length===1?tx("칸 수는 즉시 저장됩니다. 선택한 칸에 소스를 배정하세요."):tx("칸 수는 즉시 저장됩니다. 두 칸을 선택한 뒤 ‘교환 적용’을 눌러 저장하세요.")}
         }
         Item{anchors.fill:parent;visible:page===2
             T{anchors.left:parent.left;text:tx("기기");font.pixelSize:32;font.weight:700}
@@ -1969,8 +1972,8 @@ Rectangle {
                 Search{id:search;symbol:"search";width:Math.max(145,Math.min(300,body.width-(directMode?595:715)));hint:tx("이름, 주소 또는 앱 검색")}
                 Btn{label:checksRunning?tx("확인 중…"):tx("전체 상태 확인");enabled:hosts.length>0&&!checksRunning;outlined:true;onTap:refreshHosts()}
                 Btn{label:pending==="scan"?tx("검색 중…"):tx("LAN 검색");enabled:!pending;outlined:true;onTap:request("scan")}
-                Btn{label:tx("PC 추가");outlined:true;onTap:page=5}
-                Btn{visible:!directMode;label:tx("화면 추가");primary:true;onTap:addScreen()}
+                Btn{id:addPc;label:tx("PC 추가");primary:!panes.some(p=>host(p)&&session(p.id).ready);outlined:!primary;onTap:page=5}
+                Btn{visible:!directMode;label:tx("화면 추가");primary:!addPc.primary;outlined:!primary;onTap:addScreen()}
             }
             Btn{anchors.right:parent.right;y:49;glyph:"swap";label:tx("파일 및 텍스트 전송");radius:7;onTap:page=7}
             ListView{id:devices
@@ -1989,7 +1992,7 @@ Rectangle {
                     T{anchors.right:parent.right;anchors.rightMargin:26;y:30;text:hosts.includes(modelData)?(session(slotId).ready?tx("연결됨   ›"):tx("관리   ›")):tx("등록   ›");color:accent}
                     Hit{id:rowHit;Keys.onUpPressed:seek(devices,index-1);Keys.onDownPressed:seek(devices,index+1);pressOverlay:false;objectName:(doc.registeredHosts?.[modelData]?.name||tx("기기"))+" "+modelData+" "+checkLabel(modelData)+" "+matchText+" "+(slotId?cellDescription(slotId):tx("미배정"));onActiveFocusChanged:if(activeFocus)devices.positionViewAtIndex(index,ListView.Contain);onClicked:hosts.includes(modelData)?openHost(modelData):add(modelData,discovered.find(x=>x.address===modelData)?.name||"")}
                 }
-                T{visible:!devices.count;y:60;anchors.horizontalCenter:parent.horizontalCenter;color:muted;text:search.query?tx("일치하는 기기가 없습니다"):tx("PC를 추가하거나 네트워크에서 검색하세요")}
+                T{visible:!devices.count;y:60;anchors.horizontalCenter:parent.horizontalCenter;color:muted;text:search.query?tx("일치하는 기기가 없습니다"):tx("‘PC 추가’를 눌러 첫 기기를 등록하세요")}
             }
         }
         Column{visible:page===5;anchors.centerIn:parent;spacing:20
@@ -2382,6 +2385,9 @@ Rectangle {
                     Btn{width:184;visible:!settings.local||index<4;label:modelData;active:settings.category===index&&!find.query;onTap:{find.query="";settings.category=index}}
                 }
             }
+            T{visible:!compactSettings&&!settings.failedSessions.length;x:0;y:366;width:202
+                wrapMode:Text.WrapAnywhere;color:muted;font.pixelSize:14
+                text:"Selene · "+(directMode?"Direct":"Default")+"\n"+buildId}
             ListView{id:options;LayoutMirroring.enabled:false;LayoutMirroring.childrenInherit:true;x:compactSettings||rtl?0:212;y:compactSettings?56:76;width:parent.width-(compactSettings?0:212);height:parent.height-y;clip:true;spacing:2*unit;cacheBuffer:5000
                 function followScroll(){
                     if(!visible||picker.visible)return
@@ -2761,7 +2767,7 @@ Rectangle {
             objectName:"detached:"+pid
             visible:true;color:"#0b0e10"
             width:Math.max(480,Math.round(app.width*.6));height:Math.max(320,Math.round(app.height*.6))
-            title:name(pid)+"  ·  Selene"
+            title:"Moonlight"
             Item{id:dwBody;anchors.fill:parent
                 Video{anchors.fill:parent;pid:dw.pid;enabled:true}
                 MouseArea{
@@ -2790,6 +2796,23 @@ Rectangle {
             let c=stageCells.find(c=>x>=c.l&&x<c.r&&y>=c.t&&y<c.b)
             targetId=c&&c.id!==origin?c.id:""
         }
+        function navigate(pid,key){
+            let from=stageCells.find(c=>c.id===(targetId||pid))
+            if(!from)return
+            let horizontal=key===Qt.Key_Left||key===Qt.Key_Right
+            let best=null,overlap=0
+            for(let c of stageCells){
+                let touches=key===Qt.Key_Left?c.r===from.l:key===Qt.Key_Right?c.l===from.r:
+                            key===Qt.Key_Up?c.b===from.t:c.t===from.b
+                if(!touches)continue
+                let shared=horizontal?Math.min(c.b,from.b)-Math.max(c.t,from.t):
+                                      Math.min(c.r,from.r)-Math.max(c.l,from.l)
+                if(shared>overlap){best=c;overlap=shared}
+            }
+            if(!best)return
+            if(best.id===pid){abort();return}
+            origin=pid;targetId=best.id
+        }
         function drop(){
             let a=origin,b=targetId
             abort()
@@ -2804,7 +2827,7 @@ Rectangle {
             Accessible.onPressAction:openMenu("layout")
             Keys.onReturnPressed:openMenu("layout")
             Keys.onSpacePressed:openMenu("layout")
-            onClicked:openMenu("layout")
+            onClicked:toggleMenu()
             readonly property bool hot:containsMouse||activeFocus||pressed
             Rectangle{width:parent.width;height:3;color:lime;visible:topGrab.hot}
             Rectangle{
@@ -2843,7 +2866,7 @@ Rectangle {
                     ToolTip.delay:650
                     ToolTip.visible:containsMouse&&!edgeZones.origin
                     Rectangle{
-                        anchors.centerIn:parent;visible:grip.hot
+                        anchors.centerIn:parent;opacity:grip.hot?1:0.32
                         width:Math.min(24,parent.width);height:Math.min(24,parent.height)
                         color:"#dc153846";radius:6
                         Grid{
@@ -2868,13 +2891,7 @@ Rectangle {
                     onCanceled:edgeZones.abort()
                     Keys.onPressed:e=>{
                         if(e.key===Qt.Key_Left||e.key===Qt.Key_Right||e.key===Qt.Key_Up||e.key===Qt.Key_Down){
-                            let n=stageCells.length,i=stageCells.findIndex(c=>c.id===tileHandle.pid)
-                            let j=stageCells.findIndex(c=>c.id===edgeZones.targetId)
-                            edgeZones.origin=tileHandle.pid
-                            let step=e.key===Qt.Key_Left||e.key===Qt.Key_Up?-1:1
-                            let k=((j<0?i:j)+step+n)%n
-                            if(k===i)k=(k+step+n)%n
-                            edgeZones.targetId=stageCells[k].id
+                            edgeZones.navigate(tileHandle.pid,e.key)
                             e.accepted=true
                         }
                     }
@@ -2975,9 +2992,33 @@ Rectangle {
         }
     }
     Shortcut{sequence:"Escape";enabled:seamLayer.dragging;onActivated:seamLayer.abort()}
+    // Keep tracking the strip while the drawer covers topGrab. Closing it
+    // under a stationary pointer must not trigger a second hover.
+    Item{
+        z:21;width:parent.width;height:topGrab.height
+        HoverHandler{
+            id:stripHover
+            onHoveredChanged:{
+                if(hovered&&topGrab.visible)openDelay.restart()
+                else openDelay.stop()
+            }
+        }
+        Timer{
+            id:openDelay;interval:400
+            onTriggered:if(topGrab.visible&&!topGrab.pressed){
+                openMenu("layout")
+                hoverMenu=menuKind==="layout"
+            }
+        }
+    }
     // Quick layout and source drawer. Overlays only; the content underneath never moves.
     FocusScope{
         id:menuLayer;objectName:"menuLayer";anchors.fill:parent;z:20;visible:menuKind!==""
+        Timer{
+            interval:300
+            running:hoverMenu&&menuKind==="layout"&&!stripHover.hovered&&!panelHover.hovered
+            onTriggered:closeMenu()
+        }
         function within(it){for(let p=it;p;p=p.parent)if(p===menuLayer)return true;return false}
         function focusFirst(){let it=menuLayer.nextItemInFocusChain(true);if(it&&within(it))it.forceActiveFocus(Qt.TabFocusReason);else menuLayer.forceActiveFocus()}
         function cycle(fwd){
@@ -3000,6 +3041,7 @@ Rectangle {
         MouseArea{anchors.fill:parent;acceptedButtons:Qt.AllButtons;onPressed:closeMenu();onWheel:w=>w.accepted=true}
         Rectangle{
             id:layoutPanel;objectName:"layoutPanel";visible:menuKind==="layout"||menuKind==="keep"
+            HoverHandler{id:panelHover}
             x:(parent.width-width)/2;y:10;width:Math.min(parent.width-20,888);height:Math.min(parent.height-20,layoutCol.height+36)
             radius:14;color:panel;border.color:app.lineColor
             onVisibleChanged:if(visible&&app.motion>0)panelIn.restart()
@@ -3204,7 +3246,7 @@ Rectangle {
                 }
             }
             Btn{id:swapApply;width:126;radius:9;fitLabel:true;visible:parent.canSwap;label:tx("교환 적용");repeatKeys:false;outlined:true;active:!!destId;enabled:!!destId;onTap:{let origin=sourceId;if(commit())Qt.callLater(()=>focusSlot(origin,sourceInList))}}
-            Btn{width:180;radius:9;fitLabel:true;visible:!directMode;label:tx("적용하고 보기");primary:true;glyph:"check";enabled:!sourceId;onTap:{sourceId="";destId="";resizeMode=false;page=1}}
+            Btn{width:180;radius:9;fitLabel:true;visible:!directMode;label:tx("분할 보기");primary:true;glyph:"check";enabled:!sourceId;onTap:{sourceId="";destId="";resizeMode=false;page=1}}
         }
     }
     Rectangle{

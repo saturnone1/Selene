@@ -21,8 +21,8 @@ class DisplayNameTests(unittest.TestCase):
     def test_multi_session_ui_uses_new_name(self):
         qml = text('ui/Main.qml')
         self.assertIn('text:"Selene"', qml)
-        self.assertIn('value:"Selene"', qml)
-        self.assertIn('Selene', text('ui/main.py'))
+        self.assertIn('property:"title";value:"Moonlight"', qml)
+        self.assertIn('view.setTitle("Moonlight")', text('ui/main.py'))
         self.assertIn('setApplicationName("Moonlight")', text('ui/main.py'))
 
     def test_workspace_window_uses_new_name(self):
