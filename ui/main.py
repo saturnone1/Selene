@@ -6,6 +6,7 @@ from workspace import SessionLog
 import tempfile
 import time
 import hostos
+from hdr import HdrWindows
 try:
     from PySide6.QtWebEngineQuick import QtWebEngineQuick
 except ImportError:
@@ -67,6 +68,7 @@ class Bridge(QObject):
     released = Signal()
     textScaleChanged = Signal(float)
     motionChanged = Signal(bool)
+    hdrChanged = Signal()
 
     def __init__(self, view, args):
         super().__init__(view)
@@ -99,6 +101,9 @@ class Bridge(QObject):
         self.sharing = Sharing(self.call, lambda: int(self.view.winId()))
         self.share_open = False
         self.video_surfaces = {}
+        self.hdr = HdrWindows(self.call, self.hdrChanged.emit, self.unlock)
+        self.hdr.add(view)
+        self.next_hdr_check = 0
         view.frameSwapped.connect(self.rendered)
         self.defer_close = False
         self.bindings = {}
@@ -123,6 +128,11 @@ class Bridge(QObject):
             return
         win.installEventFilter(self)
         win.setIcon(self.icon)
+        self.hdr.add(win)
+
+    @Slot(QObject, result="QVariantMap")
+    def hdrState(self, win):
+        return self.hdr.state(win)
 
     @Slot(QObject)
     def useWindow(self, win):
@@ -318,6 +328,9 @@ class Bridge(QObject):
             if self.log.error:
                 self.failed.emit(self.log.error)
                 self.log.error = None
+        if time.monotonic() >= self.next_hdr_check:
+            self.next_hdr_check = time.monotonic() + 1
+            self.hdr.poll(any(s.get("hdr") and s["ready"] and not s["finished"] for s in state.get("sessions", [])))
         raw = json.dumps(state)
         if raw == self.last and not self.trace:
             return
@@ -374,9 +387,11 @@ class Bridge(QObject):
                 if status == -1 and 0 < n <= 134217728:
                     data = self.buffers[key][2] = bytearray(n)
                     continue
-                if status == 1 and 0 < n <= len(data):
-                    self.provider.data[f"{key}/{s['generation']}"] = QImage(data, w.value, h.value, w.value*4, QImage.Format_RGB32).copy()
-                    self.frame.emit(s["id"], f"image://stream/{key}/{s['generation']}/{seq.value}", w.value, h.value)
+                if status in (1, 2) and 0 < n <= len(data):
+                    # 2: packed 10-bit words. This format reaches the GPU without any conversion.
+                    form = QImage.Format_RGBA8888_Premultiplied if status == 2 else QImage.Format_RGB32
+                    self.provider.data[f"{key}/{s['generation']}"] = QImage(data, w.value, h.value, w.value*4, form).copy()
+                    self.frame.emit(s["id"], f"image://stream/{key}/{s['generation']}/{seq.value}{'pq' if status == 2 else ''}", w.value, h.value)
                 break
         for k in self.buffers.keys() - keep:
             del self.buffers[k]

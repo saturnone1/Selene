@@ -44,6 +44,7 @@ struct State {
 struct Host {
     name: String,
     clipboard: bool,
+    hdr: bool,
     key: PKey<Private>,
     cert: X509,
     state: Mutex<State>,
@@ -149,8 +150,8 @@ impl Host {
             "serverinfo" => {
                 let app = self.state.lock().unwrap().app;
                 xml(&format!(
-                    "<hostname>{}</hostname><uniqueid>{}</uniqueid><appversion>7.1.431.-1</appversion><HttpsPort>{}</HttpsPort><ExternalPort>{}</ExternalPort><ServerCodecModeSupport>1</ServerCodecModeSupport><PairStatus>{}</PairStatus><currentgame>{app}</currentgame><state>SUNSHINE_SERVER_{}</state>",
-                    self.name, self.name, self.ports[HTTPS], self.ports[HTTP], u8::from(secure), if app == 0 { "FREE" } else { "BUSY" }
+                    "<hostname>{}</hostname><uniqueid>{}</uniqueid><appversion>7.1.431.-1</appversion><HttpsPort>{}</HttpsPort><ExternalPort>{}</ExternalPort><ServerCodecModeSupport>{}</ServerCodecModeSupport><PairStatus>{}</PairStatus><currentgame>{app}</currentgame><state>SUNSHINE_SERVER_{}</state>",
+                    self.name, self.name, self.ports[HTTPS], self.ports[HTTP], if self.hdr { 0x20001 } else { 1 }, u8::from(secure), if app == 0 { "FREE" } else { "BUSY" }
                 ))
             }
             "pair" => self.pair(&q),
@@ -269,7 +270,11 @@ impl Host {
         }
     }
     fn media(&self, [audio, video]: [UdpSocket; 2], key: Key, id: u32) {
-        let picture = include_bytes!("../src/decoder-probe.h264");
+        let picture: &[u8] = if self.hdr {
+            include_bytes!("../tests/media/hdr10.obu")
+        } else {
+            include_bytes!("../src/decoder-probe.h264")
+        };
         let mut to: [Option<SocketAddr>; 2] = [None; 2];
         for s in [&audio, &video] {
             s.set_nonblocking(true).unwrap();
@@ -411,6 +416,7 @@ fn main() {
     let host = Arc::new(Host {
         name: args.get(2).cloned().unwrap_or("Fake".into()),
         clipboard: !args.iter().any(|a| a == "no-clipboard"),
+        hdr: args.iter().any(|a| a == "hdr"),
         key,
         cert,
         state: Mutex::default(),
