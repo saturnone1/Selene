@@ -66,8 +66,14 @@ jobs:
           QT_QUICK_BACKEND: software
         run: |
           $msi = (Get-ChildItem dist/windows/*/Selene-*-windows-arm64.msi).FullName
-          $target = "$PWD/build/unpacked"
-          Start-Process msiexec.exe -Wait -ArgumentList '/a', "`"$msi`"", '/qn', "TARGETDIR=`"$target`""
+          $target = Join-Path $PWD 'build\unpacked'
+          New-Item -ItemType Directory -Force $target | Out-Null
+          $msiLog = Join-Path $PWD 'build\msi-unpack.log'
+          $proc = Start-Process msiexec.exe -Wait -PassThru -ArgumentList '/a', "`"$msi`"", '/qn', '/l*v', "`"$msiLog`"", "TARGETDIR=`"$target`""
+          if ($proc.ExitCode -ne 0) {
+            Get-Content $msiLog -Tail 80
+            throw "msiexec /a failed with exit code $($proc.ExitCode)"
+          }
           $app = (Get-ChildItem $target -Recurse -Filter Selene.exe | Select-Object -First 1).DirectoryName
           $runtime = (Get-ChildItem .build-tools -Directory -Filter 'runtime-*' | Select-Object -First 1).FullName
           $env:PATH = "$app;$env:PATH"
