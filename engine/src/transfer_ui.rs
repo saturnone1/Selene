@@ -133,7 +133,7 @@ pub fn menu(h: HWND, mixed: bool) {
             (5261, "Pin or unpin management panels"),
             (5263, "Management menu shortcut…"),
             (5264, "Fullscreen shortcut…"),
-            (5262, "About Moonlight…"),
+            (5262, "About Selene…"),
         ] {
             AppendMenuW(
                 preferences,

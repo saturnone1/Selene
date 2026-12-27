@@ -3,6 +3,7 @@
 """Check the Selene display name, the fork notices and that internal identifiers stay unchanged."""
 from pathlib import Path
 import hashlib
+import importlib.util
 import unittest
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -16,9 +17,33 @@ class DisplayNameTests(unittest.TestCase):
     def test_multi_session_ui_uses_new_name(self):
         qml = text('ui/Main.qml')
         self.assertIn('text:"Selene"', qml)
-        self.assertIn('property:"title";value:"Moonlight"', qml)
-        self.assertIn('view.setTitle("Moonlight")', text('ui/main.py'))
-        self.assertIn('setApplicationName("Moonlight")', text('ui/main.py'))
+        self.assertIn('property:"title";value:"Selene"', qml)
+        self.assertIn('view.setTitle("Selene")', text('ui/main.py'))
+        self.assertNotIn('title:"Moonlight"', qml)
+        self.assertNotIn('Moonlight 창', qml + text('ui/assets/en.json'))
+        self.assertIn('setApplicationDisplayName("Selene")', text('ui/main.py'))
+
+    def test_storage_and_upgrade_identifiers_stay(self):
+        main = text('ui/main.py')
+        self.assertIn('setApplicationName("Moonlight")', main)
+        self.assertIn('"Moonlight151/workspace.json"', main)
+        self.assertIn('"Moonlight-Relay-v1"', text('ui/sharing.py'))
+        installer = text('scripts/build-windows-installers.py')
+        self.assertIn('494d6128-a7e9-4db1-863c-1035026ff4bf', installer)
+        self.assertIn('9d449832-3565-4844-9ffe-d83f0bf8b40d', installer)
+        self.assertEqual(installer.count(r"Key='Software\\StreamingWorkspace\\' + product"), 2)
+        self.assertIn('$Version Moonlight ', text('scripts/build-selene.ps1'))
+
+    def test_packages_and_file_details_use_new_name(self):
+        self.assertIn("label = product if sunshine else 'Selene'", text('scripts/build-windows-installers.py'))
+        self.assertIn('--version-file', text('Build.ps1'))
+        spec = importlib.util.spec_from_file_location('version_info', ROOT / 'scripts/version_info.py')
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        details = module.resource(text('app/version.txt'))
+        for name in ("'ProductName', 'Selene'", "'FileDescription', 'Selene'", "'OriginalFilename', 'Selene.exe'"):
+            self.assertIn(name, details)
+        self.assertRaises(ValueError, module.resource, '6.2')
 
     def test_icon_files_exist_and_are_selene_artwork(self):
         self.assertIn('<svg', text('branding/selene/selene.svg'))

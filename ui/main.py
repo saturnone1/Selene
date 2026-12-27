@@ -710,10 +710,12 @@ def run():
         args.profile = str(Path(temporary.name) / "stream.json")
     QtWebEngineQuick.initialize()
     app = QGuiApplication([sys.argv[0]])
+    # The application name selects the storage folders, so it keeps its old value. Only the display name is shown.
     app.setApplicationName("Moonlight")
+    app.setApplicationDisplayName("Selene")
     QFontDatabase.addApplicationFont(str(root / "assets/font.ttf"))
     view = QQuickView()
-    view.setTitle("Moonlight")
+    view.setTitle("Selene")
     view.setResizeMode(QQuickView.SizeRootObjectToView)
     bridge = Bridge(view, args)
     if not bridge.icon.isNull():

@@ -425,13 +425,13 @@ Rectangle {
         session(chosen).generation===foregroundHint.generation && !!session(chosen).ready
     onHintCurrentChanged: if(!hintCurrent) foregroundHint=null
     // The shell owns the main window caption, including with older packaged launchers.
-    Binding{target:app.Window.window;property:"title";value:"Moonlight";when:!!app.Window.window}
+    Binding{target:app.Window.window;property:"title";value:"Selene";when:!!app.Window.window}
     property bool isFull: false
     property var activationPress:null
     Connections{
         target:app.Window.window
         function onTitleChanged(){
-            if(app.Window.window.title!=="Moonlight")app.Window.window.title="Moonlight"
+            if(app.Window.window.title!=="Selene")app.Window.window.title="Selene"
         }
         function onVisibilityChanged(){
             if(!app.Window.window)return
@@ -2890,7 +2890,7 @@ Rectangle {
             objectName:"detached:"+pid
             visible:true;color:"#0b0e10"
             width:Math.max(480,Math.round(app.width*.6));height:Math.max(320,Math.round(app.height*.6))
-            title:"Moonlight"
+            title:"Selene"
             Item{id:dwBody;anchors.fill:parent
                 Video{anchors.fill:parent;pid:dw.pid;enabled:true}
                 MouseArea{
@@ -3509,7 +3509,7 @@ Rectangle {
         MouseArea{anchors.fill:parent;acceptedButtons:Qt.AllButtons;onWheel:wheel=>wheel.accepted=true}
         T{id:focusAdvice;anchors.left:parent.left;anchors.leftMargin:16;anchors.verticalCenter:parent.verticalCenter
             width:parent.width-focusDetails.width-44;wrapMode:Text.Wrap
-            text:tx("상대 입력을 시작하지 못했습니다. Moonlight 창을 클릭해 앞으로 가져온 뒤 입력 시작을 다시 누르세요.")
+            text:tx("상대 입력을 시작하지 못했습니다. Selene 창을 클릭해 앞으로 가져온 뒤 입력 시작을 다시 누르세요.")
             Accessible.role:Accessible.StaticText;Accessible.name:text
         }
         Btn{id:focusDetails;anchors.right:parent.right;anchors.rightMargin:12;anchors.verticalCenter:parent.verticalCenter

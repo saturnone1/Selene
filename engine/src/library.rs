@@ -454,7 +454,7 @@ impl View {
             let old=SelectObject(dc,appearance::heading());
             SetTextColor(dc,appearance::color(3));
             let mut r=area(8,0,if small {w-230}else{109},if small {40}else{52});
-            DrawTextW(dc,wide("Moonlight").as_ptr(),-1,&mut r,mid|DT_END_ELLIPSIS);
+            DrawTextW(dc,wide("Selene").as_ptr(),-1,&mut r,mid|DT_END_ELLIPSIS);
             SelectObject(dc,old);
         }
         if !small {

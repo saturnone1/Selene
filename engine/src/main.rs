@@ -407,7 +407,7 @@ unsafe fn draw_workspace(h: HWND, dc: HDC, window_paint: bool) {
                 fill(RECT {left:scale(8),right:client.right-scale(8),top:bar,bottom:bar+1},6);
                 let old = SelectObject(dc, appearance::heading());
                 text(RECT {left:scale(8),top:0,right:scale(117),bottom:if narrow {scale(32)} else {bar}},
-                    "Moonlight",3,DT_SINGLELINE|DT_VCENTER);
+                    "Selene",3,DT_SINGLELINE|DT_VCENTER);
                 SelectObject(dc,old);
                 if !narrow {
                     let ko=ui_language::korean();
@@ -915,7 +915,7 @@ fn resolve_edits(h: HWND) -> bool {
                 "Save workspace edits? Yes saves, No discards, Cancel keeps editing.",
             ))
             .as_ptr(),
-            wide("Moonlight Workspace").as_ptr(),
+            wide("Selene").as_ptr(),
             ui_language::message_style(MB_YESNOCANCEL | MB_ICONQUESTION),
         )
     };
@@ -1280,7 +1280,7 @@ fn poll_transfer(h: HWND, a: &mut App) {
                 unsafe {
                     SetWindowTextW(
                         h,
-                        wide(&format!("Moonlight Workspace — {}", a.msg)).as_ptr(),
+                        wide(&format!("Selene — {}", a.msg)).as_ptr(),
                     );
                 }
                 a.transfer = None;
@@ -2270,7 +2270,7 @@ fn host_command(h: HWND, cmd: usize) -> Result<(), String> {
             a.doc["panelPinned"]=pinned.into();
             a.msg=if pinned {"Management panels stay visible."} else {"Selecting pane content hides management panels. Move to the top edge to restore them."}.into();
         }),
-        5262 => unsafe {MessageBoxW(h,wide(concat!("Moonlight Rust Workspace ",env!("CARGO_PKG_VERSION"))).as_ptr(),wide(ui_language::label("About Moonlight")).as_ptr(),ui_language::message_style(MB_OK));},
+        5262 => unsafe {MessageBoxW(h,wide(concat!("Selene ",env!("CARGO_PKG_VERSION"))).as_ptr(),wide(ui_language::label("About Selene")).as_ptr(),ui_language::message_style(MB_OK));},
         5263 | 5264 => {
             let key=if cmd==5263{"menuShortcut"}else{"fullscreenShortcut"};
             let old=APP.with_borrow(|s|s.as_ref().unwrap().doc[key].as_str().unwrap_or("").to_owned());
@@ -3408,7 +3408,7 @@ pub fn run(
         let h = CreateWindowExW(
             0,
             name.as_ptr(),
-            name.as_ptr(),
+            wide("Selene").as_ptr(),
             WS_OVERLAPPEDWINDOW | WS_CLIPCHILDREN,
             CW_USEDEFAULT,
             CW_USEDEFAULT,
