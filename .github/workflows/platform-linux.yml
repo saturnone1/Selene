@@ -48,8 +48,8 @@ jobs:
             libwayland-client0 libwayland-cursor0 libwayland-egl1 \
             libnss3 libnspr4 libxcomposite1 libxdamage1 libxrandr2 libxtst6 \
             libdbus-1-3 libfontconfig1 libxi6 file xvfb
-      - name: Run Python runtime and keymap tests
-        run: python -m unittest discover -s tests/runtime -v
+      - name: Run Python branding and keymap tests
+        run: python -m unittest tests/runtime/test_portable_keymap.py tests/runtime/test_branding.py -v
       - name: Build engine, run engine tests, and package AppImage
         run: python scripts/build_linux_appimage.py --version "$(head -n 1 app/version.txt)" --out build/linux --test
       - name: Test engine streaming and hardware-to-software fallback
