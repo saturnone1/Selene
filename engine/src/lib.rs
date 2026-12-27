@@ -475,15 +475,32 @@ impl Rect {
 /// The rendered video and absolute pointer share the same physical pixels.
 /// The caller has already removed the title; reserve the existing one-pixel edge.
 pub fn video_rect(slot: Rect, width: i32, height: i32, stretch: bool) -> Rect {
-    let mut r = Rect {
-        x: slot.x + 1, y: slot.y + 1,
-        w: (slot.w - 2).max(0), h: (slot.h - 2).max(0),
-    };
-    if stretch || r.w == 0 || r.h == 0 || width <= 0 || height <= 0 {
+    video_fit(slot, width, height, if stretch { "stretch" } else { "contain" })
+}
+/// Inner slot minus the one-pixel edge: the part of the pane that may show video.
+pub fn video_area(slot: Rect) -> Rect {
+    Rect { x: slot.x + 1, y: slot.y + 1, w: (slot.w - 2).max(0), h: (slot.h - 2).max(0) }
+}
+/// Destination of the whole frame. For "cover" (and "auto" when the crop is small)
+/// it extends past the slot; clip drawing and input to `video_area`.
+pub fn video_fit(slot: Rect, width: i32, height: i32, fit: &str) -> Rect {
+    let mut r = video_area(slot);
+    if fit == "stretch" || r.w == 0 || r.h == 0 || width <= 0 || height <= 0 {
         return r;
     }
     let (w, h) = (i64::from(width), i64::from(height));
-    if i64::from(r.w) * h > i64::from(r.h) * w {
+    let wide = i64::from(r.w) * h > i64::from(r.h) * w; // slot is wider than the video
+    let cover = match fit {
+        "cover" => true,
+        // Crop at most a fifth of the picture; otherwise keep every pixel visible.
+        "auto" => {
+            let (num, den) = if wide { (i64::from(r.h) * w, i64::from(r.w) * h) }
+                             else { (i64::from(r.w) * h, i64::from(r.h) * w) };
+            num * 5 >= den * 4
+        }
+        _ => false,
+    };
+    if wide != cover {
         let fitted = (i64::from(r.h) * w / h).max(1) as i32;
         r.x += (r.w - fitted) / 2;
         r.w = fitted;
@@ -497,11 +514,32 @@ pub fn video_rect(slot: Rect, width: i32, height: i32, stretch: bool) -> Rect {
 
 /// Position packets use inclusive maxima. Both edge pixels must be reachable.
 pub fn video_position(r: Rect, x: i32, y: i32) -> Option<(i16, i16)> {
+    video_position_in(r, r, x, y)
+}
+/// `full` is the frame destination, `visible` the clipped part that accepts input.
+pub fn video_position_in(r: Rect, visible: Rect, x: i32, y: i32) -> Option<(i16, i16)> {
     let axis = |n: i32, size: i32, max: i64| {
         let last = i64::from((size - 1).max(1));
         ((i64::from(n) * max + last / 2) / last) as i16
     };
-    r.contains(x, y).then(|| (axis(x - r.x, r.w, 1279), axis(y - r.y, r.h, 719)))
+    visible.contains(x, y).then(|| (axis(x - r.x, r.w, 1279), axis(y - r.y, r.h, 719)))
+}
+
+#[test]
+fn cover_fills_the_slot_and_maps_the_visible_edges() {
+    let slot = Rect { x: 0, y: 0, w: 1202, h: 482 }; // wide preview pane, 16:9 stream
+    let a = video_area(slot);
+    let full = video_fit(slot, 1920, 1080, "cover");
+    assert_eq!(full.w, a.w);
+    assert!(full.h > a.h);
+    assert_eq!(video_position_in(full, a, a.x, a.y).map(|p| p.0), Some(0));
+    let (_, y) = video_position_in(full, a, a.x, a.y).unwrap();
+    assert!(y > 50 && y < 150); // top rows are cropped
+    assert!(video_position_in(full, a, a.x, a.y + a.h).is_none());
+    // auto crops only a little: 16:10 fills, ultrawide keeps the whole picture
+    let near = video_fit(Rect { x: 0, y: 0, w: 1602, h: 1002 }, 1920, 1080, "auto");
+    assert_eq!(near.h, 1000);
+    assert_eq!(video_fit(slot, 1920, 1080, "auto").h, a.h);
 }
 
 #[test]

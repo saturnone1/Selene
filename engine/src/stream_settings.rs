@@ -9,7 +9,7 @@ pub struct StreamSettings {
     pub bitrate: u32,
     pub packet: u32,
     pub host_audio: bool,
-    pub stretch: bool,
+    pub fit: String,
     pub decoder: String,
     pub swap_buttons: bool,
     pub reverse_scroll: bool,
@@ -30,13 +30,13 @@ impl Default for StreamSettings {
     fn default() -> Self {
         Self {
             shutdown_grace_ms: 5000,
-            width: 1280,
-            height: 720,
-            fps: 30,
-            bitrate: 4000,
+            width: 1920,
+            height: 1080,
+            fps: 60,
+            bitrate: 20000,
             packet: 1024,
             host_audio: false,
-            stretch: false,
+            fit: "auto".into(),
             decoder: "auto".into(),
             swap_buttons: false,
             reverse_scroll: false,
@@ -80,13 +80,19 @@ impl StreamSettings {
         s.fps = number("fps")
             .filter(|v| (1..=240).contains(v))
             .unwrap_or(s.fps);
+        // Without an explicit bitrate, scale with pixel rate (1080p60 = 20 Mbps).
+        let scaled = (i64::from(s.width) * i64::from(s.height) * i64::from(s.fps) * 20_000
+            / (1920 * 1080 * 60)) as u32;
         s.bitrate = number("bitrate")
             .filter(|v| (100..=500_000).contains(v))
-            .unwrap_or(s.bitrate);
+            .unwrap_or(scaled.clamp(1000, 150_000));
         s.packet = number("packet-size")
             .filter(|v| (512..=1392).contains(v))
             .unwrap_or(s.packet);
-        s.stretch = opts["video-fit"] == "stretch";
+        s.fit = match opts["video-fit"].as_str() {
+            Some(f @ ("contain" | "stretch" | "cover")) => f.into(),
+            _ => "auto".into(),
+        };
         s.decoder = opts["video-decoder"].as_str().unwrap_or("auto").into();
         s.host_audio = flag("audio-on-host");
         s.swap_buttons = flag("mouse-buttons-swap");

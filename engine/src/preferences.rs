@@ -19,7 +19,7 @@ pub const OPTIONS: &[(&str, &str, &[&str])] = &[
     (
         "bitrate",
         "Video bitrate (kbps)",
-        &["4000", "8000", "15000", "30000", "50000", "100000"],
+        &["8000", "15000", "20000", "30000", "50000", "100000"],
     ),
     (
         "packet-size",
@@ -72,7 +72,7 @@ pub const OPTIONS: &[(&str, &str, &[&str])] = &[
         "Reverse scroll direction",
         &["true", "false"],
     ),
-    ("video-fit", "Video fit", &["contain", "stretch"]),
+    ("video-fit", "Video fit", &["auto", "contain", "cover", "stretch"]),
 ];
 pub const BEHAVIOR: &[&str] = &[
     "Audio policy",

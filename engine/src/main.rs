@@ -233,7 +233,15 @@ fn browser_focus(h: HWND, a: &App) -> Option<String> {
 }
 fn picture_rect(slot: Rect, surface: &playback::Surface) -> Rect {
     let s = &surface.settings;
-    video_rect(slot, s.width, s.height, s.stretch)
+    video_fit(slot, s.width, s.height, &s.fit)
+}
+/// The part of the picture that is on screen and accepts the pointer.
+fn visible_rect(slot: Rect, surface: &playback::Surface) -> Rect {
+    let area = video_area(slot);
+    let full = picture_rect(slot, surface);
+    let (x0, y0) = (full.x.max(area.x), full.y.max(area.y));
+    let (x1, y1) = ((full.x + full.w).min(area.x + area.w), (full.y + full.h).min(area.y + area.h));
+    Rect { x: x0, y: y0, w: (x1 - x0).max(0), h: (y1 - y0).max(0) }
 }
 unsafe fn draw_stream(dc: HDC, r: Rect, rect: &mut RECT, player: &playback::Player, warn: bool, window_paint: bool) {
     unsafe {
@@ -251,6 +259,9 @@ unsafe fn draw_stream(dc: HDC, r: Rect, rect: &mut RECT, player: &playback::Play
             info.bmiHeader.biBitCount = 32;
             let dst = picture_rect(r, &player.surface);
             if dst.w == 0 || dst.h == 0 { return; }
+            let save = SaveDC(dc);
+            let area = video_area(r);
+            IntersectClipRect(dc, area.x, area.y, area.x + area.w, area.y + area.h);
             let brush = GetStockObject(BLACK_BRUSH) as HBRUSH;
             for band in [
                 RECT {left:r.x, top:r.y, right:r.x+r.w, bottom:dst.y},
@@ -260,6 +271,12 @@ unsafe fn draw_stream(dc: HDC, r: Rect, rect: &mut RECT, player: &playback::Play
             ] {
                 if band.right > band.left && band.bottom > band.top { FillRect(dc, &band, brush); }
             }
+            // HALFTONE averages when shrinking but costs 8-16 ms per 1080p frame on this
+            // thread (examples/blt_bench.rs); nearest-neighbour is ~0.4 ms. Average only
+            // when the picture is really shrunk, so 1:1 and upscaled frames stay cheap.
+            let shrink = player.surface.settings.width * 100 > dst.w * 115;
+            SetStretchBltMode(dc, if shrink { HALFTONE } else { COLORONCOLOR } as i32);
+            SetBrushOrgEx(dc, 0, 0, std::ptr::null_mut());
             let lines = StretchDIBits(
                 dc,
                 dst.x, dst.y, dst.w, dst.h,
@@ -272,6 +289,7 @@ unsafe fn draw_stream(dc: HDC, r: Rect, rect: &mut RECT, player: &playback::Play
                 DIB_RGB_COLORS,
                 SRCCOPY,
             );
+            RestoreDC(dc, save);
             if lines > 0 {
                 if window_paint {
                     player.surface.window_painted.store(true, std::sync::atomic::Ordering::Release);
@@ -997,7 +1015,7 @@ unsafe extern "system" fn wnd(h: HWND, m: u32, w: usize, l: isize) -> isize {
                         a.touchpad = Default::default();
                         return true;
                     }
-                    let Some((_, r)) = geometry(h, a)
+                    let Some((_, (r, vis))) = geometry(h, a)
                         .panes
                         .into_iter()
                         .find(|(id, _)| id == target)
@@ -1332,7 +1350,7 @@ fn route_input(h: HWND, m: &MSG, a: &mut App) -> bool {
             .panes
             .into_iter()
             .find(|(id, r)| a.streams.get(id).is_some_and(|p|
-                picture_rect(content_rect(h, *r), &p.surface).contains(point.0, point.1)))
+                visible_rect(content_rect(h, *r), &p.surface).contains(point.0, point.1)))
             .map(|(id, _)| id)
             .filter(|id| {
                 *id != a.active && a.streams.get(id).is_some_and(|p| p.surface.interactive())
@@ -1425,18 +1443,18 @@ fn route_input(h: HWND, m: &MSG, a: &mut App) -> bool {
                 }
             }
             let (x, y) = (point.x, point.y);
-            let Some((_, r)) = geometry(h, a)
+            let Some((_, (r, vis))) = geometry(h, a)
                 .panes
                 .into_iter()
-                .map(|(pane, r)| (pane, picture_rect(content_rect(h, r), &surface)))
-                .find(|(pane, r)| *pane == id && (a.relative_mouse.is_some() || r.contains(x, y)))
+                .map(|(pane, r)| { let slot = content_rect(h, r); (pane, (picture_rect(slot, &surface), visible_rect(slot, &surface))) })
+                .find(|(pane, (_, vis))| *pane == id && (a.relative_mouse.is_some() || vis.contains(x, y)))
             else {
                 if m.message != WM_MOUSEMOVE {
                     release_input(a)
                 }
                 return false;
             };
-            let position = video_position(r, x, y).map(|(x,y)| input::Input::Position(x,y));
+            let position = video_position_in(r, vis, x, y).map(|(x,y)| input::Input::Position(x,y));
             if a.relative_mouse.is_none() && m.message != WM_MOUSEMOVE {
                 button_position = position;
             }
@@ -3817,7 +3835,7 @@ pub fn run(
                     let (x,y)=(m.lParam as i16 as i32,(m.lParam >> 16) as i16 as i32);
                     if geometry(h,a).panes.iter().any(|(id,r)| {
                         let slot = content_rect(h,*r);
-                        a.streams.get(id).map_or(slot, |p| picture_rect(slot, &p.surface)).contains(x,y)
+                        a.streams.get(id).map_or(slot, |p| visible_rect(slot, &p.surface)).contains(x,y)
                     }) {
                         a.content_presses = a.content_presses.wrapping_add(1);
                     }
