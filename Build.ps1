@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-only
 # Copyright (C) 2026 saturnone1 and contributors. Modifications to moonlight-stream/moonlight-qt (GPL-3.0).
-param([switch]$StageOnly,[switch]$Finalize,[string]$EngineBin='engine/bin',[string]$FFmpegDir=$EngineBin,[switch]$SkipEngine,[switch]$Dev,[string]$Id=("151-"+(Get-Date -Format yyyyMMdd-HHmmss)))
+param([switch]$StageOnly,[switch]$Finalize,[string]$EngineBin='engine/bin',[string]$FFmpegDir=$EngineBin,[switch]$SkipEngine,[switch]$Dev,[string]$Version=(Get-Content -Raw "$PSScriptRoot/app/version.txt").Trim(),[string]$Id=("151-"+(Get-Date -Format yyyyMMdd-HHmmss)))
 $ErrorActionPreference='Stop'
 $priorPath=$env:PATH
 $priorHash=$env:PYTHONHASHSEED
@@ -25,7 +25,9 @@ try {
         $env:PATH="$PSScriptRoot\.venv\Scripts;$env:SystemRoot\System32;$env:SystemRoot"
         $env:PYTHONHASHSEED="0"
         $env:SOURCE_DATE_EPOCH="1735689600"
-        & $python -m PyInstaller --windowed --onedir --name Selene --distpath $stage --workpath .cache/work --specpath .cache --icon "$PSScriptRoot\ui\assets\icon\moonlight.ico" ui/main.py
+        & $python scripts/version_info.py $Version "$PSScriptRoot\.cache\version-info.txt"
+        if ($LASTEXITCODE) {throw 'Version details failed'}
+        & $python -m PyInstaller --windowed --onedir --name Selene --distpath $stage --workpath .cache/work --specpath .cache --icon "$PSScriptRoot\ui\assets\icon\moonlight.ico" --version-file "$PSScriptRoot\.cache\version-info.txt" ui/main.py
         if ($LASTEXITCODE) {throw 'Packaging failed'}
         $bin="$stage\Selene"
         Copy-Item "$EngineBin/*" $bin -Recurse
