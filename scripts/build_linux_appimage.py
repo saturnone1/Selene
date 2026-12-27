@@ -110,6 +110,28 @@ def strip_host_libs(internal):
             item.unlink()
 
 
+def bundle_libopus(engine_out, internal):
+    """Build libopus.so.0 from the pinned PIC static opus archive so QtWebEngine works on minimal Linux hosts."""
+    archives = list((engine_out / "work/opus").glob("*/.libs/libopus.a"))
+    if not archives:
+        raise RuntimeError("Missing built static libopus.a for AppImage QtWebEngine runtime")
+    target = internal / "libopus.so.0"
+    run(
+        "cc",
+        "-shared",
+        "-Wl,-soname,libopus.so.0",
+        "-Wl,--whole-archive",
+        archives[0],
+        "-Wl,--no-whole-archive",
+        "-lm",
+        "-o",
+        target,
+    )
+    qt_lib = internal / "PySide6/Qt/lib"
+    if qt_lib.is_dir():
+        shutil.copy2(target, qt_lib / "libopus.so.0")
+
+
 def collect_licenses(venv_site, app_dir):
     legal = app_dir / "licenses"
     legal.mkdir(parents=True, exist_ok=True)
@@ -173,6 +195,7 @@ def main():
     frozen = stage / "Selene"
     ensure_qt_plugins(venv_python, frozen / "_internal")
     strip_host_libs(frozen / "_internal")
+    bundle_libopus(engine_out, frozen / "_internal")
 
     for qml in (REPO / "ui").glob("*.qml"):
         shutil.copy2(qml, frozen / qml.name)
