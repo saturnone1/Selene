@@ -10,6 +10,9 @@ use windows_sys::Win32::{
     },
 };
 
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct Guid(pub [u8; 16]);
 /// `SDL_GamepadBinding`: what a button or axis of the standard pad is read from.
 #[repr(C)]
 pub struct Binding {
@@ -19,6 +22,7 @@ pub struct Binding {
     pub output: [c_int; 3],
 }
 pub enum Gamepad {}
+pub enum Joystick {}
 
 macro_rules! api {
     ($($name:ident($($arg:ty),*) $(-> $ret:ty)?;)*) => {
@@ -42,10 +46,28 @@ api! {
     SDL_FlushEvents(u32, u32);
     SDL_IOFromConstMem(*const c_void, usize) -> *mut c_void;
     SDL_AddGamepadMappingsFromIO(*mut c_void, bool) -> c_int;
+    SDL_AddGamepadMapping(*const c_char) -> c_int;
+    SDL_ReloadGamepadMappings() -> bool;
+    SDL_GetGamepadMappingForGUID(Guid) -> *mut c_char;
+    SDL_GUIDToString(Guid, *mut c_char, c_int);
     SDL_UpdateGamepads();
+    SDL_UpdateJoysticks();
     SDL_SetGamepadEventsEnabled(bool);
     SDL_SetJoystickEventsEnabled(bool);
     SDL_GetGamepads(*mut c_int) -> *mut u32;
+    SDL_GetJoysticks(*mut c_int) -> *mut u32;
+    SDL_IsGamepad(u32) -> bool;
+    SDL_GetJoystickGUIDForID(u32) -> Guid;
+    SDL_GetJoystickNameForID(u32) -> *const c_char;
+    SDL_OpenJoystick(u32) -> *mut Joystick;
+    SDL_CloseJoystick(*mut Joystick);
+    SDL_GetNumJoystickButtons(*mut Joystick) -> c_int;
+    SDL_GetNumJoystickAxes(*mut Joystick) -> c_int;
+    SDL_GetNumJoystickHats(*mut Joystick) -> c_int;
+    SDL_GetJoystickButton(*mut Joystick, c_int) -> bool;
+    SDL_GetJoystickAxis(*mut Joystick, c_int) -> i16;
+    SDL_GetJoystickAxisInitialState(*mut Joystick, c_int, *mut i16) -> bool;
+    SDL_GetJoystickHat(*mut Joystick, c_int) -> u8;
     SDL_GetGamepadNameForID(u32) -> *const c_char;
     SDL_GetGamepadTypeForID(u32) -> c_int;
     SDL_OpenGamepad(u32) -> *mut Gamepad;
