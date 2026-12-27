@@ -87,7 +87,7 @@ def parser():
     for flag, value in RESOLUTIONS.items():
         size.add_argument(f"--{flag}", dest="resolution", action="store_const", const=value, help=value)
     size.add_argument("--resolution", type=resolution, metavar="WxH")
-    stream.add_argument("--fps", type=number(10, 480))
+    stream.add_argument("--fps", type=number(10, 240))
     stream.add_argument("--bitrate", type=number(500, 500000), metavar="KBPS")
     stream.add_argument("--packet-size", type=number(512, 1392), metavar="BYTES")
     stream.add_argument("--video-codec", choices=["auto", "H.264", "HEVC", "AV1"])

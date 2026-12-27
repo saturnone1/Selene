@@ -522,7 +522,7 @@ pub fn video_position_in(r: Rect, visible: Rect, x: i32, y: i32) -> Option<(i16,
         let last = i64::from((size - 1).max(1));
         ((i64::from(n) * max + last / 2) / last) as i16
     };
-    visible.contains(x, y).then(|| (axis(x - r.x, r.w, 1279), axis(y - r.y, r.h, 719)))
+    (r.contains(x, y) && visible.contains(x, y)).then(|| (axis(x - r.x, r.w, 1279), axis(y - r.y, r.h, 719)))
 }
 
 #[test]
@@ -540,6 +540,16 @@ fn cover_fills_the_slot_and_maps_the_visible_edges() {
     let near = video_fit(Rect { x: 0, y: 0, w: 1602, h: 1002 }, 1920, 1080, "auto");
     assert_eq!(near.h, 1000);
     assert_eq!(video_fit(slot, 1920, 1080, "auto").h, a.h);
+}
+
+#[test]
+fn pointer_outside_the_frame_is_ignored_even_when_visible_is_larger() {
+    let frame = Rect { x: 100, y: 100, w: 640, h: 360 };
+    let slot = Rect { x: 0, y: 0, w: 1000, h: 800 }; // letterboxed
+    assert!(video_position_in(frame, slot, 50, 300).is_none());
+    assert!(video_position_in(frame, slot, 300, 50).is_none());
+    assert!(video_position_in(frame, slot, 740, 300).is_none());
+    assert_eq!(video_position_in(frame, slot, 100, 100), Some((0, 0)));
 }
 
 #[test]

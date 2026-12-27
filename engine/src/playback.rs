@@ -531,7 +531,7 @@ impl Output {
             ])
             // Rawvideo needs no parallel compression. Auto frame threading
             // queues one picture per worker before writing the first BGRA frame.
-            .args(if small_sdr { &["-threads", "1"][..] } else { &[] })
+            .args(["-threads", "1"])
             .args(["-f", "rawvideo", "pipe:1"])
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
