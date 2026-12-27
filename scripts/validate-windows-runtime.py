@@ -112,27 +112,13 @@ def validate_pe_dependencies(payload: Path, system_dlls: Path | None = None):
         raise RuntimeError('Missing Windows runtime dependencies:\n' + '\n'.join(f'{source} -> {name}' for source, name in errors))
 
 
-def validate_runtime(payload: Path, system_dlls: Path | None = None):
-    required = ['Moonlight.exe', 'SDL2.dll', 'platforms/qwindows.dll']
-    sdl = payload / 'SDL2.dll'
-    if sdl.is_file() and b'sdl3.dll' in sdl.read_bytes().lower():
-        required.append('SDL3.dll')
-    missing = [name for name in required if not (payload / name).is_file() or not (payload / name).stat().st_size]
-    if not any((payload / 'tls' / name).is_file() and (payload / 'tls' / name).stat().st_size
-               for name in ['qschannelbackend.dll', 'qopensslbackend.dll']):
-        missing.append('a Qt TLS backend (qschannelbackend.dll or qopensslbackend.dll)')
-    if missing:
-        raise RuntimeError('Moonlight runtime payload is incomplete: ' + ', '.join(missing))
-    validate_pe_dependencies(payload, system_dlls)
-
-
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('directory', type=Path)
     parser.add_argument('--system-dlls', type=Path, help='Windows inbox DLL catalog for the target OS')
     args = parser.parse_args()
     try:
-        validate_runtime(args.directory, args.system_dlls)
+        validate_pe_dependencies(args.directory, args.system_dlls)
     except (RuntimeError, OSError, ValueError) as error:
         parser.exit(1, str(error) + '\n')
     print('Windows runtime dependencies verified')

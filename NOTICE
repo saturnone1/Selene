@@ -14,25 +14,24 @@ retained. This version is distributed under the same license, GPL-3.0-only,
 without any warranty.
 
 Modifications: this version was created from Moonlight and changed starting in
-October 2026. The changes (multi-host workspace window, text clipboard exchange,
-Korean interface text and bundled fonts, removal of the update and Discord buttons
-from the main window, Windows installer and FFmpeg runtime packaging scripts, the
-Rust "engine" crate, Qt prototype UI under ui/, and the Selene name and icon) are
-recorded commit by commit in the Git history of
+October 2026. The changes (Rust "engine" crate, Qt Quick workspace UI under ui/,
+file and text transfer, Korean interface text and bundled fonts, Windows installer
+and FFmpeg runtime packaging scripts, the Selene name and icon, and removal of the
+original Qt client) are recorded commit by commit in the Git history of
 https://github.com/saturnone1/Moonlight . The code was last merged with upstream
 revision f36f2c67 (moonlight-stream/moonlight-qt, 2026-12-25). Files written for
 this version carry an SPDX GPL-3.0-only header.
 
-Name change: the display name (window titles, the ui/ multi-session workspace, the Qt workspace window, Windows
-file properties, installer product name, Korean strings and the icon) changed.
-The Windows installer launches Selene.exe. The Qt client retains Moonlight.exe.
-Internal identifiers, the application name used
-for settings and data paths, the protocol, and the Linux desktop and AppStream
-identifiers are unchanged.
+Name change: the display name (window titles, the ui/ multi-session workspace,
+Windows file properties, installer product name, Korean strings and the icon)
+changed. The Windows installer launches Selene.exe. The original Qt client
+(Moonlight.exe) was removed from the main branch; its complete source is kept on
+the archive/old-ui branch. Internal identifiers, the application name used for
+settings and data paths, and the protocol are unchanged.
 
 Corresponding source: for any binary you receive, the complete corresponding
 source is the Git revision it was built from in the repository above, together
-with the submodules it pins (see .gitmodules). If you distribute binaries, you
+with any submodules that revision pins. If you distribute binaries, you
 must provide that source as described in section 6 of the GPL. This repository
 contains no automation that bundles the source into a binary package, so whoever
 distributes a binary has to do this. See THIRD_PARTY_NOTICES.md,
