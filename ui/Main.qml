@@ -1237,6 +1237,7 @@ Rectangle {
             let old=engineState
             engineState=JSON.parse(raw)
             syncPair()
+            mappingDialog.consumeCapture()
             if(old.release?.status!==engineState.release?.status&&engineState.release?.status==="disconnected")warn(tx("입력 대상의 연결이 종료되었습니다"))
             if((engineState.clipboardFailures||0)>(old.clipboardFailures||0))warn(tx("텍스트를 보내지 못해 붙여넣기를 취소했습니다. 다시 붙여넣으세요"))
         }
@@ -2428,17 +2429,22 @@ Rectangle {
                     if(pads.length)return pads.map(p=>(p.name||tx("게임패드"))+(p.battery!=null?" ("+p.battery+"%)":"")).join(", ")
                     return tx("Xbox·PlayStation·Switch 및 일반 게임패드 입력·진동 지원")
                 }
+                if(row[1]==="gamepadMappings"){
+                    let saved=Object.keys(doc.gamepadMappings||{}).length
+                    return saved?tx("패드 종류별 사용자 매핑 저장됨")+(" ("+saved+")"):tx("버튼별 변경, 패드 종류별 저장·초기화·가져오기·내보내기")
+                }
                 if(row[1]==="connectionWarnings")return tx("영상 복구 요청 시 해당 화면에 표시")
                 if(row[1]==="detectBlockedConnections")return tx("연결 실패 시 포트 차단 여부 확인")
                 if(row[1]==="absoluteMouseMode")return tx("끄면 마우스 이동량을 전송합니다 · 입력 중 메뉴는 Ctrl+Alt+Space")
                 return effects[catalog.findIndex(t=>t[1]===row[1])]||groups[row[0]]
             }
             function shown(row){
+                if(row[1]==="gamepadMappings")return tx("편집")
                 let v=value(row),i=catalog.findIndex(t=>t[1]===row[1])
                 if(v===undefined||v===null)v=(local&&row[4]?doc.defaults?.[row[1]]:undefined)??initial[i]??false
                 return label(v)
             }
-            property var catalog:[[0,"resolution",tx("해상도"),["1280x720","1920x1080","2560x1440","3840x2160"],true],[0,"fps",tx("프레임 속도"),["24","30","60","90","120","144"],true],[0,"bitrate",tx("비트레이트 (kbps)"),["4000","8000","15000","30000","50000","100000"],true],[0,"video-codec",tx("비디오 코덱"),["auto","H.264","HEVC","AV1"],true],[0,"video-decoder",tx("비디오 디코더"),["auto","hardware","software"],true],[0,"video-fit",tx("화면 맞춤"),["contain","stretch"],true],[0,"hdr",tx("HDR 출력"),["false"],true],[0,"yuv444",tx("전체 색차 해상도 (4:4:4)"),["true","false"],true],[0,"vsync",tx("수직 동기화"),["true","false"],true],[0,"frame-pacing",tx("프레임 간격 조정"),["true","false"],true],[0,"host-display-changes",tx("호스트 화면 변경 허용"),["true","false"],true],[0,"keep-awake",tx("디스플레이 켜기 유지"),["true","false"],true],[0,"performance-overlay",tx("스트리밍 통계"),["true","false"],true],[1,"audio-config",tx("스피커 구성"),["stereo","5.1","7.1"],true],[1,"audio-on-host",tx("호스트에서도 소리 재생"),["true","false"],true],[2,"mouse-buttons-swap",tx("좌우 버튼 교환"),["true","false"],true],[2,"reverse-scroll-direction",tx("스크롤 방향 반전"),["true","false"],true],[3,"packet-size",tx("패킷 크기 (바이트)"),["512","1024","1200","1392"],true],[1,"audioPolicy",tx("오디오 대상"),["selected","all","muted"],false],[1,"muteInBackground",tx("백그라운드 음소거"),[true,false],false],[2,"absoluteMouseMode",tx("절대 마우스 좌표"),[true,false],false],[2,"holdTargetWhileKeysDown",tx("키를 누르는 동안 입력 대상 고정"),[true,false],false],[2,"focusFollowsMouse",tx("전체 화면에서 마우스로 포커스 이동"),[true,false],false],[2,"touchTrackpad",tx("터치패드 모드"),[true,false],false],[2,"systemKeys",tx("시스템 단축키"),["remote","fullscreen","local"],false],[2,"hostKey",tx("관리 단축키"),["F1","F2","F3","F4","F5","F6","F7","F8","F9","F10","F11","F12","F13","F14","F15","F16","F17","F18","F19","F20","F21","F22","F23","F24"],false],[2,"controllerInput",tx("컨트롤러 입력"),[true,false],false],[2,"forceGamepad",tx("게임패드 연결 유지"),[true,false],false],[2,"swapGamepadButtons",tx("게임패드 버튼 교환"),[true,false],false],[2,"gamepadMouse",tx("게임패드 마우스"),[true,false],false],[2,"backgroundGamepad",tx("백그라운드 게임패드 입력"),[true,false],false],[3,"connectOnOpen",tx("시작할 때 연결"),[true,false],false],[3,"autoReconnect",tx("자동 재연결"),[true,false],false],[3,"reconnectDelaySeconds",tx("재연결 대기 (초)"),[1,2,5,10,30,60],false],[3,"presetKeepConnections",tx("숨긴 화면 연결 유지"),[true,false],false],[3,"discoverOnLan",tx("LAN 자동 검색"),[true,false],false],[3,"discoveryIntervalSeconds",tx("검색 간격 (초)"),[15,30,60,120,300],false],[3,"connectionTimeoutSeconds",tx("연결 제한 시간 (초)"),[1,3,5,8,15,30,60],false],[3,"connectionWarnings",tx("연결 품질 경고"),[true,false],false],[3,"detectBlockedConnections",tx("포트 차단 검사"),[true,false],false],[3,"discoveryTimeoutMs",tx("주소 확인 제한 (ms)"),[200,1000,2000,5000,30000],false],[3,"discoveryRetries",tx("주소 확인 재시도"),[0,1,5,10,30],false],[3,"discoveryRetryMs",tx("준비 대기 (ms)"),[0,1000,5000,10000,60000],false],[3,"processStopTimeoutMs",tx("종료 대기 (ms)"),[100,1000,5000,10000,60000],false],[4,"launchWindow",tx("시작 창"),["windowed","borderless","maximized","fullscreen"],false],[4,"reducedMotion",tx("동작 줄이기"),[true,false],false],[4,"language",tx("언어"),["system","English","Français","简体中文","Deutsch","Norwegian Bokmål","русский","Español","日本語","Tiếng Việt","ภาษาไทย","한국어","Magyar","Nederlands","Svenska","Türkçe","Українська","繁體中文","Português","Português do Brasil","Ελληνικά","Italiano","हिन्दी, हिंदी","Język polski","Čeština","עִבְרִית","کرمانجیی خواروو","Lietuvių kalba","Eesti","Български","Esperanto","தமிழ்"],false],[4,"configurationWarnings",tx("설정 경고"),[true,false],false],[4,"quitAppAfter",tx("연결 해제 시 앱 종료"),[true,false],false],[4,"richPresence",tx("Discord 상태 표시"),[true,false],false],[4,"unlockBitrate",tx("비트레이트 제한 해제"),[true,false],false],[3,"discoverLoopbackOnly",tx("이 PC에서만 검색"),[true,false],false],[2,"clipboardSync",tx("텍스트 클립보드 자동 공유"),[true,false],false]]
+            property var catalog:[[0,"resolution",tx("해상도"),["1280x720","1920x1080","2560x1440","3840x2160"],true],[0,"fps",tx("프레임 속도"),["24","30","60","90","120","144"],true],[0,"bitrate",tx("비트레이트 (kbps)"),["4000","8000","15000","30000","50000","100000"],true],[0,"video-codec",tx("비디오 코덱"),["auto","H.264","HEVC","AV1"],true],[0,"video-decoder",tx("비디오 디코더"),["auto","hardware","software"],true],[0,"video-fit",tx("화면 맞춤"),["contain","stretch"],true],[0,"hdr",tx("HDR 출력"),["false"],true],[0,"yuv444",tx("전체 색차 해상도 (4:4:4)"),["true","false"],true],[0,"vsync",tx("수직 동기화"),["true","false"],true],[0,"frame-pacing",tx("프레임 간격 조정"),["true","false"],true],[0,"host-display-changes",tx("호스트 화면 변경 허용"),["true","false"],true],[0,"keep-awake",tx("디스플레이 켜기 유지"),["true","false"],true],[0,"performance-overlay",tx("스트리밍 통계"),["true","false"],true],[1,"audio-config",tx("스피커 구성"),["stereo","5.1","7.1"],true],[1,"audio-on-host",tx("호스트에서도 소리 재생"),["true","false"],true],[2,"mouse-buttons-swap",tx("좌우 버튼 교환"),["true","false"],true],[2,"reverse-scroll-direction",tx("스크롤 방향 반전"),["true","false"],true],[3,"packet-size",tx("패킷 크기 (바이트)"),["512","1024","1200","1392"],true],[1,"audioPolicy",tx("오디오 대상"),["selected","all","muted"],false],[1,"muteInBackground",tx("백그라운드 음소거"),[true,false],false],[2,"absoluteMouseMode",tx("절대 마우스 좌표"),[true,false],false],[2,"holdTargetWhileKeysDown",tx("키를 누르는 동안 입력 대상 고정"),[true,false],false],[2,"focusFollowsMouse",tx("전체 화면에서 마우스로 포커스 이동"),[true,false],false],[2,"touchTrackpad",tx("터치패드 모드"),[true,false],false],[2,"systemKeys",tx("시스템 단축키"),["remote","fullscreen","local"],false],[2,"hostKey",tx("관리 단축키"),["F1","F2","F3","F4","F5","F6","F7","F8","F9","F10","F11","F12","F13","F14","F15","F16","F17","F18","F19","F20","F21","F22","F23","F24"],false],[2,"controllerInput",tx("컨트롤러 입력"),[true,false],false],[2,"forceGamepad",tx("게임패드 연결 유지"),[true,false],false],[2,"swapGamepadButtons",tx("게임패드 버튼 교환"),[true,false],false],[2,"gamepadMouse",tx("게임패드 마우스"),[true,false],false],[2,"backgroundGamepad",tx("백그라운드 게임패드 입력"),[true,false],false],[3,"connectOnOpen",tx("시작할 때 연결"),[true,false],false],[3,"autoReconnect",tx("자동 재연결"),[true,false],false],[3,"reconnectDelaySeconds",tx("재연결 대기 (초)"),[1,2,5,10,30,60],false],[3,"presetKeepConnections",tx("숨긴 화면 연결 유지"),[true,false],false],[3,"discoverOnLan",tx("LAN 자동 검색"),[true,false],false],[3,"discoveryIntervalSeconds",tx("검색 간격 (초)"),[15,30,60,120,300],false],[3,"connectionTimeoutSeconds",tx("연결 제한 시간 (초)"),[1,3,5,8,15,30,60],false],[3,"connectionWarnings",tx("연결 품질 경고"),[true,false],false],[3,"detectBlockedConnections",tx("포트 차단 검사"),[true,false],false],[3,"discoveryTimeoutMs",tx("주소 확인 제한 (ms)"),[200,1000,2000,5000,30000],false],[3,"discoveryRetries",tx("주소 확인 재시도"),[0,1,5,10,30],false],[3,"discoveryRetryMs",tx("준비 대기 (ms)"),[0,1000,5000,10000,60000],false],[3,"processStopTimeoutMs",tx("종료 대기 (ms)"),[100,1000,5000,10000,60000],false],[4,"launchWindow",tx("시작 창"),["windowed","borderless","maximized","fullscreen"],false],[4,"reducedMotion",tx("동작 줄이기"),[true,false],false],[4,"language",tx("언어"),["system","English","Français","简体中文","Deutsch","Norwegian Bokmål","русский","Español","日本語","Tiếng Việt","ภาษาไทย","한국어","Magyar","Nederlands","Svenska","Türkçe","Українська","繁體中文","Português","Português do Brasil","Ελληνικά","Italiano","हिन्दी, हिंदी","Język polski","Čeština","עִבְרִית","کرمانجیی خواروو","Lietuvių kalba","Eesti","Български","Esperanto","தமிழ்"],false],[4,"configurationWarnings",tx("설정 경고"),[true,false],false],[4,"quitAppAfter",tx("연결 해제 시 앱 종료"),[true,false],false],[4,"richPresence",tx("Discord 상태 표시"),[true,false],false],[4,"unlockBitrate",tx("비트레이트 제한 해제"),[true,false],false],[3,"discoverLoopbackOnly",tx("이 PC에서만 검색"),[true,false],false],[2,"clipboardSync",tx("텍스트 클립보드 자동 공유"),[true,false],false],[2,"gamepadMappings",tx("게임패드 버튼 매핑"),[],false]]
             property var groups:[tx("영상"),tx("오디오"),tx("입력 장치"),tx("네트워크"),tx("작업 공간")]
             function value(row){return row[4]?(local?pane(chosen).overrides:doc.defaults)?.[row[1]]:doc[row[1]]}
             function label(v){let names={auto:tx("자동"),hardware:tx("하드웨어"),software:tx("소프트웨어"),contain:tx("원본 비율"),stretch:tx("화면 채우기"),stereo:tx("스테레오"),system:tx("시스템"),all:tx("전체"),selected:tx("선택 화면"),muted:tx("음소거"),windowed:tx("창 모드"),fullscreen:tx("전체 화면"),local:tx("이 PC"),remote:tx("원격 PC")};if(names[v])return names[v];return v===undefined||v===null?tx("기본값"):String(v)==="true"?tx("켜기"):String(v)==="false"?tx("끄기"):String(v)}
@@ -2525,7 +2531,7 @@ Rectangle {
                     Icon{glyph:"down";anchors.right:parent.right;anchors.rightMargin:16;y:compactSettings?68:24;tone:1}
                     function focusRow(){opt.forceActiveFocus()}
                     Hit{id:opt;Accessible.expandable:true;Accessible.expanded:picker.visible&&picker.owner===opt;Accessible.description:Accessible.expanded?tx("선택 목록 열림"):tx("선택 목록 닫힘");objectName:modelData[2]+" · "+settings.shown(modelData);onActiveFocusChanged:if(activeFocus&&!options.following)options.positionViewAtIndex(index,ListView.Contain)
-                        onClicked:{picker.row=modelData;picker.owner=opt;picker.open()}
+                        onClicked:{if(modelData[1]==="gamepadMappings"){mappingDialog.owner=opt;mappingDialog.openEditor()}else{picker.row=modelData;picker.owner=opt;picker.open()}}
                     }
                 }
                 T{visible:!options.count;text:tx("일치하는 설정이 없습니다");color:muted;y:16}
@@ -2547,6 +2553,170 @@ Rectangle {
                         T{x:10;y:10;visible:modelData===(settings.value(picker.row)??null);text:"✓";color:choices.currentIndex===index?ink:accent}
                         MouseArea{id:choiceHit;anchors.fill:parent;hoverEnabled:true;onClicked:choices.choose(index)}
                         Rectangle{anchors.fill:parent;radius:8;color:choiceHit.pressed?pressedFill:"transparent"}
+                    }
+                }
+            }
+            Dialog{id:mappingDialog;objectName:"gamepadMappingDialog";modal:true;focus:true;anchors.centerIn:parent
+                width:Math.min(720,settings.width-24);height:Math.min(640,settings.height-24);padding:18
+                property var owner:null
+                property string selectedGuid:""
+                property int selectedId:0
+                property string selectedName:""
+                property var draftBindings:({})
+                property string statusNote:""
+                property string activeCaptureControl:""
+                property var controlRows:[
+                    ["a","A / ×"],["b","B / ○"],["x","X / □"],["y","Y / △"],
+                    ["leftshoulder","LB / L1"],["rightshoulder","RB / R1"],["lefttrigger","LT / L2"],["righttrigger","RT / R2"],
+                    ["back","Back / Create / -"],["start","Start / Options / +"],["guide","Guide / PS / Home"],
+                    ["leftstick","L3"],["rightstick","R3"],
+                    ["dpup",tx("십자키 위")],["dpdown",tx("십자키 아래")],["dpleft",tx("십자키 왼쪽")],["dpright",tx("십자키 오른쪽")],
+                    ["leftx",tx("왼쪽 스틱 X")],["lefty",tx("왼쪽 스틱 Y")],["rightx",tx("오른쪽 스틱 X")],["righty",tx("오른쪽 스틱 Y")],
+                    ["misc1",tx("공유 / 캡처")],["paddle1",tx("패들 1")],["paddle2",tx("패들 2")],["paddle3",tx("패들 3")],["paddle4",tx("패들 4")],["touchpad",tx("터치패드 클릭")]
+                ]
+                function padEntries(){
+                    let list=[],seen={}
+                    for(let p of (engineState.gamepads||[])){
+                        if(!p.guid||seen[p.guid])continue
+                        seen[p.guid]=true
+                        list.push({guid:p.guid,id:p.id,name:p.name||tx("게임패드"),connected:true,mapped:!!p.mapped,custom:!!(doc.gamepadMappings&&doc.gamepadMappings[p.guid]),bindings:p.bindings||{}})
+                    }
+                    let saved=doc.gamepadMappings||{}
+                    for(let g of Object.keys(saved)){
+                        if(seen[g])continue
+                        let parts=String(saved[g]).split(",")
+                        let map={}
+                        for(let item of parts.slice(2)){let kv=item.split(":");if(kv.length===2&&kv[0]!=="platform")map[kv[0]]=kv[1]}
+                        list.push({guid:g,id:0,name:parts[1]||tx("저장된 게임패드"),connected:false,mapped:true,custom:true,bindings:map})
+                    }
+                    return list
+                }
+                function selectPad(entry){
+                    if(activeCaptureControl){call("gamepadCaptureCancel");activeCaptureControl=""}
+                    if(!entry){selectedGuid="";selectedId=0;selectedName="";draftBindings={};return}
+                    selectedGuid=entry.guid;selectedId=entry.id||0;selectedName=entry.name||tx("게임패드")
+                    draftBindings=JSON.parse(JSON.stringify(entry.bindings||{}))
+                    statusNote=""
+                }
+                function openEditor(){
+                    let entries=padEntries()
+                    let current=entries.find(e=>e.guid===selectedGuid)||entries[0]||null
+                    selectPad(current)
+                    open()
+                }
+                function saveMapping(){
+                    if(!selectedGuid)return
+                    let res=call("gamepadMappingFormat",{guid:selectedGuid,name:selectedName,bindings:draftBindings})
+                    if(!res.ok){statusNote=res.error||tx("매핑을 저장하지 못했습니다");return}
+                    let d=clone();d.gamepadMappings=Object.assign({},d.gamepadMappings||{})
+                    d.gamepadMappings[res.guid]=res.mapping
+                    if(save(d)){statusNote=tx("저장됨");settings.savedNote=true}
+                }
+                function resetMapping(){
+                    if(!selectedGuid)return
+                    let d=clone()
+                    if(d.gamepadMappings){delete d.gamepadMappings[selectedGuid];if(!Object.keys(d.gamepadMappings).length)delete d.gamepadMappings}
+                    if(save(d)){
+                        statusNote=tx("기본 매핑으로 초기화했습니다")
+                        let fresh=padEntries().find(e=>e.guid===selectedGuid)
+                        if(fresh)draftBindings=JSON.parse(JSON.stringify(fresh.bindings||{}))
+                        else selectPad(padEntries()[0]||null)
+                    }
+                }
+                function startCapture(ctrl){
+                    if(!selectedId){statusNote=tx("연결된 패드에서만 눌러서 지정할 수 있습니다");return}
+                    activeCaptureControl=ctrl
+                    let res=call("gamepadCaptureStart",{id:selectedId,control:ctrl})
+                    if(res.ok){statusNote=tx("패드에서 원하는 버튼이나 스틱을 누르세요…");consumeCapture()}
+                    else{activeCaptureControl="";statusNote=res.error||tx("입력을 시작하지 못했습니다")}
+                }
+                function importFromFile(){
+                    let res=call("gamepadMappingImportFile",{path:mappingFilePath.query})
+                    if(!res.ok){statusNote=res.error||tx("가져오기에 실패했습니다");return}
+                    let d=clone();d.gamepadMappings=Object.assign({},d.gamepadMappings||{},res.mappings||{})
+                    if(save(d)){statusNote=tx("매핑을 가져왔습니다")+" ("+res.count+")";selectPad(padEntries().find(e=>e.guid===selectedGuid)||padEntries()[0]||null)}
+                }
+                function importFromText(){
+                    let res=call("gamepadMappingParse",{text:mappingPasteInput.query})
+                    if(!res.ok){statusNote=res.error||tx("매핑 형식을 확인하세요");return}
+                    let d=clone();d.gamepadMappings=Object.assign({},d.gamepadMappings||{},res.mappings||{})
+                    if(save(d)){mappingPasteInput.query="";statusNote=tx("매핑을 가져왔습니다")+" ("+res.count+")";selectPad(padEntries().find(e=>e.guid===selectedGuid)||padEntries()[0]||null)}
+                }
+                function exportToFile(){
+                    let toExport={}
+                    if(selectedGuid&&Object.keys(draftBindings).length){
+                        let fmt=call("gamepadMappingFormat",{guid:selectedGuid,name:selectedName,bindings:draftBindings})
+                        if(fmt.ok)toExport[fmt.guid]=fmt.mapping
+                    }
+                    Object.assign(toExport,doc.gamepadMappings||{})
+                    if(!Object.keys(toExport).length){statusNote=tx("내보낼 매핑이 없습니다");return}
+                    let res=call("gamepadMappingExportFile",{path:mappingFilePath.query,mappings:toExport})
+                    statusNote=res.ok?(tx("내보내기를 마쳤습니다")+" ("+res.count+")"):(res.error||tx("내보내기에 실패했습니다"))
+                }
+                function consumeCapture(){
+                    if(!visible||!activeCaptureControl)return
+                    let cap=engineState.mappingCapture
+                    if(!cap)return
+                    if(cap.status==="captured"&&cap.control===activeCaptureControl&&cap.token){
+                        let next=Object.assign({},draftBindings)
+                        next[cap.control]=cap.token
+                        draftBindings=next
+                        activeCaptureControl=""
+                        statusNote=tx("입력을 지정했습니다")+": "+cap.token
+                        call("gamepadCaptureCancel")
+                    }else if(cap.status==="timeout"||cap.status==="error"){
+                        activeCaptureControl=""
+                        statusNote=cap.error||tx("입력 대기 시간이 지났습니다")
+                    }
+                }
+                onClosed:{if(activeCaptureControl){call("gamepadCaptureCancel");activeCaptureControl=""}if(owner)owner.forceActiveFocus()}
+                background:Rectangle{color:panel;border.color:outline;radius:14}
+                contentItem:Column{spacing:10
+                    Row{width:parent.width;spacing:8
+                        T{text:tx("게임패드 버튼 매핑");font.pixelSize:20;font.weight:700;width:parent.width-100;elide:Text.ElideRight}
+                        Btn{label:tx("닫기");onTap:mappingDialog.close()}
+                    }
+                    Row{width:parent.width;spacing:6;visible:mappingDialog.padEntries().length>0
+                        Repeater{model:mappingDialog.padEntries()
+                            Btn{label:modelData.name+(modelData.custom?" ★":"");active:mappingDialog.selectedGuid===modelData.guid;onTap:mappingDialog.selectPad(modelData)}
+                        }
+                    }
+                    T{visible:mappingDialog.padEntries().length===0;color:muted;text:tx("연결된 패드가 없습니다. 패드를 연결하거나 아래에서 SDL 매핑을 가져오세요.");wrapMode:Text.WordWrap;width:parent.width}
+                    Row{width:parent.width;spacing:10;visible:!!mappingDialog.selectedGuid
+                        T{color:muted;font.pixelSize:12;text:"GUID: "+mappingDialog.selectedGuid;elide:Text.ElideRight;width:parent.width-120}
+                        T{color:accent;font.pixelSize:12;text:(doc.gamepadMappings&&doc.gamepadMappings[mappingDialog.selectedGuid])?tx("사용자 지정"):tx("기본값")}
+                    }
+                    Rectangle{width:parent.width;height:34;radius:8;color:hoverFill;visible:!!mappingDialog.activeCaptureControl
+                        Row{anchors.fill:parent;anchors.margins:6;spacing:8
+                            T{text:tx("패드에서 원하는 버튼이나 스틱을 누르세요…");color:accent;anchors.verticalCenter:parent.verticalCenter}
+                            Btn{label:tx("취소");onTap:{call("gamepadCaptureCancel");mappingDialog.activeCaptureControl="";mappingDialog.statusNote=""}}
+                        }
+                    }
+                    ListView{id:mappingControls;width:parent.width;height:Math.max(160,mappingDialog.height-280);clip:true;spacing:4;visible:!!mappingDialog.selectedGuid
+                        ScrollBar.vertical:Rail{}
+                        model:mappingDialog.controlRows
+                        delegate:Rectangle{width:mappingControls.width-14;height:40;radius:7;color:menuSurface
+                            T{x:12;anchors.verticalCenter:parent.verticalCenter;width:190;elide:Text.ElideRight;text:modelData[1];font.weight:600}
+                            T{x:210;anchors.verticalCenter:parent.verticalCenter;width:120;elide:Text.ElideRight;color:mappingDialog.draftBindings[modelData[0]]?accent:muted;text:mappingDialog.draftBindings[modelData[0]]||tx("미지정")}
+                            Row{anchors.right:parent.right;anchors.rightMargin:8;anchors.verticalCenter:parent.verticalCenter;spacing:6
+                                Btn{label:tx("변경");enabled:mappingDialog.selectedId>0&&!mappingDialog.activeCaptureControl;onTap:mappingDialog.startCapture(modelData[0])}
+                                Btn{label:tx("해제");outlined:true;enabled:!!mappingDialog.draftBindings[modelData[0]];onTap:{let next=Object.assign({},mappingDialog.draftBindings);delete next[modelData[0]];mappingDialog.draftBindings=next}}
+                            }
+                        }
+                    }
+                    Row{width:parent.width;spacing:8
+                        Search{id:mappingFilePath;objectName:"mappingFilePath";width:Math.max(180,parent.width-240);hint:tx("매핑 파일 경로 (.txt)")}
+                        Btn{label:tx("가져오기");outlined:true;onTap:mappingDialog.importFromFile()}
+                        Btn{label:tx("내보내기");outlined:true;onTap:mappingDialog.exportToFile()}
+                    }
+                    Row{width:parent.width;spacing:8
+                        Search{id:mappingPasteInput;width:Math.max(180,parent.width-130);hint:tx("SDL 매핑 문자열 붙여넣기")}
+                        Btn{label:tx("추가");outlined:true;onTap:mappingDialog.importFromText()}
+                    }
+                    Row{width:parent.width;spacing:8
+                        T{text:mappingDialog.statusNote;color:accent;font.pixelSize:13;width:Math.max(120,parent.width-210);elide:Text.ElideRight;anchors.verticalCenter:parent.verticalCenter}
+                        Btn{label:tx("초기화");outlined:true;enabled:!!mappingDialog.selectedGuid;onTap:mappingDialog.resetMapping()}
+                        Btn{label:tx("저장");primary:true;enabled:!!mappingDialog.selectedGuid;onTap:mappingDialog.saveMapping()}
                     }
                 }
             }

@@ -52,7 +52,17 @@ impl Backend for FakeBackend {
 fn run_loop_routes_feedback_updates_slots_and_calms_on_blur() {
     let shared = Arc::new(Shared::default());
     let pads = Arc::new(Mutex::new(vec![(
-        Listed { id: 9, name: "Fake DualSense".into(), kind: PLAYSTATION, battery: Some(80), slot: None },
+        Listed {
+            id: 9,
+            guid: "030000004c050000e60c000000006800".into(),
+            name: "Fake DualSense".into(),
+            kind: PLAYSTATION,
+            mapped: true,
+            mapping: String::new(),
+            custom: false,
+            battery: Some(80),
+            slot: None,
+        },
         Reading {
             id: 9,
             info: Info { kind: PLAYSTATION, capabilities: RUMBLE | RGB_LED, buttons: 0xf3ff },
@@ -393,5 +403,96 @@ fn real_sdl3_virtual_pads_input_sensors_touchpad_and_feedback() {
     let (list, readings) = sdl.poll(true);
     assert!(!list.iter().any(|p| p.id == ps5_id || p.id == sw_id));
     assert!(!readings.iter().any(|r| r.id == ps5_id || r.id == sw_id));
+
+    // --- Live capture, custom per-GUID remapping, and reset to default ---
+    let set_hat: unsafe extern "C" fn(*mut c_void, c_int, u8) -> bool =
+        sym!("SDL_SetJoystickVirtualHat", _);
+    let custom_desc = VirtualJoystickDesc {
+        version: std::mem::size_of::<VirtualJoystickDesc>() as u32,
+        ty: 1,
+        padding: 0,
+        vendor_id: 0x1234,
+        product_id: 0x5678,
+        naxes: 6,
+        nbuttons: 12,
+        nballs: 0,
+        nhats: 1,
+        ntouchpads: 0,
+        nsensors: 0,
+        padding2: [0; 2],
+        button_mask: (1u32 << 12) - 1,
+        axis_mask: (1u32 << 6) - 1,
+        name: c"Virtual Custom Pad".as_ptr(),
+        touchpads: std::ptr::null(),
+        sensors: std::ptr::null(),
+        userdata: std::ptr::null_mut(),
+        update: None,
+        set_player_index: None,
+        rumble: None,
+        rumble_triggers: None,
+        set_led: None,
+        send_effect: None,
+        set_sensors_enabled: None,
+        cleanup: None,
+    };
+    let cid = unsafe { attach(&custom_desc) };
+    assert_ne!(cid, 0);
+    let (list, _) = sdl.poll(false);
+    let listed = list.iter().find(|p| p.id == cid).expect("custom pad listed");
+    assert!(mappings::valid_guid(&listed.guid), "bad guid: {}", listed.guid);
+    assert!(!listed.custom);
+    let guid = listed.guid.clone();
+
+    // 1) Capture a button press -> b5 (poll_capture closes the capture handle once done)
+    sdl.start_capture(cid, "a").unwrap();
+    let cjs = unsafe { get_js(cid) };
+    assert!(!cjs.is_null());
+    unsafe { assert!(set_btn(cjs, 5, true)) };
+    let cap = sdl.poll_capture().expect("captured button");
+    assert_eq!((cap.status.as_str(), cap.control.as_str(), cap.token.as_str()), ("captured", "a", "b5"));
+
+    // 2) Capture a hat press -> h0.1
+    sdl.start_capture(cid, "dpup").unwrap();
+    let cjs = unsafe { get_js(cid) };
+    unsafe { assert!(set_hat(cjs, 0, 1)) };
+    let cap = sdl.poll_capture().expect("captured hat");
+    assert_eq!((cap.status.as_str(), cap.control.as_str(), cap.token.as_str()), ("captured", "dpup", "h0.1"));
+
+    // 3) Capture an axis deflection -> a2
+    sdl.start_capture(cid, "leftx").unwrap();
+    let cjs = unsafe { get_js(cid) };
+    unsafe { assert!(set_axis(cjs, 2, 30000)) };
+    let cap = sdl.poll_capture().expect("captured axis");
+    assert_eq!((cap.status.as_str(), cap.control.as_str(), cap.token.as_str()), ("captured", "leftx", "a2"));
+
+    // 4) Apply custom mapping for this GUID (mapping a:b5, b:b4) and verify b5 triggers A (0x1000).
+    let custom_line = format!("{guid},Virtual Custom Pad,a:b5,b:b4,dpup:h0.1,leftx:a2,platform:Windows,");
+    let mut user = BTreeMap::new();
+    user.insert(guid.clone(), custom_line);
+    sdl.reload_mappings(&user);
+
+    let (list, _) = sdl.poll(true);
+    let listed = list.iter().find(|p| p.id == cid).unwrap();
+    assert!(listed.custom);
+    assert!(listed.mapped);
+    let cjs = unsafe { get_js(cid) };
+    unsafe { assert!(set_btn(cjs, 5, true)) };
+    let (_, readings) = sdl.poll(true);
+    let r = readings.iter().find(|r| r.id == cid).unwrap();
+    assert_eq!(r.state.buttons & 0x1000, 0x1000, "custom remapped b5 should trigger A");
+    unsafe { assert!(set_btn(cjs, 5, false)) };
+
+    // 5) Reset mapping back to default -> custom becomes false and b5 no longer triggers A.
+    sdl.reload_mappings(&BTreeMap::new());
+    let (list, _) = sdl.poll(true);
+    let listed = list.iter().find(|p| p.id == cid).unwrap();
+    assert!(!listed.custom);
+    let cjs = unsafe { get_js(cid) };
+    unsafe { assert!(set_btn(cjs, 5, true)) };
+    let (_, readings) = sdl.poll(true);
+    let r = readings.iter().find(|r| r.id == cid).unwrap();
+    assert_eq!(r.state.buttons & 0x1000, 0, "after reset, b5 should no longer trigger A");
+
+    unsafe { assert!(detach(cid)) };
 }
 }
