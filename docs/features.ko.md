@@ -18,6 +18,12 @@ README에서 옮겨 온 긴 설명입니다. 구형 Qt 클라이언트(`Moonligh
 - **텍스트 클립보드 자동 공유.** 설정 > 입력 장치 > 텍스트 클립보드 자동 공유(기본 켜기, `engine/src/clipboard.rs`). 1 MiB까지의 일반 텍스트를
   지금 입력을 받는 세션 하나와 양방향으로 주고받습니다. Helios의 `/clipboard`를 쓰며, 한 호스트에서 온 텍스트를 다른 호스트로 보내지 않습니다.
   Sunshine에는 이 기능이 없어 확인 후 전송만 쓸 수 있습니다.
+- **멀티터치 직접 전달.** 설정 > 입력 장치 > 터치 입력 방식(`engine/src/touchpad.rs`). 터치를 지원하는 호스트(Sunshine, Helios)에는 손가락마다
+  위치·압력·접촉 크기를 보냅니다. 지원하지 않는 호스트이거나 터치패드 모드를 고르면 상대 이동 터치패드로 동작합니다. 화면 맨 위를 누르면
+  Selene 메뉴 버튼은 그대로 나타납니다.
+- **HDR 출력.** 설정 > 영상 > HDR 출력(기본 끄기, `ui/hdr.py`, `engine/src/hdr.rs`). HDR 호스트의 10비트 HEVC·AV1을 받습니다. HDR이 켜진
+  Windows 모니터에서는 창이 scRGB 스왑체인으로 바뀌고 버튼과 글자는 시스템의 SDR 밝기를 따릅니다. 다른 모니터에는 SDR로 톤 매핑해 보입니다.
+  10비트를 지원하지 않는 호스트는 SDR로 재생합니다. 실제 HDR 모니터에서는 아직 확인하지 못했습니다.
 - **한국어 화면 문구**와 엔진에 포함되는 Pretendard·Noto Sans KR 글꼴(SIL OFL, `app/res/fonts/`).
 - **인터넷 없는 PC용 Windows 패키징.** `scripts/ffmpeg_runtime.py`는 고정된 FFmpeg 9.1 런타임 파일을 SHA-256으로 검사하고,
   `scripts/validate-windows-runtime.py`는 배포 폴더의 누락된 런타임 DLL을 검사하며, `scripts/Test-MoonlightMsi.ps1`은 만든 MSI를

@@ -2,22 +2,24 @@
 # Copyright (C) 2026 saturnone1 and contributors. Modifications to moonlight-stream/moonlight-qt (GPL-3.0).
 """HDR output check of the real workspace on Direct3D 11, on a hidden desktop (Windows).
 
-    python ui/hdr_checks.py [refused]
+    python ui/hdr_checks.py [refused|vulkan]
 
 The engine is replaced, and it says the monitor is in HDR mode. On an SDR monitor Qt does not offer the
 scRGB swap chain, and the first part checks that the window is then left alone. After that the check
 claims support. `refused` checks that the workspace goes on in SDR when Qt still creates an 8-bit swap
 chain. The default run ignores that too, so the scene is rendered as for HDR and read back from the
-8-bit swap chain. Run it on an HDR monitor to exercise the real one.
+8-bit swap chain. `vulkan` checks only the tone mapping. Run it on an HDR monitor to exercise the real one.
 """
 import copy
 import ctypes
+import http.server
 import json
 import os
 from pathlib import Path
 import struct
 import sys
 import tempfile
+import threading
 
 UI = Path(__file__).resolve().parent
 sys.path.insert(0, str(UI))
@@ -36,9 +38,11 @@ def hidden_desktop():
 hidden_desktop()
 TMP_DIR = tempfile.TemporaryDirectory(prefix="selene-hdr-", ignore_cleanup_errors=True)
 TMP = Path(TMP_DIR.name)
-os.environ.update(LOCALAPPDATA=str(TMP), APPDATA=str(TMP), QT_QPA_PLATFORM="windows", QSG_RHI_BACKEND="d3d11",
-                  QML_DISABLE_DISK_CACHE="1", QT_FORCE_STDERR_LOGGING="1", QT_SCALE_FACTOR="1", QTWEBENGINE_CHROMIUM_FLAGS="--disable-gpu")
+os.environ.update(LOCALAPPDATA=str(TMP), APPDATA=str(TMP), QT_QPA_PLATFORM="windows", QSG_RHI_BACKEND="vulkan" if "vulkan" in sys.argv[1:] else "d3d11",
+                  QML_DISABLE_DISK_CACHE="1", QT_FORCE_STDERR_LOGGING="1", QT_SCALE_FACTOR="1", QTWEBENGINE_CHROMIUM_FLAGS="--disable-gpu",
+                  QTWEBENGINE_DISABLE_SANDBOX="1")  # it cannot start on a hidden desktop; only the page below is loaded
 REFUSED = "refused" in sys.argv[1:]
+VULKAN = "vulkan" in sys.argv[1:]
 
 import PySide6
 import PySide6.QtQuick
@@ -47,16 +51,35 @@ for dll in Path(PySide6.__file__).parent.glob("Qt6Q*.dll"):
         ctypes.WinDLL(str(dll))
     except OSError:
         pass
-from PySide6.QtCore import QTimer, QPointF
+from PySide6.QtCore import Q_ARG, QTimer, QPointF
 from PySide6.QtGui import QGuiApplication, QImage
 from PySide6.QtTest import QTest
 import hdr
 import main as M
 
+
+
+class Page(http.server.BaseHTTPRequestHandler):
+    def do_GET(self):
+        body = b"<!doctype html><body style='background:#808080'></body>"
+        self.send_response(200)
+        self.send_header("Content-Type", "text/html")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def log_message(self, *_):
+        pass
+
+
+server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Page)
+threading.Thread(target=server.serve_forever, daemon=True).start()
 HOST = "192.0.2.10:47989"
 NITS = (50, 100, 203, 1000)
-DOC = dict(version=1, started=True, language="en", activePane="A", panes=[dict(id="A", host=HOST, app="Desktop", name="PC A")],
-           layout=dict(pane="A"), defaults={"video-fit": "stretch", "hdr": "true"}, presets=[], appearance=dict(fontSize=18, theme="dark"))
+DOC = dict(version=1, started=True, language="en", activePane="A", panes=[
+               dict(id="A", host=HOST, app="Desktop", name="PC A"),
+               dict(id="B", name="Web", target=dict(kind="web", url=f"http://127.0.0.1:{server.server_port}/"))],
+           layout=dict(direction="horizontal", sizes=[1, 1], children=[dict(pane="A"), dict(pane="B")]), defaults={"video-fit": "stretch", "hdr": "true"}, presets=[], appearance=dict(fontSize=18, theme="dark"))
 STATE = dict(ok=True, selected="A", active="", releasing="", sessions=[
     dict(id="A", generation=1, slot=0, ready=True, finished=False, address=HOST, app="Desktop", appId=1, frames=1, hdr=True, hdrPeak=1000)])
 DISPLAY = dict(ok=True, hdr=True, white=80.0, peak=1000.0)
@@ -111,6 +134,12 @@ def find(obj, test, seen=None):
             return hit
 
 
+def tone_mapped(nits, peak=1000):
+    # `tone_map` in engine/src/hdr.rs for grey.
+    m, w = nits / 203, peak / 203
+    return min(1, m * (1 + m / (w * w)) / (1 + m))
+
+
 def linear(value):
     v = value / 255
     return v / 12.92 if v <= 0.04045 else ((v + 0.055) / 1.055) ** 2.4
@@ -134,6 +163,14 @@ def bars(bridge):
     return shot, [shot.pixelColor(int(p.x() * dpr), int(p.y() * dpr)).green() for p in at]
 
 
+def web_grey(bridge):
+    pane = find(bridge.view.rootObject(), lambda o: o.objectName() == "webPane:B")
+    assert pane, "web pane missing"
+    shot = bridge.view.grabWindow()
+    p = pane.mapToScene(QPointF(pane.width() / 2, pane.height() * .8)) * (shot.width() / bridge.view.width())
+    return shot.pixelColor(int(p.x()), int(p.y())).green()
+
+
 def guard(bridge):
     try:
         checks(bridge)
@@ -142,7 +179,7 @@ def guard(bridge):
         import traceback
         traceback.print_exc()
         errors.append(exc)
-    QGuiApplication.quit()
+    QGuiApplication.exit(0)  # quit() asks the windows first, and a detached one refuses
 
 
 def checks(bridge):
@@ -151,10 +188,16 @@ def checks(bridge):
     workspace.setProperty("page", 1)
     handle = int(view.winId())
     QTest.qWait(2500)
+    near(web_grey(bridge), 128, "web page before")
+    if VULKAN:
+        assert not swaps and OUTPUT == [True], (swaps, OUTPUT)
+        for nits, value in zip(NITS, bars(bridge)[1]):
+            near(value, srgb(tone_mapped(nits)), f"{nits} nits tone mapped", 3)
+        return
     real = hdr.takes_scrgb(view)
     print("this monitor takes scRGB:", real, flush=True)
     if not real:
-        assert not swaps and not bridge.hdr.states and not OUTPUT, (swaps, bridge.hdr.states, OUTPUT)
+        assert not swaps and not bridge.hdr.states and OUTPUT == [True], (swaps, bridge.hdr.states, OUTPUT)
         hdr.takes_scrgb = lambda window: True
         if not REFUSED:
             hdr.is_scrgb = lambda window: True
@@ -167,11 +210,10 @@ def checks(bridge):
     assert int(view.winId()) == handle and view.isVisible(), "the window handle changed"
     assert view.isPersistentGraphics()
     if REFUSED:
-        assert bridge.hdr.refused and not bridge.hdr.states and True not in OUTPUT, (bridge.hdr.states, OUTPUT)
+        assert bridge.hdr.refused and not bridge.hdr.states, bridge.hdr.states
         shot, got = bars(bridge)
-        # Still correct should a packed picture be on screen: 203 nits is SDR white, and brighter bars are rolled off.
-        near(got[0], srgb(50 / 203), "50 nits in SDR", 3)
-        assert got[0] < got[1] < got[2] <= got[3] <= 255, got
+        for nits, value in zip(NITS, got):
+            near(value, srgb(tone_mapped(nits)), f"{nits} nits tone mapped", 3)
         count = len(swaps)
         QTest.qWait(2500)
         assert len(swaps) == count, "a refused window must not be recreated again and again"
@@ -182,6 +224,16 @@ def checks(bridge):
     near(got[0], 255 * 50 / 80, "50 nits")
     for i in (1, 2, 3):
         near(got[i], 255, f"{NITS[i]} nits, clipped by the 8-bit test target")
+    near(web_grey(bridge), 255 * linear(128), "web page after the graphics were recreated")
+    # Dialogs live outside the workspace item and need the same conversion.
+    dialog = find(workspace, lambda o: o.objectName() == "managementHelp")
+    dialog.setProperty("visible", True)
+    QTest.qWait(500)
+    panel, shot = dialog.property("background"), view.grabWindow()
+    p = panel.mapToScene(QPointF(panel.width() / 2, 6)) * (shot.width() / view.width())
+    near(shot.pixelColor(int(p.x()), int(p.y())).green(), 255 * linear(panel.property("color").green()), "dialog")
+    dialog.setProperty("visible", False)
+    QTest.qWait(300)
     DISPLAY.update(white=400.0)
     QTest.qWait(1500)
     assert bars(bridge)[1][0] == got[0], "the PC picture must not follow the SDR brightness of this monitor"
@@ -201,15 +253,27 @@ def checks(bridge):
     DISPLAY.update(hdr=False)
     QTest.qWait(1500)
     state = bridge.hdr.state(view)
-    assert OUTPUT == [True, False] and state["linear"] and not state["on"] and len(swaps) == 1, (OUTPUT, state)
-    near(bars(bridge)[1][0], 255 * 50 / 203, "50 nits on an SDR monitor")
+    assert OUTPUT == [True] and state["linear"] and not state["on"] and len(swaps) == 1, (OUTPUT, state)
+    near(bars(bridge)[1][0], 255 * tone_mapped(50), "50 nits on an SDR monitor")
     # And on again, without another flash.
     DISPLAY.update(hdr=True)
     QTest.qWait(1500)
-    assert OUTPUT == [True, False, True] and len(swaps) == 1, OUTPUT
+    assert bridge.hdr.state(view)["on"] and len(swaps) == 1
+    # A pane in its own window gets its own swap chain.
+    workspace.metaObject().invokeMethod(workspace, "detachPane", Q_ARG("QVariant", "A"))
+    for _ in range(60):
+        QTest.qWait(100)
+        if len(bridge.hdr.states) == 2:
+            break
+    assert len(bridge.hdr.states) == 2, bridge.hdr.states
+    QTest.qWait(500)
+    own = next(w for w in bridge.hdr.windows if w != view)
+    assert own.isVisible()
+    shot = own.grabWindow()
+    near(shot.pixelColor(shot.width() // 8, shot.height() // 2).green(), 255 * 50 / 80, "50 nits in a detached window")
     STATE["sessions"][0]["hdr"] = False
     QTest.qWait(1500)
-    assert OUTPUT[-1] is False, OUTPUT
+    assert OUTPUT == [True, False], OUTPUT
 
 
 M.Bridge.call = fake_call

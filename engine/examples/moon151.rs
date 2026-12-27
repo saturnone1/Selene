@@ -409,7 +409,7 @@ impl Engine {
  let recoveries = f.recovery_requests.load(Acquire);
  let warning = self.doc["connectionWarnings"] != false && !p.finished()
      && recent_recovery(recoveries, f.last_recovery.lock().unwrap().map(|t|t.elapsed()));
- json!({"id":id,"slot":s.slot,"generation":p.generation,"address":p.address.to_string(),"status":*f.status.lock().unwrap(),"ready":f.interactive(),"finished":p.finished(),"frames":f.presented.load(Acquire),"audio":f.played.load(Acquire),"decoder":f.decoder_name(),"muted":f.muted.load(Acquire),"appId":f.launched_app.load(Acquire),"app":f.app_title.get(),"width":f.settings.width,"height":f.settings.height,"overlay":f.settings.overlay,"fps":f.settings.fps,"vsync":f.settings.vsync,"framePacing":f.settings.frame_pacing,"pacedFrames":f.paced_frames.load(Acquire),"compositorFlushes":f.compositor_flushes.load(Acquire),"recoveries":recoveries,"qualityWarning":warning,"stretch":f.settings.stretch,"retry":s.retry.is_some(),"clipboardUnsupported":f.clipboard_unsupported.load(Acquire),"hdr":f.hdr()&&!f.hdr_host_off.load(Acquire),"hdrPeak":f.peak_nits(),"hdrUnsupported":f.hdr_unsupported.load(Acquire)})
+ json!({"id":id,"slot":s.slot,"generation":p.generation,"address":p.address.to_string(),"status":*f.status.lock().unwrap(),"ready":f.interactive(),"finished":p.finished(),"frames":f.presented.load(Acquire),"audio":f.played.load(Acquire),"decoder":f.decoder_name(),"muted":f.muted.load(Acquire),"appId":f.launched_app.load(Acquire),"app":f.app_title.get(),"width":f.settings.width,"height":f.settings.height,"overlay":f.settings.overlay,"fps":f.settings.fps,"vsync":f.settings.vsync,"framePacing":f.settings.frame_pacing,"pacedFrames":f.paced_frames.load(Acquire),"compositorFlushes":f.compositor_flushes.load(Acquire),"recoveries":recoveries,"qualityWarning":warning,"stretch":f.settings.stretch,"retry":s.retry.is_some(),"clipboardUnsupported":f.clipboard_unsupported.load(Acquire),"hdr":f.hdr()&&!f.hdr_host_off.load(Acquire),"hdrPeak":f.peak_nits(),"hdrUnsupported":f.hdr_unsupported.load(Acquire),"touchSupported":(f.host_features.load(Acquire) & ml::touchpad::HOST_PEN_TOUCH) != 0})
  }).collect();
         let releasing = self.releasing();
         let gamepads: Vec<V> = self
@@ -474,39 +474,81 @@ impl Engine {
         let opt = &s.p.surface.settings;
         let ev = match string(r, "kind")? {
             "touch" => {
-                if self.doc["touchTrackpad"] != true {
-                    return Err("Trackpad disabled".into());
-                }
                 let finger = r["finger"]
                     .as_u64()
                     .and_then(|n| u32::try_from(n).ok())
                     .ok_or("Invalid contact")?;
-                match string(r, "phase")? {
-                    "begin" => {
-                        let (x, y) = xy()?;
-                        self.touch.begin(finger, (x.into(), y.into()));
-                        return Ok(());
-                    }
-                    "move" => {
-                        let (x, y) = xy()?;
-                        let Some(event) = self.touch.motion(
-                            finger,
-                            (x.into(), y.into()),
-                            (number(r, "width")?.into(), number(r, "height")?.into()),
-                        ) else {
-                            return Ok(());
-                        };
-                        event
-                    }
-                    "end" => {
-                        if let Some(b) = self.touch.end(finger) {
-                            let mut q = s.p.surface.input.lock().unwrap();
-                            q.push_back(Input::Button(b, true));
-                            q.push_back(Input::Button(b, false));
+                let phase = string(r, "phase")?;
+                let host_touch =
+                    (s.p.surface.host_features.load(Acquire) & ml::touchpad::HOST_PEN_TOUCH) != 0;
+                if self.doc["touchTrackpad"] != true && host_touch {
+                    let event = match phase {
+                        "begin" => ml::touchpad::TOUCH_EVENT_DOWN,
+                        "move" => ml::touchpad::TOUCH_EVENT_MOVE,
+                        "end" => ml::touchpad::TOUCH_EVENT_UP,
+                        "cancel" => ml::touchpad::TOUCH_EVENT_CANCEL,
+                        _ => return Err("Invalid touch phase".into()),
+                    };
+                    let f32_field = |k: &str| r[k].as_f64().map(|v| v as f32);
+                    let (nx, ny) = match (f32_field("nx"), f32_field("ny")) {
+                        (Some(x), Some(y)) => (x.clamp(0.0, 1.0), y.clamp(0.0, 1.0)),
+                        _ => {
+                            let (x, y) = xy()?;
+                            let w = number(r, "width").unwrap_or(1).max(1) as f32;
+                            let h = number(r, "height").unwrap_or(1).max(1) as f32;
+                            ((x as f32 / w).clamp(0.0, 1.0), (y as f32 / h).clamp(0.0, 1.0))
                         }
-                        return Ok(());
+                    };
+                    let pressure = f32_field("pressure").unwrap_or(0.0).clamp(0.0, 1.0);
+                    let major = f32_field("major").unwrap_or(0.0).clamp(0.0, 1.0);
+                    let minor = f32_field("minor").unwrap_or(0.0).clamp(0.0, 1.0);
+                    let rotation = r["rotation"]
+                        .as_u64()
+                        .and_then(|v| u16::try_from(v).ok())
+                        .filter(|v| *v <= 360)
+                        .unwrap_or(ml::touchpad::TOUCH_ROT_UNKNOWN);
+                    Input::Touch(ml::touchpad::TouchPoint {
+                        event,
+                        pointer_id: finger,
+                        x: nx,
+                        y: ny,
+                        pressure,
+                        major,
+                        minor,
+                        rotation,
+                    })
+                } else {
+                    match phase {
+                        "begin" => {
+                            let (x, y) = xy()?;
+                            self.touch.begin(finger, (x.into(), y.into()));
+                            return Ok(());
+                        }
+                        "move" => {
+                            let (x, y) = xy()?;
+                            let Some(event) = self.touch.motion(
+                                finger,
+                                (x.into(), y.into()),
+                                (number(r, "width")?.into(), number(r, "height")?.into()),
+                            ) else {
+                                return Ok(());
+                            };
+                            event
+                        }
+                        "end" => {
+                            if let Some(b) = self.touch.end(finger) {
+                                let mut q = s.p.surface.input.lock().unwrap();
+                                q.push_back(Input::Button(b, true));
+                                q.push_back(Input::Button(b, false));
+                            }
+                            return Ok(());
+                        }
+                        "cancel" => {
+                            self.touch.cancel(finger);
+                            return Ok(());
+                        }
+                        _ => return Err("Invalid touch phase".into()),
                     }
-                    _ => return Err("Invalid touch phase".into()),
                 }
             }
             "position" => {

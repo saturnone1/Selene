@@ -1799,14 +1799,12 @@ Rectangle {
             T{visible:!!video.s.finished&&!!video.s.status&&notice.parent.height>=170;width:parent.width;horizontalAlignment:Text.AlignHCenter;wrapMode:Text.Wrap;maximumLineCount:4;elide:Text.ElideRight;font.pixelSize:13;color:muted;text:video.s.status||""}
             Btn{visible:!!video.s.finished&&!video.s.retry&&notice.parent.width>=200&&notice.parent.height>=120&&!!host(pane(video.pid));anchors.horizontalCenter:parent.horizontalCenter;primary:true;label:tx("다시 연결");accessibilityLabel:tx("다시 연결")+" "+numberAt(video.pid);onTap:{select(video.pid);call("connect",{id:video.pid})}}
         }
-                MultiPointTouchArea{
+        TouchSurface{
+            id:touchLayer;objectName:"videoTouchArea"
             anchors.fill:screen;z:2
-            enabled:video.captured&&doc.touchTrackpad===true;mouseEnabled:false
-            function forward(points,phase){for(let t of points)bridge.input(JSON.stringify({kind:"touch",finger:t.pointId,phase:phase,x:Math.round(t.x),y:Math.round(t.y),width:Math.round(width),height:Math.round(height)}))}
-            onPressed:points=>forward(points,"begin")
-            onUpdated:points=>forward(points,"move")
-            onReleased:points=>forward(points,"end")
-            onCanceled:bridge.unlock()
+            enabled:video.captured
+            onTouchPacket:raw=>bridge.input(raw)
+            onTouchCanceled:bridge.unlock()
         }
         MouseArea{
             anchors.fill:parent;anchors.margins:-1
@@ -2466,6 +2464,11 @@ Rectangle {
                     if(pads.length)return pads.map(p=>(p.name||tx("게임패드"))+(p.battery!=null?" ("+p.battery+"%)":"")).join(", ")
                     return tx("Xbox·PlayStation·Switch 및 일반 게임패드 입력·진동 지원")
                 }
+                if(row[1]==="touchTrackpad"){
+                    let s=session(chosen)
+                    if(doc.touchTrackpad!==true&&s.ready&&s.touchSupported===false)return tx("선택한 PC가 직접 터치를 지원하지 않아 터치패드 모드로 동작합니다")
+                    return tx("지원 호스트에 다중 터치·압력·접촉 크기 전달 (미지원 시 터치패드 모드)")
+                }
                 if(row[1]==="gamepadMappings"){
                     let saved=Object.keys(doc.gamepadMappings||{}).length
                     return saved?tx("패드 종류별 사용자 매핑 저장됨")+(" ("+saved+")"):tx("버튼별 변경, 패드 종류별 저장·초기화·가져오기·내보내기")
@@ -2479,11 +2482,12 @@ Rectangle {
                 if(row[1]==="gamepadMappings")return tx("편집")
                 let v=value(row),i=catalog.findIndex(t=>t[1]===row[1])
                 if(v===undefined||v===null)v=(local&&row[4]?doc.defaults?.[row[1]]:undefined)??initial[i]??false
-                return label(v)
+                return labelFor(row,v)
             }
-            property var catalog:[[0,"resolution",tx("해상도"),["1280x720","1920x1080","2560x1440","3840x2160"],true],[0,"fps",tx("프레임 속도"),["24","30","60","90","120","144"],true],[0,"bitrate",tx("비트레이트 (kbps)"),["4000","8000","15000","30000","50000","100000"],true],[0,"video-codec",tx("비디오 코덱"),["auto","H.264","HEVC","AV1"],true],[0,"video-decoder",tx("비디오 디코더"),["auto","hardware","software"],true],[0,"video-fit",tx("화면 맞춤"),["contain","stretch"],true],[0,"hdr",tx("HDR 출력"),["true","false"],true],[0,"yuv444",tx("전체 색차 해상도 (4:4:4)"),["true","false"],true],[0,"vsync",tx("수직 동기화"),["true","false"],true],[0,"frame-pacing",tx("프레임 간격 조정"),["true","false"],true],[0,"host-display-changes",tx("호스트 화면 변경 허용"),["true","false"],true],[0,"keep-awake",tx("디스플레이 켜기 유지"),["true","false"],true],[0,"performance-overlay",tx("스트리밍 통계"),["true","false"],true],[1,"audio-config",tx("스피커 구성"),["stereo","5.1","7.1"],true],[1,"audio-on-host",tx("호스트에서도 소리 재생"),["true","false"],true],[2,"mouse-buttons-swap",tx("좌우 버튼 교환"),["true","false"],true],[2,"reverse-scroll-direction",tx("스크롤 방향 반전"),["true","false"],true],[3,"packet-size",tx("패킷 크기 (바이트)"),["512","1024","1200","1392"],true],[1,"audioPolicy",tx("오디오 대상"),["selected","all","muted"],false],[1,"muteInBackground",tx("백그라운드 음소거"),[true,false],false],[2,"absoluteMouseMode",tx("절대 마우스 좌표"),[true,false],false],[2,"holdTargetWhileKeysDown",tx("키를 누르는 동안 입력 대상 고정"),[true,false],false],[2,"focusFollowsMouse",tx("전체 화면에서 마우스로 포커스 이동"),[true,false],false],[2,"touchTrackpad",tx("터치패드 모드"),[true,false],false],[2,"systemKeys",tx("시스템 단축키"),["remote","fullscreen","local"],false],[2,"hostKey",tx("관리 단축키"),["F1","F2","F3","F4","F5","F6","F7","F8","F9","F10","F11","F12","F13","F14","F15","F16","F17","F18","F19","F20","F21","F22","F23","F24"],false],[2,"controllerInput",tx("컨트롤러 입력"),[true,false],false],[2,"forceGamepad",tx("게임패드 연결 유지"),[true,false],false],[2,"swapGamepadButtons",tx("게임패드 버튼 교환"),[true,false],false],[2,"gamepadMouse",tx("게임패드 마우스"),[true,false],false],[2,"backgroundGamepad",tx("백그라운드 게임패드 입력"),[true,false],false],[3,"connectOnOpen",tx("시작할 때 연결"),[true,false],false],[3,"autoReconnect",tx("자동 재연결"),[true,false],false],[3,"reconnectDelaySeconds",tx("재연결 대기 (초)"),[1,2,5,10,30,60],false],[3,"presetKeepConnections",tx("숨긴 화면 연결 유지"),[true,false],false],[3,"discoverOnLan",tx("LAN 자동 검색"),[true,false],false],[3,"discoveryIntervalSeconds",tx("검색 간격 (초)"),[15,30,60,120,300],false],[3,"connectionTimeoutSeconds",tx("연결 제한 시간 (초)"),[1,3,5,8,15,30,60],false],[3,"connectionWarnings",tx("연결 품질 경고"),[true,false],false],[3,"detectBlockedConnections",tx("포트 차단 검사"),[true,false],false],[3,"discoveryTimeoutMs",tx("주소 확인 제한 (ms)"),[200,1000,2000,5000,30000],false],[3,"discoveryRetries",tx("주소 확인 재시도"),[0,1,5,10,30],false],[3,"discoveryRetryMs",tx("준비 대기 (ms)"),[0,1000,5000,10000,60000],false],[3,"processStopTimeoutMs",tx("종료 대기 (ms)"),[100,1000,5000,10000,60000],false],[4,"launchWindow",tx("시작 창"),["windowed","borderless","maximized","fullscreen"],false],[4,"reducedMotion",tx("동작 줄이기"),[true,false],false],[4,"language",tx("언어"),["system","English","Français","简体中文","Deutsch","Norwegian Bokmål","русский","Español","日本語","Tiếng Việt","ภาษาไทย","한국어","Magyar","Nederlands","Svenska","Türkçe","Українська","繁體中文","Português","Português do Brasil","Ελληνικά","Italiano","हिन्दी, हिंदी","Język polski","Čeština","עִבְרִית","کرمانجیی خواروو","Lietuvių kalba","Eesti","Български","Esperanto","தமிழ்"],false],[4,"configurationWarnings",tx("설정 경고"),[true,false],false],[4,"quitAppAfter",tx("연결 해제 시 앱 종료"),[true,false],false],[4,"richPresence",tx("Discord 상태 표시"),[true,false],false],[4,"unlockBitrate",tx("비트레이트 제한 해제"),[true,false],false],[3,"discoverLoopbackOnly",tx("이 PC에서만 검색"),[true,false],false],[2,"clipboardSync",tx("텍스트 클립보드 자동 공유"),[true,false],false],[2,"gamepadMappings",tx("게임패드 버튼 매핑"),[],false]]
+            property var catalog:[[0,"resolution",tx("해상도"),["1280x720","1920x1080","2560x1440","3840x2160"],true],[0,"fps",tx("프레임 속도"),["24","30","60","90","120","144"],true],[0,"bitrate",tx("비트레이트 (kbps)"),["4000","8000","15000","30000","50000","100000"],true],[0,"video-codec",tx("비디오 코덱"),["auto","H.264","HEVC","AV1"],true],[0,"video-decoder",tx("비디오 디코더"),["auto","hardware","software"],true],[0,"video-fit",tx("화면 맞춤"),["contain","stretch"],true],[0,"hdr",tx("HDR 출력"),["true","false"],true],[0,"yuv444",tx("전체 색차 해상도 (4:4:4)"),["true","false"],true],[0,"vsync",tx("수직 동기화"),["true","false"],true],[0,"frame-pacing",tx("프레임 간격 조정"),["true","false"],true],[0,"host-display-changes",tx("호스트 화면 변경 허용"),["true","false"],true],[0,"keep-awake",tx("디스플레이 켜기 유지"),["true","false"],true],[0,"performance-overlay",tx("스트리밍 통계"),["true","false"],true],[1,"audio-config",tx("스피커 구성"),["stereo","5.1","7.1"],true],[1,"audio-on-host",tx("호스트에서도 소리 재생"),["true","false"],true],[2,"mouse-buttons-swap",tx("좌우 버튼 교환"),["true","false"],true],[2,"reverse-scroll-direction",tx("스크롤 방향 반전"),["true","false"],true],[3,"packet-size",tx("패킷 크기 (바이트)"),["512","1024","1200","1392"],true],[1,"audioPolicy",tx("오디오 대상"),["selected","all","muted"],false],[1,"muteInBackground",tx("백그라운드 음소거"),[true,false],false],[2,"absoluteMouseMode",tx("절대 마우스 좌표"),[true,false],false],[2,"holdTargetWhileKeysDown",tx("키를 누르는 동안 입력 대상 고정"),[true,false],false],[2,"focusFollowsMouse",tx("전체 화면에서 마우스로 포커스 이동"),[true,false],false],[2,"touchTrackpad",tx("터치 입력 방식"),[false,true],false],[2,"systemKeys",tx("시스템 단축키"),["remote","fullscreen","local"],false],[2,"hostKey",tx("관리 단축키"),["F1","F2","F3","F4","F5","F6","F7","F8","F9","F10","F11","F12","F13","F14","F15","F16","F17","F18","F19","F20","F21","F22","F23","F24"],false],[2,"controllerInput",tx("컨트롤러 입력"),[true,false],false],[2,"forceGamepad",tx("게임패드 연결 유지"),[true,false],false],[2,"swapGamepadButtons",tx("게임패드 버튼 교환"),[true,false],false],[2,"gamepadMouse",tx("게임패드 마우스"),[true,false],false],[2,"backgroundGamepad",tx("백그라운드 게임패드 입력"),[true,false],false],[3,"connectOnOpen",tx("시작할 때 연결"),[true,false],false],[3,"autoReconnect",tx("자동 재연결"),[true,false],false],[3,"reconnectDelaySeconds",tx("재연결 대기 (초)"),[1,2,5,10,30,60],false],[3,"presetKeepConnections",tx("숨긴 화면 연결 유지"),[true,false],false],[3,"discoverOnLan",tx("LAN 자동 검색"),[true,false],false],[3,"discoveryIntervalSeconds",tx("검색 간격 (초)"),[15,30,60,120,300],false],[3,"connectionTimeoutSeconds",tx("연결 제한 시간 (초)"),[1,3,5,8,15,30,60],false],[3,"connectionWarnings",tx("연결 품질 경고"),[true,false],false],[3,"detectBlockedConnections",tx("포트 차단 검사"),[true,false],false],[3,"discoveryTimeoutMs",tx("주소 확인 제한 (ms)"),[200,1000,2000,5000,30000],false],[3,"discoveryRetries",tx("주소 확인 재시도"),[0,1,5,10,30],false],[3,"discoveryRetryMs",tx("준비 대기 (ms)"),[0,1000,5000,10000,60000],false],[3,"processStopTimeoutMs",tx("종료 대기 (ms)"),[100,1000,5000,10000,60000],false],[4,"launchWindow",tx("시작 창"),["windowed","borderless","maximized","fullscreen"],false],[4,"reducedMotion",tx("동작 줄이기"),[true,false],false],[4,"language",tx("언어"),["system","English","Français","简体中文","Deutsch","Norwegian Bokmål","русский","Español","日本語","Tiếng Việt","ภาษาไทย","한국어","Magyar","Nederlands","Svenska","Türkçe","Українська","繁體中文","Português","Português do Brasil","Ελληνικά","Italiano","हिन्दी, हिंदी","Język polski","Čeština","עִבְרִית","کرمانجیی خواروو","Lietuvių kalba","Eesti","Български","Esperanto","தமிழ்"],false],[4,"configurationWarnings",tx("설정 경고"),[true,false],false],[4,"quitAppAfter",tx("연결 해제 시 앱 종료"),[true,false],false],[4,"richPresence",tx("Discord 상태 표시"),[true,false],false],[4,"unlockBitrate",tx("비트레이트 제한 해제"),[true,false],false],[3,"discoverLoopbackOnly",tx("이 PC에서만 검색"),[true,false],false],[2,"clipboardSync",tx("텍스트 클립보드 자동 공유"),[true,false],false],[2,"gamepadMappings",tx("게임패드 버튼 매핑"),[],false]]
             property var groups:[tx("영상"),tx("오디오"),tx("입력 장치"),tx("네트워크"),tx("작업 공간")]
             function value(row){return row[4]?(local?pane(chosen).overrides:doc.defaults)?.[row[1]]:doc[row[1]]}
+            function labelFor(row,v){if(row[1]==="touchTrackpad"&&v!==null&&v!==undefined)return v===true?tx("터치패드 모드"):tx("멀티터치 직접 전달");return label(v)}
             function label(v){let names={auto:tx("자동"),hardware:tx("하드웨어"),software:tx("소프트웨어"),contain:tx("원본 비율"),stretch:tx("화면 채우기"),stereo:tx("스테레오"),system:tx("시스템"),all:tx("전체"),selected:tx("선택 화면"),muted:tx("음소거"),windowed:tx("창 모드"),fullscreen:tx("전체 화면"),local:tx("이 PC"),remote:tx("원격 PC")};if(names[v])return names[v];return v===undefined||v===null?tx("기본값"):String(v)==="true"?tx("켜기"):String(v)==="false"?tx("끄기"):String(v)}
             // Match the stream engine's locked limit for both defaults and pane overrides.
             readonly property int bitrateLimit:150000
@@ -2585,8 +2589,8 @@ Rectangle {
                     Keys.onEnterPressed:choose(currentIndex)
                     Keys.onTabPressed:incrementCurrentIndex()
                     Keys.onBacktabPressed:decrementCurrentIndex()
-                    delegate:Rectangle{height:46;width:choices.width;radius:8;Accessible.role:Accessible.ListItem;Accessible.pressed:choiceHit.pressed;Accessible.name:settings.label(modelData);Accessible.selected:choices.currentIndex===index;Accessible.onPressAction:choices.choose(index);color:choices.currentIndex===index?lime:"transparent"
-                        T{anchors.centerIn:parent;width:parent.width-18;horizontalAlignment:Text.AlignHCenter;elide:Text.ElideRight;text:settings.label(modelData);color:choices.currentIndex===index?ink:buttonInk}
+                    delegate:Rectangle{height:46;width:choices.width;radius:8;Accessible.role:Accessible.ListItem;Accessible.pressed:choiceHit.pressed;Accessible.name:settings.labelFor(picker.row,modelData);Accessible.selected:choices.currentIndex===index;Accessible.onPressAction:choices.choose(index);color:choices.currentIndex===index?lime:"transparent"
+                        T{anchors.centerIn:parent;width:parent.width-18;horizontalAlignment:Text.AlignHCenter;elide:Text.ElideRight;text:settings.labelFor(picker.row,modelData);color:choices.currentIndex===index?ink:buttonInk}
                         T{x:10;y:10;visible:modelData===(settings.value(picker.row)??null);text:"✓";color:choices.currentIndex===index?ink:accent}
                         MouseArea{id:choiceHit;anchors.fill:parent;hoverEnabled:true;onClicked:choices.choose(index)}
                         Rectangle{anchors.fill:parent;radius:8;color:choiceHit.pressed?pressedFill:"transparent"}
@@ -3299,21 +3303,22 @@ Rectangle {
         readonly property bool near:edgeHover.hovered||topGrab.containsMouse||topGrab.pressed||topGrab.activeFocus
         readonly property bool wanted:near&&(!remote||rested)
         function clear(){rested=false;busy=false}
+        function syncTouchState(){bridge.topEdgeState(topEdge.Window.window,visible,shown)}
+        Component.onCompleted:syncTouchState()
+        onShownChanged:syncTouchState()
+        onVisibleChanged:{edgeHide.stop();edgeTouch.stop();shown=visible&&wanted;syncTouchState()}
         onNearChanged:if(!near)clear()
         onRemoteChanged:clear()
         onWantedChanged:{edgeTouch.stop();if(wanted){edgeHide.stop();shown=visible}else edgeHide.start()}
-        onVisibleChanged:{edgeHide.stop();edgeTouch.stop();shown=visible&&wanted}
         HoverHandler{id:edgeHover;blocking:false}
         Item{width:parent.width;height:6;HoverHandler{id:thinHover;blocking:false}}
         Timer{interval:400;running:topEdge.visible&&topEdge.remote&&thinHover.hovered&&!topEdge.busy&&!app.remoteButtons
             onTriggered:topEdge.rested=true}
         Connections{target:app;function onRemoteButtonsChanged(){if(topEdge.near){topEdge.rested=false;topEdge.busy=true}}}
-        // Touch cannot hover: the first tap on the edge shows the button for a moment and goes no further.
-        TapHandler{
-            acceptedDevices:PointerDevice.TouchScreen;enabled:!topEdge.shown&&!topEdge.remote
-            gesturePolicy:TapHandler.ReleaseWithinBounds
-            onTapped:{topEdge.shown=true;edgeTouch.restart()}
-        }
+        // Touch cannot hover: tapping the top edge reveals the menu button (including during active touch input).
+        Connections{target:bridge;function onTopEdgeTouch(win){
+            if(topEdge.visible&&!topEdge.shown&&topEdge.Window.window===win){topEdge.shown=true;edgeTouch.restart()}
+        }}
         Timer{id:edgeHide;interval:350;onTriggered:topEdge.shown=topEdge.wanted}
         Timer{id:edgeTouch;interval:3000;onTriggered:topEdge.shown=topEdge.wanted}
         MouseArea{

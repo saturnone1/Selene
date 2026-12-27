@@ -201,7 +201,97 @@ def clipboard_test(engine, make):
     assert engine.state()["clipboardFailures"] == 0
 
 
-TESTS = {"clipboard": clipboard_test}
+def touch_test(engine, make):
+    import struct
+    native = make("Native")
+    fallback = make("Fallback", "no-touch")
+    engine.begin([native, fallback], touchTrackpad=False)
+    sessions = {s["id"]: s for s in engine.state()["sessions"]}
+    assert sessions["A"]["touchSupported"] is True
+    assert sessions["B"]["touchSupported"] is False
+
+    # 1) Native multi-touch on Host A: 2 simultaneous fingers with pressure + contact size
+    engine.activate("A")
+    engine.input("A", kind="touch", finger=1, phase="begin", x=100, y=50, width=400, height=200,
+                 nx=0.25, ny=0.25, pressure=0.75, major=0.04, minor=0.02, rotation=30)
+    engine.input("A", kind="touch", finger=2, phase="begin", x=300, y=150, width=400, height=200,
+                 nx=0.75, ny=0.75, pressure=0.5, major=0.05, minor=0.03)
+    engine.input("A", kind="touch", finger=1, phase="move", x=120, y=60, width=400, height=200,
+                 nx=0.30, ny=0.30, pressure=0.8, major=0.04, minor=0.02)
+    touch_pkts = lambda h: [body for magic, body in h.inputs() if magic == 0x55000002]
+    until(lambda: len(touch_pkts(native)) >= 3, 5, lambda: native.inputs())
+    ev0, _, rot0, pid0, x0, y0, p0, maj0, min0 = struct.unpack("<BBHIfffff", touch_pkts(native)[0])
+    assert (ev0, rot0, pid0) == (1, 30, 1)
+    assert abs(x0 - 0.25) < 1e-4 and abs(y0 - 0.25) < 1e-4 and abs(p0 - 0.75) < 1e-4
+    assert abs(maj0 - 0.04) < 1e-4 and abs(min0 - 0.02) < 1e-4
+
+    # 2) Focus loss / pane switch while both fingers are still down -> CANCEL_ALL (0x07) sent to A
+    engine.activate("B")
+    until(lambda: any(b[0] == 7 for b in touch_pkts(native)), 5, lambda: touch_pkts(native))
+
+    # 3) Host B has no native touch -> automatic fallback to trackpad mode (mouse position + tap click)
+    engine.input("B", kind="touch", finger=1, phase="begin", x=100, y=100, width=400, height=200, nx=0.25, ny=0.5)
+    engine.input("B", kind="touch", finger=1, phase="move", x=140, y=100, width=400, height=200, nx=0.35, ny=0.5)
+    engine.input("B", kind="touch", finger=1, phase="end", x=140, y=100, width=400, height=200, nx=0.35, ny=0.5)
+    until(lambda: any(m == 5 for m, _ in fallback.inputs()), 5, lambda: fallback.inputs())
+    assert not touch_pkts(fallback), "no-touch host must fall back to trackpad mouse events"
+
+    # 4) Switching setting to trackpad mode forces trackpad even on native-capable Host A
+    engine.call("apply", doc=dict(engine.doc, touchTrackpad=True))
+    engine.activate("A")
+    before_touch = len(touch_pkts(native))
+    engine.input("A", kind="touch", finger=3, phase="begin", x=100, y=100, width=400, height=200, nx=0.25, ny=0.5)
+    engine.input("A", kind="touch", finger=3, phase="move", x=150, y=100, width=400, height=200, nx=0.375, ny=0.5)
+    engine.input("A", kind="touch", finger=3, phase="end", x=150, y=100, width=400, height=200, nx=0.375, ny=0.5)
+    until(lambda: any(m == 5 for m, _ in native.inputs()), 5, lambda: native.inputs())
+    assert len(touch_pkts(native)) == before_touch, "trackpad mode must not send native touch packets"
+
+
+def hdr_test(engine, make):
+    host = make("Hdr", "hdr")
+    plain = make("Plain")
+    frame = engine.dll.ml_frame
+    frame.argtypes = [c.c_uint32, c.POINTER(c.c_uint64), c.POINTER(c.c_uint32), c.POINTER(c.c_uint32), c.c_void_p, c.c_size_t]
+
+    def latest(session):
+        """(kind, pixel words) of a picture newer than the call."""
+        seq, w, h = c.c_uint64(session()["frames"]), c.c_uint32(), c.c_uint32()
+        data = (c.c_uint32 * (1280 * 720))()
+        end = time.monotonic() + 5
+        while (kind := frame(session()["slot"], c.byref(seq), c.byref(w), c.byref(h), data, c.sizeof(data))) == 0:
+            assert time.monotonic() < end, "no new picture"
+            time.sleep(0.01)
+        return kind, data[::997]
+
+    engine.begin([host, plain], defaults={"hdr": "true"})
+    a, b = (lambda i=i: next(s for s in engine.state()["sessions"] if s["id"] == i) for i in "AB")
+    assert a()["hdr"] and not a()["hdrUnsupported"], a()
+    # The other host has no 10-bit profile: it streams in SDR instead of failing.
+    assert b()["hdrUnsupported"] and not b()["hdr"], b()
+    asked = [h.of("launch")[0]["query"] for h in (host, plain)]
+    assert asked[0].get("hdrMode") == "1" and "hdrMode" not in asked[1], asked
+    # Mastering metadata: enable byte, primaries, white point, 4000 nit display, 0.005, 1200 nit content.
+    words = [35400, 14600, 8500, 39850, 6550, 2300, 15635, 16450, 4000, 50, 1200, 300, 0]
+    host.tell(control=0x010E, hex="01" + b"".join(w.to_bytes(2, "little") for w in words).hex())
+    until(lambda: a()["hdrPeak"] == 1200, 5, a)
+    kind, tone = latest(a)
+    assert kind == 1 and all(p >> 24 == 255 for p in tone)
+    engine.call("hdrOutput", on=True)
+    until(lambda: latest(a)[0] == 2, 5)
+    _, words = latest(a)
+    luma = {p & 1023 for p in words}
+    assert all(p >> 30 == 3 for p in words) and max(luma) <= 960 and any(v % 4 for v in luma), "10-bit codes are lost"
+    assert latest(b)[0] == 1, "an SDR session must stay BGRA"
+    # The host leaves HDR, comes back, and then the window leaves the HDR monitor.
+    host.tell(control=0x010E, hex="00")
+    until(lambda: not a()["hdr"] and latest(a)[0] == 1, 5, a)
+    host.tell(control=0x010E, hex="01")
+    until(lambda: a()["hdr"] and latest(a)[0] == 2, 5, a)
+    engine.call("hdrOutput", on=False)
+    until(lambda: latest(a)[0] == 1, 5)
+
+
+TESTS = {"clipboard": clipboard_test, "touch": touch_test, "hdr": hdr_test}
 
 
 def main():

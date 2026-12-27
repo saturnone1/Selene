@@ -7,6 +7,10 @@ monitor in HDR mode, that window gets an scRGB (16-bit float) swap chain instead
 Shell.qml turn the finished scene, pictures and controls together, into scRGB with the shaders in
 assets/hdr. Qt picks the swap chain format when it creates one, so the window is hidden and shown
 once; its handle stays the same.
+
+On other monitors the picture shader applies the engine's SDR tone map: on the CPU that is too slow for
+high frame rates. The shader was checked with Direct3D 11 and Vulkan; any other window leaves the tone
+map to the engine.
 """
 from PySide6.QtCore import Q_ARG, QMetaObject, QTimer, Qt
 from PySide6.QtGui import QGuiApplication, QRhiSwapChain, QWindow
@@ -14,8 +18,8 @@ from PySide6.QtQuick import QSGRendererInterface
 from shiboken6 import isValid
 
 # linear: the swap chain is scRGB. on: its monitor is in HDR mode. The rest is in nits: SDR white and
-# peak for the picture shader, SDR white for the window shader.
-SDR = dict(linear=False, on=False, white=203.0, display=203.0, output=80.0)
+# peak (0: tone map to SDR) for the picture shader, SDR white for the window shader.
+SDR = dict(linear=False, on=False, white=203.0, display=0.0, output=80.0)
 
 
 SCRGB = QRhiSwapChain.Format.HDRExtendedSrgbLinear
@@ -61,7 +65,7 @@ class HdrWindows:
             return
         self.add(self.windows[0])
         for window in self.windows:
-            if not window.isExposed() or window.visibility() == QWindow.Minimized or not self.supported(window):
+            if not self.supported(window) or not window.isExposed() or window.visibility() == QWindow.Minimized:
                 continue
             display = self.call(dict(op="display", hwnd=int(window.winId())))
             hdr = bool(display.get("hdr"))
@@ -76,8 +80,8 @@ class HdrWindows:
         self.publish(streaming)
 
     def publish(self, streaming):
-        # Every window can show the packed pictures; without an HDR one the engine tone maps.
-        output = streaming and any(s["on"] for s in self.states.values())
+        output = streaming and all(w.rendererInterface().graphicsApi() in (
+            QSGRendererInterface.Direct3D11, QSGRendererInterface.Vulkan) for w in self.windows)
         if output != self.output:
             self.output = output
             self.call(dict(op="hdrOutput", on=output))
@@ -124,7 +128,6 @@ class HdrWindows:
                 window.requestActivate()
             if is_scrgb(window):
                 self.update(window, display)
-                self.publish(True)
             else:
                 window.setProperty("_qt_sg_hdr_format", None)
                 self.refused[window] = True
