@@ -702,7 +702,8 @@ pub fn connection_key(doc: &V, p: &V) -> V {
             grace.clamp(100, 60000).into(),
         );
     }
-    if doc["controllerInput"] == true {
+    // On unless switched off, as in the old client.
+    if doc["controllerInput"] != false {
         opts.insert("controller-input".into(), true.into());
     }
     if doc["forceGamepad"] == true {
@@ -787,6 +788,8 @@ pub fn balance(layout: &mut V) {
 pub mod touchpad;
 
 pub mod gamepad;
+pub mod pads;
+mod sdl;
 
 pub fn shortcut(text: &str) -> Option<(u16, u8)> {
     let mut mask = 0;

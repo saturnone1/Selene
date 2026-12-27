@@ -7,7 +7,10 @@ use windows_sys::Win32::{
     Security::Cryptography::{
         CRYPT_INTEGER_BLOB, CRYPTPROTECT_UI_FORBIDDEN, CryptProtectData, CryptUnprotectData,
     },
-    UI::Input::XboxController::{XINPUT_STATE, XInputGetState},
+    UI::{
+        Input::XboxController::{XINPUT_STATE, XINPUT_VIBRATION, XInputGetState, XInputSetState},
+        WindowsAndMessaging::{DispatchMessageW, PeekMessageW},
+    },
 };
 #[link(name = "kernel32")]
 unsafe extern "system" {
@@ -73,10 +76,30 @@ pub fn read_gamepad(slot: u8) -> Option<crate::gamepad::State> {
     }
     let p = state.Gamepad;
     Some(crate::gamepad::State {
-        buttons: p.wButtons,
+        buttons: p.wButtons.into(),
         triggers: [p.bLeftTrigger, p.bRightTrigger],
         sticks: [p.sThumbLX, p.sThumbLY, p.sThumbRX, p.sThumbRY],
     })
+}
+
+pub fn rumble_gamepad(slot: u8, low: u16, high: u16) {
+    let effect = XINPUT_VIBRATION {
+        wLeftMotorSpeed: low,
+        wRightMotorSpeed: high,
+    };
+    unsafe {
+        XInputSetState(u32::from(slot), &effect);
+    }
+}
+
+/// Pump Win32 messages on the gamepad thread so SDL notices hotplugged devices.
+pub fn pump_pad_messages() {
+    unsafe {
+        let mut message = std::mem::zeroed();
+        while PeekMessageW(&mut message, std::ptr::null_mut(), 0, 0, 1) != 0 {
+            DispatchMessageW(&message);
+        }
+    }
 }
 
 /// Execution state belongs to the calling thread; use one instance from one thread.

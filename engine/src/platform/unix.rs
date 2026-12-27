@@ -23,6 +23,8 @@ pub fn protect(data: &[u8], _encrypt: bool) -> Result<Vec<u8>> {
 pub fn read_gamepad(_slot: u8) -> Option<crate::gamepad::State> {
     None
 }
+pub fn rumble_gamepad(_slot: u8, _low: u16, _high: u16) {}
+pub fn pump_pad_messages() {}
 #[derive(Default)]
 pub struct KeepAwake;
 impl KeepAwake {
