@@ -201,7 +201,53 @@ def clipboard_test(engine, make):
     assert engine.state()["clipboardFailures"] == 0
 
 
-TESTS = {"clipboard": clipboard_test}
+def touch_test(engine, make):
+    import struct
+    native = make("Native")
+    fallback = make("Fallback", "no-touch")
+    engine.begin([native, fallback], touchTrackpad=False)
+    sessions = {s["id"]: s for s in engine.state()["sessions"]}
+    assert sessions["A"]["touchSupported"] is True
+    assert sessions["B"]["touchSupported"] is False
+
+    # 1) Native multi-touch on Host A: 2 simultaneous fingers with pressure + contact size
+    engine.activate("A")
+    engine.input("A", kind="touch", finger=1, phase="begin", x=100, y=50, width=400, height=200,
+                 nx=0.25, ny=0.25, pressure=0.75, major=0.04, minor=0.02, rotation=30)
+    engine.input("A", kind="touch", finger=2, phase="begin", x=300, y=150, width=400, height=200,
+                 nx=0.75, ny=0.75, pressure=0.5, major=0.05, minor=0.03)
+    engine.input("A", kind="touch", finger=1, phase="move", x=120, y=60, width=400, height=200,
+                 nx=0.30, ny=0.30, pressure=0.8, major=0.04, minor=0.02)
+    touch_pkts = lambda h: [body for magic, body in h.inputs() if magic == 0x55000002]
+    until(lambda: len(touch_pkts(native)) >= 3, 5, lambda: native.inputs())
+    ev0, _, rot0, pid0, x0, y0, p0, maj0, min0 = struct.unpack("<BBHIfffff", touch_pkts(native)[0])
+    assert (ev0, rot0, pid0) == (1, 30, 1)
+    assert abs(x0 - 0.25) < 1e-4 and abs(y0 - 0.25) < 1e-4 and abs(p0 - 0.75) < 1e-4
+    assert abs(maj0 - 0.04) < 1e-4 and abs(min0 - 0.02) < 1e-4
+
+    # 2) Focus loss / pane switch while both fingers are still down -> CANCEL_ALL (0x07) sent to A
+    engine.activate("B")
+    until(lambda: any(b[0] == 7 for b in touch_pkts(native)), 5, lambda: touch_pkts(native))
+
+    # 3) Host B has no native touch -> automatic fallback to trackpad mode (mouse position + tap click)
+    engine.input("B", kind="touch", finger=1, phase="begin", x=100, y=100, width=400, height=200, nx=0.25, ny=0.5)
+    engine.input("B", kind="touch", finger=1, phase="move", x=140, y=100, width=400, height=200, nx=0.35, ny=0.5)
+    engine.input("B", kind="touch", finger=1, phase="end", x=140, y=100, width=400, height=200, nx=0.35, ny=0.5)
+    until(lambda: any(m == 5 for m, _ in fallback.inputs()), 5, lambda: fallback.inputs())
+    assert not touch_pkts(fallback), "no-touch host must fall back to trackpad mouse events"
+
+    # 4) Switching setting to trackpad mode forces trackpad even on native-capable Host A
+    engine.call("apply", doc=dict(engine.doc, touchTrackpad=True))
+    engine.activate("A")
+    before_touch = len(touch_pkts(native))
+    engine.input("A", kind="touch", finger=3, phase="begin", x=100, y=100, width=400, height=200, nx=0.25, ny=0.5)
+    engine.input("A", kind="touch", finger=3, phase="move", x=150, y=100, width=400, height=200, nx=0.375, ny=0.5)
+    engine.input("A", kind="touch", finger=3, phase="end", x=150, y=100, width=400, height=200, nx=0.375, ny=0.5)
+    until(lambda: any(m == 5 for m, _ in native.inputs()), 5, lambda: native.inputs())
+    assert len(touch_pkts(native)) == before_touch, "trackpad mode must not send native touch packets"
+
+
+TESTS = {"clipboard": clipboard_test, "touch": touch_test}
 
 
 def main():
