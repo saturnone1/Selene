@@ -21,9 +21,20 @@ jobs:
       - name: Build Selene workspace and offline x64 installer
         shell: pwsh
         run: ./scripts/build-selene.ps1 -Version (Get-Content app/version.txt -First 1)
+      - name: Start the portable copy
+        shell: pwsh
+        run: |
+          python ui/portable_checks.py --zip (Get-ChildItem dist/windows/*/Selene-*-portable.zip).FullName
+          exit $LASTEXITCODE
       - uses: actions/upload-artifact@v7
         with:
           name: Selene-Windows-x64-${{ inputs.ci_version }}
           path: dist/windows/*/Selene-*-windows-x64.exe
+          compression-level: 0
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v7
+        with:
+          name: Selene-Windows-x64-portable-${{ inputs.ci_version }}
+          path: dist/windows/*/Selene-*-windows-x64-portable.zip
           compression-level: 0
           if-no-files-found: error

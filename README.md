@@ -34,6 +34,7 @@ remote video. More captures and how they were made: [docs/features.md](docs/feat
 - **Confirmed file and text transfer** with the selected session.
 - **Automatic text clipboard** with the PC that has the input, on Helios hosts. It can be switched off.
 - **Native multi-touch** to hosts that support it, or a trackpad mode.
+- **Portable version**: runs from a folder and keeps settings and pairings in it. Sharing the folder shares the access. [Details](docs/features.md#portable-version)
 - **Korean interface text** with bundled Pretendard and Noto Sans KR fonts.
 - **Windows packaging for offline machines**: pinned FFmpeg runtime checks, runtime validation, MSI check.
 - **Rust engine** (`engine/`) behind the workspace UI.

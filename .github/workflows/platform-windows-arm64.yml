@@ -78,10 +78,14 @@ jobs:
           $runtime = (Get-ChildItem .build-tools -Directory -Filter 'runtime-*' | Select-Object -First 1).FullName
           $env:PATH = "$app;$env:PATH"
           python tests/platform/stream_check.py --app "$app/Selene.exe" --cli "$app/moon151-cli.exe" --host "$runtime/test_host.exe"
+          if ($LASTEXITCODE) { exit 1 }
+          python ui/portable_checks.py --zip (Get-ChildItem dist/windows/*/Selene-*-portable.zip).FullName
           exit $LASTEXITCODE
       - uses: actions/upload-artifact@v4
         with:
           name: Selene-Windows-arm64-${{ github.event.pull_request.number || 'manual' }}
-          path: dist/windows/*/Selene-*-windows-arm64.exe
+          path: |
+            dist/windows/*/Selene-*-windows-arm64.exe
+            dist/windows/*/Selene-*-windows-arm64-portable.zip
           compression-level: 0
           if-no-files-found: error

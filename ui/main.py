@@ -6,6 +6,7 @@ from workspace import SessionLog
 import tempfile
 import time
 import hostos
+import portable
 try:
     from PySide6.QtWebEngineQuick import QtWebEngineQuick
 except ImportError:
@@ -16,7 +17,7 @@ import os
 from pathlib import Path
 import sys
 from concurrent.futures import ThreadPoolExecutor
-from PySide6.QtCore import QObject, Signal, Slot, QSize, QUrl, QTimer, QEvent, Qt
+from PySide6.QtCore import QObject, Property, Signal, Slot, QSize, QUrl, QTimer, QEvent, Qt
 from PySide6.QtGui import QFontDatabase, QGuiApplication, QImage, QFontInfo, QIcon, QEventPoint
 from PySide6.QtQuick import QQuickView, QQuickImageProvider, QQuickItem
 from PySide6 import QtQml
@@ -185,6 +186,18 @@ class Bridge(QObject):
         ico = root / "assets/icon/moonlight.ico"
         if self.icon.isNull() and ico.exists():
             self.icon = QIcon(str(ico))
+
+    @Property(str, constant=True)
+    def portable(self):
+        return str(getattr(self.args, "portable", None) or "")
+
+    @Property(bool, constant=True)
+    def portableNotice(self):
+        return bool(self.portable) and not getattr(self.args, "stream", None) and portable.Notice(self.args.portable).due()
+
+    @Slot()
+    def portableNoticeShown(self):
+        portable.Notice(self.args.portable).shown()
 
     @Slot(QObject)
     def watch(self, win):
@@ -768,7 +781,7 @@ class PrivatePointerTrace:
 
 def run():
     parser = argparse.ArgumentParser()
-    parser.add_argument("--profile", default=str(hostos.data_dir() / "Moonlight151/workspace.json"))
+    parser.add_argument("--profile")
     parser.add_argument("--identity-dir")
     parser.add_argument("--web-profile",action="store_true")
     parser.add_argument("--mode", choices=["default", "direct"], default="default")
@@ -778,6 +791,11 @@ def run():
     parser.add_argument("--qt-hosts")
     parser.add_argument("stream", nargs="*")
     args = parser.parse_args()
+    args.portable = None if args.profile else portable.data_folder()
+    if args.portable:
+        portable.enter(args.portable)
+    args.profile = args.profile or str(args.portable / "workspace.json" if args.portable
+                                       else hostos.data_dir() / "Moonlight151/workspace.json")
     if args.web_profile and (args.mode != "default" or args.source or args.stream
                              or not Path(args.profile + ".web-v2.json").is_file()):
         parser.error("--web-profile requires Default and an existing v2 sibling without import or stream")

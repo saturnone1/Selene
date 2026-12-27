@@ -8,6 +8,7 @@ import os
 import shutil
 import tempfile
 import unittest
+import zipfile
 from unittest import mock
 from test_windows_runtime import pe, runtime
 
@@ -75,6 +76,20 @@ class StagingTests(unittest.TestCase):
             with self.assertRaisesRegex(RuntimeError, 'Qt6Core.dll'):
                 installer.stage('Moonlight')
             self.assertTrue((payload / '_internal/PySide6/Qt6Core.dll').is_file())
+
+    def test_portable_archive_holds_payload_marker_and_warning_but_no_user_data(self):
+        (self.source / 'assets').mkdir()
+        (self.source / 'Selene.exe').write_bytes(b'program')
+        (self.source / 'assets/font.ttf').write_bytes(b'font')
+        archive = self.root / 'Selene-1.0.0-windows-x64-portable.zip'
+        installer.portable_zip(self.source, archive)
+        with zipfile.ZipFile(archive) as z:
+            self.assertEqual(sorted(z.namelist()), ['Selene/PORTABLE.txt', 'Selene/Selene.exe', 'Selene/assets/font.ttf',
+                                                    'Selene/portable.dat'])
+            self.assertIn('data', z.read('Selene/PORTABLE.txt').decode('utf-8-sig'))
+        (self.source / 'data').mkdir()
+        with self.assertRaisesRegex(RuntimeError, 'user data'):
+            installer.portable_zip(self.source, archive)
 
     def test_decoder_staging_rejects_conflicting_qt_library(self):
         self.stage.mkdir()
