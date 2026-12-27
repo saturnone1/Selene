@@ -17,11 +17,15 @@ pub use windows::*;
 
 #[cfg(unix)]
 mod unix;
+#[cfg(target_os = "linux")]
+mod linux;
+#[cfg(target_os = "linux")]
+pub use linux::*;
 #[cfg(target_os = "macos")]
 mod macos;
 #[cfg(target_os = "macos")]
 pub use macos::*;
-#[cfg(all(unix, not(target_os = "macos")))]
+#[cfg(all(unix, not(any(target_os = "linux", target_os = "macos"))))]
 pub use unix::*;
 
 /// One FFmpeg hardware decoder. Frames stay on the GPU until `hwdownload`.

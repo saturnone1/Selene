@@ -8,6 +8,8 @@ from pathlib import Path
 import sys
 
 from PySide6.QtCore import QLocale
+from PySide6.QtGui import QGuiApplication
+from PySide6.QtQuick import QQuickView
 
 from . import keymap, qt_clipboard as clipboard
 
@@ -33,7 +35,7 @@ def text_scale():
 
 
 def motion_off():
-    return False
+    return os.environ.get("GTK_ENABLE_ANIMATIONS") == "0"
 
 
 def ui_language():
@@ -42,6 +44,9 @@ def ui_language():
 
 
 def capture_target(window):
+    """Fields that let the engine capture the pointer on supported display servers."""
+    if sys.platform.startswith("linux") and QGuiApplication.platformName() == "xcb":
+        return dict(hwnd=int(window.winId()), fullscreen=window.visibility() == QQuickView.FullScreen)
     return None
 
 

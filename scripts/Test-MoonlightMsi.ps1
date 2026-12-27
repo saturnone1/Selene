@@ -2,8 +2,9 @@
 # Copyright (C) 2026 saturnone1 and contributors. Modifications to moonlight-stream/moonlight-qt (GPL-3.0).
 param([Parameter(Mandatory)][string]$Msi)
 $ErrorActionPreference = 'Stop'
-$required = (Get-Content -Raw "$PSScriptRoot/ffmpeg-9.1-x64.json" | ConvertFrom-Json).PSObject.Properties.Name
-$required += @('moon151.dll', 'moon151-cli.exe', 'Main.qml', 'Shell.qml', 'Web.qml')
+$arch = if ($env:SELENE_ARCH) { $env:SELENE_ARCH } else { 'x64' }
+$required = (Get-Content -Raw "$PSScriptRoot/ffmpeg-9.1-$arch.json" | ConvertFrom-Json).PSObject.Properties.Name
+$required += @('moon151.dll', 'moon151-cli.exe', 'Main.qml', 'Shell.qml', 'Web.qml', 'WebLink.qml')
 $installer = New-Object -ComObject WindowsInstaller.Installer
 $db = $installer.OpenDatabase((Resolve-Path -LiteralPath $Msi).Path, 0)
 $view = $db.OpenView('SELECT `File`.`FileName`, `Component`.`Directory_`, `File`.`FileSize` FROM `File`, `Component` WHERE `File`.`Component_` = `Component`.`Component`')

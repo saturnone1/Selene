@@ -5,6 +5,7 @@ import ctypes as c
 import msvcrt
 import os
 from pathlib import Path
+import platform
 import winreg
 
 from PySide6.QtGui import QGuiApplication
@@ -24,8 +25,9 @@ def load_engine(folder):
     """Return the engine library and the handles that must live as long as it does."""
     search = os.add_dll_directory(str(folder))
     os.environ["MOONLIGHT_FFMPEG"] = str(folder / "ffmpeg.exe")
-    crypto = c.WinDLL(str(folder / "libcrypto-3-x64.dll"), winmode=0x900)
-    ssl = c.WinDLL(str(folder / "libssl-3-x64.dll"), winmode=0x900)
+    arch = "arm64" if platform.machine().upper() == "ARM64" else "x64"
+    crypto = c.WinDLL(str(folder / f"libcrypto-3-{arch}.dll"), winmode=0x900)
+    ssl = c.WinDLL(str(folder / f"libssl-3-{arch}.dll"), winmode=0x900)
     return c.CDLL(str(folder / "moon151.dll"), winmode=0x900), (search, crypto, ssl)
 
 

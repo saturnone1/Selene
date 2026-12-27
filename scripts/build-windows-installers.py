@@ -1,6 +1,8 @@
 # SPDX-License-Identifier: GPL-3.0-only
 # Copyright (C) 2026 saturnone1 and contributors. Modifications to moonlight-stream/moonlight-qt (GPL-3.0).
-"""Build offline x64 MSI packages from the verified release payloads.
+"""Build offline MSI packages from the verified release payloads.
+
+SELENE_ARCH selects x64 (default) or arm64.
 
 Requires WiX 4.0.6 and UI/Firewall/Bal extensions under .build-tools. No network
 requests are made by the generated installers. Runtime state is never harvested.
@@ -26,6 +28,7 @@ spec = importlib.util.spec_from_file_location('ffmpeg_runtime', REPO / 'scripts/
 ffmpeg = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(ffmpeg)
 VERSION = ''
+ARCH = ffmpeg.ARCH
 CRT_DIR = RUNTIME_LICENSE_DIR = None
 RUNTIME_DIRS = []
 OUT = ROOT / 'dist/windows' / VERSION
@@ -59,7 +62,7 @@ def crt_directory():
     if CRT_DIR or os.environ.get('MOONLIGHT_CRT_DIR'):
         folder = Path(CRT_DIR or os.environ['MOONLIGHT_CRT_DIR'])
         if not (folder / 'vcruntime140.dll').is_file():
-            raise RuntimeError('The supplied --crt-dir must contain the x64 VC++ CRT DLLs')
+            raise RuntimeError('The supplied --crt-dir must contain the VC++ CRT DLLs')
         return folder
     roots = []
     if value := os.environ.get('VCToolsRedistDir'):
@@ -72,10 +75,10 @@ def crt_directory():
         if candidate.is_file(): where = str(candidate)
     if where:
         result = subprocess.run([where, '-latest', '-products', '*', '-requires',
-            'Microsoft.VisualStudio.Component.VC.Tools.x86.x64', '-property', 'installationPath'], capture_output=True, text=True, check=True)
+            'Microsoft.VisualStudio.Component.VC.Tools.' + ('ARM64' if ARCH == 'arm64' else 'x86.x64'), '-property', 'installationPath'], capture_output=True, text=True, check=True)
         roots.extend(Path(value) / 'VC/Redist/MSVC' for value in result.stdout.splitlines() if value.strip())
     for root in roots:
-        candidates = list(root.glob('**/x64/Microsoft.VC*.CRT'))
+        candidates = list(root.glob(f'**/{ARCH}/Microsoft.VC*.CRT'))
         def version(path): return tuple(int(n) for n in re.findall(r'\d+', str(path.relative_to(root))))
         for folder in sorted(candidates, key=version, reverse=True):
             if (folder / 'vcruntime140.dll').is_file(): return folder
@@ -113,9 +116,11 @@ def validate_payload(product, payload):
     validator = runtime_validator()
     if product == 'Moonlight':
         ffmpeg.verify(payload)
-        for name in ('Selene.exe', 'moon151.dll', 'moon151-cli.exe', 'SDL3.dll', 'Main.qml', 'Shell.qml', 'Web.qml',
-                     '_internal/PySide6/QtQuick.pyd', '_internal/PySide6/QtWebEngineProcess.exe',
-                     '_internal/PySide6/plugins/platforms/qwindows.dll'):
+        required = ['Selene.exe', 'moon151.dll', 'moon151-cli.exe', 'SDL3.dll', 'Main.qml', 'Shell.qml', 'Web.qml',
+                    '_internal/PySide6/QtQuick.pyd', '_internal/PySide6/plugins/platforms/qwindows.dll']
+        # Qt publishes no WebEngine for Windows on ARM.
+        required.append('WebLink.qml' if ARCH == 'arm64' else '_internal/PySide6/QtWebEngineProcess.exe')
+        for name in required:
             if not (payload / name).is_file() or not (payload / name).stat().st_size:
                 raise RuntimeError(f'Missing workspace file: {name}')
         validator.validate_pe_dependencies(payload)
@@ -155,8 +160,8 @@ def stage_workspace(source, target):
     for name in ('_internal', 'assets'):
         copytree(source / name, target / name)
     for name in ('Selene.exe', 'moon151.dll', 'moon151-cli.exe', 'build-id.txt',
-                 'libcrypto-3-x64.dll', 'libssl-3-x64.dll', 'libopus-0.dll', 'SDL3.dll',
-                 'Main.qml', 'Shell.qml', 'Web.qml', 'Default.cmd', 'Direct.cmd', 'Moonlight.cmd'):
+                 f'libcrypto-3-{ARCH}.dll', f'libssl-3-{ARCH}.dll', 'libopus-0.dll', 'SDL3.dll',
+                 'Main.qml', 'Shell.qml', 'Web.qml', 'WebLink.qml', 'Default.cmd', 'Direct.cmd', 'Moonlight.cmd'):
         shutil.copy2(source / name, target / name)
     for file in source.glob('LICENSE-*.txt'):
         shutil.copy2(file, target / file.name)
@@ -211,13 +216,18 @@ def populate_payload(product, target):
         if extra.exists():
             copytree(extra, legal / 'dependencies')
     (legal / 'BUILD.txt').write_text(
-        f'{product if product == "Sunshine" else "Selene"} closed-network fork; package {VERSION}; Windows x64.\n'
+        f'{product if product == "Sunshine" else "Selene"} closed-network fork; package {VERSION}; Windows {ARCH}.\n'
         'Modified source and build scripts are distributed alongside the MSI packages.\n'
         'Qt and other dynamic libraries retain their respective licenses; see this directory.\n'
         'Microsoft Visual C++ runtime files are redistributed under the Visual Studio license.\n'
         'No virtual gamepad driver or driver license is included.\n', encoding='utf-8')
     complete_dependencies(product, target)
     validate_payload(product, target)
+
+
+def wix():
+    # The .NET assembly runs on the native runtime; wix.exe itself is x64 only.
+    return ['dotnet', str(WIX)] if Path(WIX).suffix == '.dll' else [str(WIX)]
 
 
 def build(product):
@@ -228,12 +238,12 @@ def build(product):
     package = add(wxs, 'Package', Name='Sunshine Offline' if sunshine else 'Selene',
                   Manufacturer='Sunshine Community Fork' if sunshine else 'Selene', Version=VERSION, Language='1042',
                   UpgradeCode=code, Scope='perMachine', InstallerVersion='500', Codepage='65001')
-    add(package, 'SummaryInformation', Description=('Sunshine' if sunshine else 'Selene') + ' offline x64 installer', Codepage='949')
+    add(package, 'SummaryInformation', Description=('Sunshine' if sunshine else 'Selene') + f' offline {ARCH} installer', Codepage='949')
     add(package, 'MajorUpgrade', DowngradeErrorMessage='A newer package is installed.', Schedule='afterInstallInitialize', AllowSameVersionUpgrades='yes')
     add(package, 'MediaTemplate', EmbedCab='yes', CompressionLevel='medium')
     os_version = add(package, 'Property', Id='WINDOWS_MAJOR_VERSION')
     add(os_version, 'RegistrySearch', Id='FindWindowsVersion', Root='HKLM', Key=r'SOFTWARE\Microsoft\Windows NT\CurrentVersion', Name='CurrentMajorVersionNumber', Type='raw', Bitness='always64')
-    add(package, 'Launch', Condition='Installed OR (VersionNT64 AND WINDOWS_MAJOR_VERSION)', Message='Windows 10/11 x64 is required.')
+    add(package, 'Launch', Condition='Installed OR (VersionNT64 AND WINDOWS_MAJOR_VERSION)', Message='Windows 11 on ARM is required.' if ARCH == 'arm64' else 'Windows 10/11 x64 is required.')
     repo = ROOT / product if sunshine else REPO
     add(package, 'Icon', Id='AppIcon', SourceFile=str(repo / ('sunshine.ico' if sunshine else 'app/moonlight.ico')))
     add(package, 'Property', Id='ARPPRODUCTICON', Value='AppIcon')
@@ -308,13 +318,13 @@ def build(product):
     extensions = WIX_EXTENSIONS
     # Internal keys (registry, stage folders, UpgradeCode) keep the product id; only the file names use the new name.
     label = product if sunshine else 'Selene'
-    msi = OUT / f'{label}-{VERSION}-windows-x64.msi'
-    subprocess.run([str(WIX), 'build', str(source), '-arch', 'x64', '-culture', 'ko-KR', '-loc', str(localization),
+    msi = OUT / f'{label}-{VERSION}-windows-{ARCH}.msi'
+    subprocess.run([*wix(), 'build', str(source), '-arch', ARCH, '-culture', 'ko-KR', '-loc', str(localization),
                     '-cc', str(ROOT / '.build-tools/installer-cab-cache' / product),
                     '-ext', str(extensions / 'wixtoolset.ui.wixext/wixext4/WixToolset.UI.wixext.dll'),
                     '-ext', str(extensions / 'wixtoolset.firewall.wixext/wixext4/WixToolset.Firewall.wixext.dll'),
                     # The setup file shares this base name, so keep its debug file from replacing the MSI one.
-                    '-pdb', str(OUT / f'{label}-{VERSION}-windows-x64-msi.wixpdb'), '-o', str(msi)], check=True)
+                    '-pdb', str(OUT / f'{label}-{VERSION}-windows-{ARCH}-msi.wixpdb'), '-o', str(msi)], check=True)
     if not sunshine:
         subprocess.run(['powershell.exe', '-NoProfile', '-File', str(REPO / 'scripts/Test-MoonlightMsi.ps1'),
                         str(msi)], check=True)
@@ -327,9 +337,9 @@ def build(product):
                       {'Theme': 'rtfLicense', 'LicenseFile': str(rtf)})
         add(add(setup, 'Chain'), 'MsiPackage', SourceFile=msi, Compressed='yes', Vital='yes')
         ET.ElementTree(root).write(bundle, encoding='utf-8', xml_declaration=True)
-        subprocess.run([str(WIX), 'build', str(bundle), '-arch', 'x64',
+        subprocess.run([*wix(), 'build', str(bundle), '-arch', ARCH,
                         '-ext', str(extensions / 'wixtoolset.bal.wixext/wixext4/WixToolset.Bal.wixext.dll'),
-                        '-o', str(OUT / f'Selene-{VERSION}-windows-x64.exe')], check=True)
+                        '-o', str(OUT / f'Selene-{VERSION}-windows-{ARCH}.exe')], check=True)
     manifest = {f.relative_to(payload).as_posix(): hashlib.sha256(f.read_bytes()).hexdigest() for f in payload.rglob('*') if f.is_file() and f.name != 'Sunshine Settings.url'}
     (OUT / (label + '-payload.json')).write_text(json.dumps(manifest, indent=2), encoding='utf-8')
 
