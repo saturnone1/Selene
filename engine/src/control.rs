@@ -787,7 +787,7 @@ fn launch(
         if settings.force_gamepad {
             1
         } else {
-            crate::gamepad::connected_mask()
+            crate::pads::connected_mask()
         }
     } else {
         0

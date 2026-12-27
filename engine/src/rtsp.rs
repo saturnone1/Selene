@@ -144,6 +144,10 @@ pub fn describe(
             crate::media::Sink::Live(s) => s.settings.channels,
             _ => 2,
         };
+        if let crate::media::Sink::Live(s) = &dir {
+            s.host_features
+                .store(host_features(sdp), std::sync::atomic::Ordering::Release);
+        }
         let speakers = crate::media::Speakers::from_sdp(channels, sdp)?;
         let format = match &dir {
             crate::media::Sink::Live(s) => {
@@ -207,4 +211,17 @@ pub fn describe(
         crate::media::capture(dir, key, key_id, a, v, control, speakers)?;
     }
     Ok(sdp.len())
+}
+/// Optional input messages the host understands: 1 pen and touch, 2 controller touch and motion.
+fn host_features(sdp: &str) -> u32 {
+    sdp.lines()
+        .find_map(|line| line.trim().strip_prefix("a=x-ss-general.featureFlags:"))
+        .and_then(|flags| flags.trim().parse().ok())
+        .unwrap_or(0)
+}
+#[test]
+fn features_come_from_the_session_description() {
+    assert_eq!(host_features("v=0\r\na=x-ss-general.featureFlags:3 \r\na=other:1"), 3);
+    assert_eq!(host_features("v=0\r\na=x-ss-general.featureFlags:oops"), 0);
+    assert_eq!(host_features(""), 0);
 }

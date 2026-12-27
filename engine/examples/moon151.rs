@@ -86,8 +86,9 @@ struct Engine {
     system: Option<qt_system_keys::Capture>,
     background: bool,
     background_controller: String,
-    router: ml::gamepad::Router,
     clipboard: Option<ml::clipboard::Exchange>,
+    /// Reads pads from the first moment the setting is on until shutdown.
+    pads: Option<ml::pads::Hub>,
     mode: String,
 }
 impl Engine {
@@ -113,7 +114,9 @@ impl Engine {
             }
             let f = &s.p.surface;
             f.input.lock().unwrap().clear();
-            self.router.poll(None, false, false, false);
+            if let Some(pads) = &self.pads {
+                pads.aim(None, Default::default());
+            }
             let mut q = f.input.lock().unwrap();
             self.drain = Some((f.clone(), f.releases.load(Acquire) + 1));
             self.last_release = json!({"id":id,"address":s.p.address.to_string(),"generation":s.p.generation,"status":"pending"});
@@ -212,6 +215,11 @@ impl Engine {
         }
         self.doc = doc;
         self.share_clipboard();
+        if self.pads.is_none()
+            && (self.doc["controllerInput"] != false || self.doc["forceGamepad"] == true)
+        {
+            self.pads = Some(ml::pads::Hub::start());
+        }
         self.audio();
         restart
             .into_iter()
@@ -404,8 +412,26 @@ impl Engine {
  json!({"id":id,"slot":s.slot,"generation":p.generation,"address":p.address.to_string(),"status":*f.status.lock().unwrap(),"ready":f.interactive(),"finished":p.finished(),"frames":f.presented.load(Acquire),"audio":f.played.load(Acquire),"decoder":f.decoder_name(),"muted":f.muted.load(Acquire),"appId":f.launched_app.load(Acquire),"app":f.app_title.get(),"width":f.settings.width,"height":f.settings.height,"overlay":f.settings.overlay,"fps":f.settings.fps,"vsync":f.settings.vsync,"framePacing":f.settings.frame_pacing,"pacedFrames":f.paced_frames.load(Acquire),"compositorFlushes":f.compositor_flushes.load(Acquire),"recoveries":recoveries,"qualityWarning":warning,"stretch":f.settings.stretch,"retry":s.retry.is_some(),"clipboardUnsupported":f.clipboard_unsupported.load(Acquire)})
  }).collect();
         let releasing = self.releasing();
+        let gamepads: Vec<V> = self
+            .pads
+            .as_ref()
+            .map(|p| {
+                p.list()
+                    .into_iter()
+                    .map(|g| {
+                        json!({
+                            "id": g.id,
+                            "name": g.name,
+                            "kind": g.kind,
+                            "battery": g.battery,
+                            "slot": g.slot
+                        })
+                    })
+                    .collect()
+            })
+            .unwrap_or_default();
         Ok(
-            json!({"hardwareProbe":self.probe_state,"rawMouse":self.mouse.is_some(),"rawMouseEvents":self.mouse.as_ref().map_or(0, |m| m.count()),"systemCapture":self.system.is_some(),"backgroundController":self.background_controller,"transfer":self.transfer_state,"release":self.last_release,"releasing":releasing,"selected":self.selected,"active":self.active,"pair":self.pair,"sessions":sessions,"mode":self.mode,"keepAwake":awake,"clipboardFailures":self.clipboard.as_ref().map_or(0, |c| c.failures())}),
+            json!({"hardwareProbe":self.probe_state,"rawMouse":self.mouse.is_some(),"rawMouseEvents":self.mouse.as_ref().map_or(0, |m| m.count()),"systemCapture":self.system.is_some(),"backgroundController":self.background_controller,"gamepads":gamepads,"transfer":self.transfer_state,"release":self.last_release,"releasing":releasing,"selected":self.selected,"active":self.active,"pair":self.pair,"sessions":sessions,"mode":self.mode,"keepAwake":awake,"clipboardFailures":self.clipboard.as_ref().map_or(0, |c| c.failures())}),
         )
     }
     fn event(&mut self, id: &str, r: &V) -> R<()> {
@@ -1009,12 +1035,14 @@ fn dispatch(r: V) -> R<V> {
                 .get(id)
                 .filter(|s| s.p.surface.interactive() && s.p.surface.settings.controller)
                 .map(|s| &s.p.surface);
-            e.router.poll(
-                target,
-                e.doc["forceGamepad"] == true,
-                e.doc["swapGamepadButtons"] == true,
-                !e.background && e.doc["gamepadMouse"] == true,
-            );
+            if let Some(pads) = &e.pads {
+                let options = ml::gamepad::Options {
+                    force: e.doc["forceGamepad"] == true,
+                    swap: e.doc["swapGamepadButtons"] == true,
+                    mouse: !e.background && e.doc["gamepadMouse"] == true,
+                };
+                pads.aim(target, options);
+            }
             return Ok(json!({"forwarding":target.is_some()}));
         }
         "mute" => {

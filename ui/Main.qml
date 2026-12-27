@@ -2014,6 +2014,11 @@ Rectangle {
                     return doc.configurationWarnings!==false&&states[hardwareCheck.status]||tx("시작할 때 하드웨어 디코더 확인")
                 }
                 if(row[1]==="clipboardSync")return session(chosen).clipboardUnsupported?tx("선택한 PC가 지원하지 않습니다"):tx("입력 중인 PC와 일반 텍스트를 양방향으로 복사")
+                if(row[1]==="controllerInput"){
+                    let pads=engineState.gamepads||[]
+                    if(pads.length)return pads.map(p=>(p.name||tx("게임패드"))+(p.battery!=null?" ("+p.battery+"%)":"")).join(", ")
+                    return tx("Xbox·PlayStation·Switch 및 일반 게임패드 입력·진동 지원")
+                }
                 if(row[1]==="connectionWarnings")return tx("영상 복구 요청 시 해당 화면에 표시")
                 if(row[1]==="detectBlockedConnections")return tx("연결 실패 시 포트 차단 여부 확인")
                 if(row[1]==="absoluteMouseMode")return tx("끄면 마우스 이동량을 전송합니다")

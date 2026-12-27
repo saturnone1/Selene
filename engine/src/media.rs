@@ -228,6 +228,13 @@ pub fn capture(
                 state.hdr_peak_nits.store(md.peak_nits() as u32, Release);
             }
         }
+        let feedback = control.take_feedback();
+        if let (false, Sink::Live(state)) = (feedback.is_empty(), &sink) {
+            let mut queue = state.feedback.lock().unwrap();
+            for (slot, request) in feedback {
+                crate::gamepad::store(&mut queue, slot, request);
+            }
+        }
         if (frame.lost || live.as_ref().is_some_and(|out| out.needs_idr))
             && last_idr.elapsed() > Duration::from_millis(500)
         {
