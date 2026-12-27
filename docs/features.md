@@ -19,6 +19,9 @@ Each item below was checked against the source in this repository.
 - **Automatic text clipboard** (`engine/src/clipboard.rs`, Settings > Input > Share text clipboard automatically, on by default).
   Plain text up to 1 MiB travels both ways with the one session that has the input, through Helios' `/clipboard`. Text that came
   from one host is never sent to another. Sunshine has no such route, so there only the confirmed transfer is available.
+- **Native multi-touch** (`engine/src/touchpad.rs`, Settings > Input > Touch input mode). Every finger goes to the PC with its place,
+  pressure and contact size when the host reports touch support (Sunshine, Helios). Other hosts, and the trackpad choice, use the
+  relative trackpad gestures. A tap on the top edge still shows Selene's own menu button.
 - **Korean interface text**, and Pretendard and Noto Sans KR fonts (SIL OFL, `app/res/fonts/`) compiled into the engine.
 - **Windows packaging for offline machines.** `scripts/ffmpeg_runtime.py` checks the pinned FFmpeg 9.1 runtime files by
   SHA-256, `scripts/validate-windows-runtime.py` checks the deployment folder for missing runtime DLLs, and
@@ -54,7 +57,7 @@ If a release is added later, it is built from the matching source revision (see 
 2. Clone: `git clone https://github.com/saturnone1/Selene.git`. There are no submodules.
 3. Run `pwsh ./scripts/build-selene.ps1 -Version 6.2.0`. It downloads hash-checked dependencies, builds `engine/` and `ui/`, and writes
    the installer to `dist/windows/6.2.0/`. See the [packaging notes](moonlight-readme.md#windows-installer-packaging).
-4. Run the tests: `python -m unittest discover -s tests/runtime` (packaging), `python ui/sharing_checks.py` (transfer), `python ui/top_menu_checks.py` (top-edge menu button, off-screen), and `cargo test`
+4. Run the tests: `python -m unittest discover -s tests/runtime` (packaging), `python ui/sharing_checks.py` (transfer), `python ui/top_menu_checks.py` (top-edge menu button, off-screen), `python ui/touch_checks.py` (multi-touch, off-screen), and `cargo test`
    in `engine/`. `engine/tests/fake_session.py` runs the built DLL against a fake host on this PC (its first lines say how). The Rust tests need the `OPENSSL_*` variables that `build-selene.ps1` sets, and its `.build-tools/runtime-*` folder on `PATH`.
 5. Pair with a host through the PC list, then start a stream.
 

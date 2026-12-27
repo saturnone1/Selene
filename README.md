@@ -33,6 +33,7 @@ remote video. More captures and how they were made: [docs/features.md](docs/feat
 - **Multi-session workspace** (`ui/`): Studio, Split, Devices, Layout and Settings pages, 1 to 9 panes, PC and web panes together.
 - **Confirmed file and text transfer** with the selected session.
 - **Automatic text clipboard** with the PC that has the input, on Helios hosts. It can be switched off.
+- **Native multi-touch** to hosts that support it, or a trackpad mode.
 - **Korean interface text** with bundled Pretendard and Noto Sans KR fonts.
 - **Windows packaging for offline machines**: pinned FFmpeg runtime checks, runtime validation, MSI check.
 - **Rust engine** (`engine/`) behind the workspace UI.
