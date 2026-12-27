@@ -179,6 +179,10 @@ pub struct Surface {
     pub video_format: std::sync::atomic::AtomicU8,
     /// Host reported HDR mode off after HDR was negotiated: decoded 10-bit pictures are SDR.
     pub hdr_host_off: AtomicBool,
+    /// HDR was requested, but the host has no 10-bit profile for it: the session is SDR.
+    pub hdr_unsupported: AtomicBool,
+    /// `picture` holds `hdr::pack_yuv10` words. Written while `picture` is locked.
+    pub picture_pq: AtomicBool,
     /// Tone-map peak in nits from the host's mastering metadata; zero means unknown.
     pub hdr_peak_nits: std::sync::atomic::AtomicU32,
     pub app_title: std::sync::OnceLock<String>,
@@ -213,6 +217,17 @@ impl Surface {
             n => HARDWARE
                 .get(usize::from(n.saturating_sub(2)))
                 .map_or("hardware", |h| h.name),
+        }
+    }
+    /// The session carries 10-bit pictures.
+    pub fn hdr(&self) -> bool {
+        self.settings.hdr && !self.hdr_unsupported.load(Ordering::Acquire)
+    }
+    /// Brightest luminance in nits the host announced, with the HDR10 default when it did not.
+    pub fn peak_nits(&self) -> u32 {
+        match self.hdr_peak_nits.load(Ordering::Acquire) {
+            0 => 1000,
+            n => n,
         }
     }
     pub fn interactive(&self) -> bool {
@@ -459,7 +474,7 @@ impl Output {
             "scale={}:{}",
             surface.settings.width, surface.settings.height
         );
-        let hdr = surface.settings.hdr;
+        let hdr = surface.hdr();
         let filter = if software {
             scale
         } else {
@@ -562,14 +577,16 @@ impl Output {
                     first_picture = false;
                 }
                 surface.mark(2);
+                let mut pq = false;
                 if hdr {
                     let full = surface.settings.yuv444;
                     let converted = if surface.hdr_host_off.load(Ordering::Acquire) {
                         crate::hdr::sdr_10bit_to_bgra(&picture, w, h, full)
+                    } else if crate::hdr::OUTPUT.load(Ordering::Acquire) {
+                        pq = true;
+                        crate::hdr::pack_yuv10(&picture, w, h, full)
                     } else {
-                        let peak = surface.hdr_peak_nits.load(Ordering::Acquire);
-                        let peak = if peak == 0 { 1000.0 } else { peak as f32 };
-                        crate::hdr::tone_map(&picture, w, h, full, peak)
+                        crate::hdr::tone_map(&picture, w, h, full, surface.peak_nits() as f32)
                     };
                     match converted {
                         Some(bgra) => picture = bgra,
@@ -586,6 +603,7 @@ impl Output {
                 }
                 let mut latest = surface.picture.lock().unwrap();
                 *latest = Some(Arc::new(picture));
+                surface.picture_pq.store(pq, Ordering::Release);
                 surface.presented.fetch_add(1, Ordering::Relaxed);
                 drop(latest);
                 let window = surface.frame_window.load(Ordering::Acquire);
