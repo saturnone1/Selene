@@ -81,6 +81,7 @@ pub fn validate(v: &V) -> Result<()> {
     if v["version"] != 1 {
         return Err("unsupported workspace version".into());
     }
+    mappings::validate_doc(v)?;
     check_snapshot(v)?;
     if let Some(ps) = v.get("presets") {
         let ps = array(ps)?;
@@ -786,6 +787,7 @@ pub fn balance(layout: &mut V) {
 pub mod touchpad;
 
 pub mod gamepad;
+pub mod mappings;
 pub mod pads;
 mod sdl;
 
