@@ -3,7 +3,7 @@
 //! Linux platform services: hardware decoders, evdev controllers, and idle inhibition.
 use super::Hardware;
 pub use super::unix::{
-    AUDIO_REQUIRED, FFMPEG, IDENTITY_FILE, animations_enabled, discord, files, flush_compositor,
+    AUDIO_REQUIRED, FFMPEG, IDENTITY_FILE, animations_enabled, discord, files, display_hdr, flush_compositor,
     notify_window, protect, pump_pad_messages, quiet, rumble_gamepad,
 };
 use std::{
