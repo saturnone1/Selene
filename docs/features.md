@@ -22,12 +22,31 @@ Each item below was checked against the source in this repository.
 - **Native multi-touch** (`engine/src/touchpad.rs`, Settings > Input > Touch input mode). Every finger goes to the PC with its place,
   pressure and contact size when the host reports touch support (Sunshine, Helios). Other hosts, and the trackpad choice, use the
   relative trackpad gestures. A tap on the top edge still shows Selene's own menu button.
+- **Command line** (`ui/cli.py`). `pair`, `list`, `quit`, `stream` and `open`, see [Command line](#command-line).
 - **Korean interface text**, and Pretendard and Noto Sans KR fonts (SIL OFL, `app/res/fonts/`) compiled into the engine.
 - **Windows packaging for offline machines.** `scripts/ffmpeg_runtime.py` checks the pinned FFmpeg 9.1 runtime files by
   SHA-256, `scripts/validate-windows-runtime.py` checks the deployment folder for missing runtime DLLs, and
   `scripts/Test-MoonlightMsi.ps1` checks the built MSI. Whether the result works with no network at all has not been tested.
 - **A Rust crate in `engine/`** (`moonlight-workspace`, library `moon151` and a command-line tool) behind the `ui/` workspace.
   `Build.ps1` requires `moon151.dll`. Video is decoded by the pinned `ffmpeg.exe`.
+
+## Command line
+
+| Command | What it does |
+|---|---|
+| `Selene-cli pair HOST [--pin 1234]` | Pairs with a host. Shows the PIN to enter there and waits for the result |
+| `Selene-cli list HOST [--csv]` | Lists the apps |
+| `Selene-cli stream HOST APP [options]` | Streams one app in its own window. The saved settings apply, options win for this start only |
+| `Selene-cli quit HOST` | Quits the app that runs on the host, which ends its stream |
+| `Selene-cli open [LAYOUT] [--connect]` | Opens the workspace, with a layout saved under that name; `--connect` connects the visible panes |
+
+- `HOST` is an address, `address:port`, or the name of a registered PC. `Selene-cli stream --help` lists the options
+  (`--1080`, `--fps 60`, `--bitrate 20000`, `--video-codec HEVC`, `--display-mode fullscreen`, `--no-vsync` and more).
+- On Windows `Selene-cli.cmd` is next to `Selene.exe` and waits for the command. `Selene.exe` takes the same commands, for shortcuts;
+  a command prompt does not wait for it. On Linux and macOS give the commands to the program itself.
+- Exit codes: 0 done, 1 failed (the reason is on stderr), 2 wrong usage. When a `stream` or `open` shortcut fails, the workspace
+  opens and shows the reason.
+- Close Selene before `pair`. A running window can overwrite the device list with its own copy. The pairing itself is kept.
 
 ## Selene compared with Moonlight
 
@@ -57,7 +76,7 @@ If a release is added later, it is built from the matching source revision (see 
 2. Clone: `git clone https://github.com/saturnone1/Selene.git`. There are no submodules.
 3. Run `pwsh ./scripts/build-selene.ps1 -Version 6.2.0`. It downloads hash-checked dependencies, builds `engine/` and `ui/`, and writes
    the installer to `dist/windows/6.2.0/`. See the [packaging notes](moonlight-readme.md#windows-installer-packaging).
-4. Run the tests: `python -m unittest discover -s tests/runtime` (packaging), `python ui/sharing_checks.py` (transfer), `python ui/top_menu_checks.py` (top-edge menu button, off-screen), `python ui/touch_checks.py` (multi-touch, off-screen), and `cargo test`
+4. Run the tests: `python -m unittest discover -s tests/runtime` (packaging), `python ui/sharing_checks.py` (transfer), `python ui/top_menu_checks.py` (top-edge menu button, off-screen), `python ui/touch_checks.py` (multi-touch, off-screen), `python ui/cli_checks.py` (command line, its first lines say how), and `cargo test`
    in `engine/`. `engine/tests/fake_session.py` runs the built DLL against a fake host on this PC (its first lines say how). The Rust tests need the `OPENSSL_*` variables that `build-selene.ps1` sets, and its `.build-tools/runtime-*` folder on `PATH`.
 5. Pair with a host through the PC list, then start a stream.
 
