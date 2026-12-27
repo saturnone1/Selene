@@ -173,6 +173,9 @@ def main():
     env, opus_source = bp.engine_environment(work)
     env["MACOSX_DEPLOYMENT_TARGET"] = "14.0"
     env["MOONLIGHT_FFMPEG"] = str(runtime / "ffmpeg")
+    sdl = bp.sdl(work, runtime)
+    verify_self_contained(sdl)
+    env["MOONLIGHT_SDL"] = str(sdl)
     engine = ["--manifest-path", REPO / "engine/Cargo.toml", "--release", "--locked"]
     if args.test:
         bp.run("cargo", "test", *engine, "--lib", "--tests", "--example", "moon151", env=env)

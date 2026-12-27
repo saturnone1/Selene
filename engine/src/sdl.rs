@@ -24,14 +24,14 @@ pub enum Gamepad {}
 pub enum Joystick {}
 
 #[cfg(windows)]
-unsafe fn symbol(library: Handle, name: &'static [u8]) -> Option<*const c_void> {
+pub(crate) unsafe fn symbol(library: Handle, name: &'static [u8]) -> Option<*const c_void> {
     use windows_sys::Win32::System::LibraryLoader::GetProcAddress;
     let ptr = unsafe { GetProcAddress(library, name.as_ptr()) }?;
     Some(ptr as *const c_void)
 }
 
 #[cfg(unix)]
-unsafe fn symbol(library: Handle, name: &'static [u8]) -> Option<*const c_void> {
+pub(crate) unsafe fn symbol(library: Handle, name: &'static [u8]) -> Option<*const c_void> {
     unsafe extern "C" {
         fn dlsym(handle: *mut c_void, symbol: *const c_char) -> *mut c_void;
     }
@@ -119,7 +119,7 @@ impl Api {
 }
 
 #[cfg(windows)]
-fn open_library() -> Option<Handle> {
+pub(crate) fn open_library() -> Option<Handle> {
     use std::os::windows::ffi::OsStrExt;
     use windows_sys::Win32::System::LibraryLoader::LoadLibraryExW;
     let path: std::path::PathBuf = match std::env::var_os("MOONLIGHT_SDL") {
@@ -152,7 +152,7 @@ fn module_path() -> Option<std::path::PathBuf> {
 }
 
 #[cfg(unix)]
-fn open_library() -> Option<Handle> {
+pub(crate) fn open_library() -> Option<Handle> {
     use std::{ffi::CString, os::unix::ffi::OsStrExt};
     unsafe extern "C" {
         fn dlopen(filename: *const c_char, flags: c_int) -> *mut c_void;

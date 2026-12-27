@@ -12,9 +12,9 @@ fn embedded_mappings_database_is_valid() {
         .map(str::trim)
         .filter(|l| !l.is_empty() && !l.starts_with('#'))
         .collect();
-    assert!(entries.len() >= 500, "expected >= 500 Windows mappings, got {}", entries.len());
+    assert!(entries.len() >= 300, "expected >= 300 mappings, got {}", entries.len());
     for line in &entries {
-        assert!(line.contains("platform:Windows"), "non-Windows mapping: {line}");
+        assert!(line.contains(&format!("platform:{},", mappings::PLATFORM)), "mapping for another system: {line}");
         let guid = line.split(',').next().unwrap_or("");
         assert!(
             guid == "xinput" || (guid.len() == 32 && guid.bytes().all(|b| b.is_ascii_hexdigit())),
@@ -118,9 +118,8 @@ fn run_loop_routes_feedback_updates_slots_and_calms_on_blur() {
     handle.join().unwrap();
 }
 
-// --- Real SDL3.dll virtual gamepad integration tests ---
-#[cfg(windows)]
-mod sdl3_windows_tests {
+// --- Virtual gamepads in the real SDL3 library. Set MOONLIGHT_SDL to require it. ---
+mod sdl3_tests {
 use super::*;
 
 #[repr(C)]
@@ -203,23 +202,18 @@ fn real_sdl3_virtual_pads_input_sensors_touchpad_and_feedback() {
     let Some(mut sdl) = Sdl::open() else {
         assert!(
             std::env::var_os("MOONLIGHT_SDL").is_none(),
-            "MOONLIGHT_SDL was set but SDL3.dll failed to load"
+            "MOONLIGHT_SDL was set but SDL3 failed to load"
         );
         return;
     };
 
     // Load virtual-joystick test helpers from the already-loaded SDL3 module.
-    use windows_sys::Win32::System::LibraryLoader::{GetModuleHandleW, GetProcAddress};
-    let module = unsafe {
-        let name: Vec<u16> = "SDL3.dll\0".encode_utf16().collect();
-        GetModuleHandleW(name.as_ptr())
-    };
-    assert!(!module.is_null());
+    let module = crate::sdl::open_library().unwrap();
     macro_rules! sym {
         ($name:literal, $ty:ty) => {
             unsafe {
-                let p = GetProcAddress(module, concat!($name, "\0").as_ptr()).expect($name);
-                std::mem::transmute::<unsafe extern "system" fn() -> isize, $ty>(p)
+                let p = crate::sdl::symbol(module, concat!($name, "\0").as_bytes()).expect($name);
+                std::mem::transmute::<*const c_void, $ty>(p)
             }
         };
     }
@@ -466,7 +460,7 @@ fn real_sdl3_virtual_pads_input_sensors_touchpad_and_feedback() {
     assert_eq!((cap.status.as_str(), cap.control.as_str(), cap.token.as_str()), ("captured", "leftx", "a2"));
 
     // 4) Apply custom mapping for this GUID (mapping a:b5, b:b4) and verify b5 triggers A (0x1000).
-    let custom_line = format!("{guid},Virtual Custom Pad,a:b5,b:b4,dpup:h0.1,leftx:a2,platform:Windows,");
+    let custom_line = format!("{guid},Virtual Custom Pad,a:b5,b:b4,dpup:h0.1,leftx:a2,platform:{},", mappings::PLATFORM);
     let mut user = BTreeMap::new();
     user.insert(guid.clone(), custom_line);
     sdl.reload_mappings(&user);

@@ -41,7 +41,7 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y \
-            libasound2-dev libegl1 libgl1 libopengl0 libgbm1 libdrm2 \
+            libasound2-dev libudev-dev libegl1 libgl1 libopengl0 libgbm1 libdrm2 \
             libxkbcommon0 libxkbcommon-x11-0 libxcb-cursor0 libxcb-icccm4 \
             libxcb-image0 libxcb-keysyms1 libxcb-randr0 libxcb-render-util0 \
             libxcb-shape0 libxcb-xfixes0 libxcb-xinerama0 libxcb-xkb1 \
@@ -75,6 +75,15 @@ jobs:
           python tests/platform/stream_check.py \
             --app "$ROOT/AppRun" \
             --cli "$ROOT/usr/lib/selene/moon151-cli" \
+            --host build/linux/engine/tests/test_host
+      - name: Use a virtual controller through the packaged engine and SDL3
+        run: |
+          sudo modprobe uinput || { sudo apt-get install -y "linux-modules-extra-$(uname -r)" && sudo modprobe uinput; }
+          echo 'SUBSYSTEM=="input", KERNEL=="event*", MODE="0666"' | sudo tee /etc/udev/rules.d/99-selene-test.rules
+          sudo udevadm control --reload
+          sudo chmod 666 /dev/uinput
+          python tests/platform/stream_check.py --gamepad \
+            --engine build/unpacked/squashfs-root/usr/lib/selene \
             --host build/linux/engine/tests/test_host
       - name: Smoke-test packaged app under X11 (Xvfb)
         env:
