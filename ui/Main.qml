@@ -1483,7 +1483,7 @@ Rectangle {
     }
 
 
-    Item{anchors.top:parent.top;width:parent.width;height:80;HoverHandler{id:peek;enabled:contentOnly;blocking:false}}
+    Item{anchors.top:parent.top;width:parent.width;height:80;z:1000;HoverHandler{id:peek;enabled:contentOnly;blocking:false}}
     Item{id:studioOverlay;z:6;visible:page===0&&!welcome&&!!doc.layout;x:body.x;y:body.y;width:big.width;height:big.height
         Rectangle{width:parent.width;height:92;gradient:Gradient{GradientStop{position:0;color:"#e6000000"}GradientStop{position:0.62;color:"#b8000000"}GradientStop{position:1;color:"transparent"}}}
         T{anchors.left:parent.left;anchors.leftMargin:24;y:20;width:parent.width-375;elide:Text.ElideRight;color:"white";text:tx("칸 ")+numberAt(chosen)+"    "+name(chosen);font.pixelSize:24;font.weight:700}
@@ -1594,6 +1594,7 @@ Rectangle {
         property real peak:1000
         readonly property bool pq:url.endsWith("pq")
         source:pq?"":url
+        mipmap:true
         Image{id:packed;visible:false;cache:false;smooth:false;source:streamImage.pq?streamImage.url:""}
         ShaderEffect{
             visible:streamImage.pq&&packed.status===Image.Ready
@@ -1623,7 +1624,7 @@ Rectangle {
         property var f: frames[pid]||{}
         property bool playing: !s.finished&&!!s.ready&&!!f.url&&f.url.includes("/"+s.slot+"/"+s.generation+"/")
         property bool captured: app.active===pid&&playing&&enabled
-        clip:!playing
+        clip:true
         Rectangle{anchors.fill:parent;color:videoCanvas}
         readonly property real density: Screen.devicePixelRatio
         readonly property real pixels: density*app.scale
@@ -1633,8 +1634,8 @@ Rectangle {
             let p=mapToItem(null,0,0)
             return Qt.point(p.x*density,p.y*density)
         }
-        readonly property bool stretch:(pane(pid).overrides?.["video-fit"]||doc.defaults?.["video-fit"])==="stretch"
-        readonly property var rectPx:Pixels.bounds(origin.x,origin.y,width*pixels,height*pixels,f.w,f.h,stretch)
+        readonly property string fit:pane(pid).overrides?.["video-fit"]||doc.defaults?.["video-fit"]||"auto"
+        readonly property var rectPx:Pixels.bounds(origin.x,origin.y,width*pixels,height*pixels,f.w,f.h,fit)
         property bool inViewport:true
         readonly property bool web:!directMode&&pane(pid).target?.kind==="web"
         StreamImage{id:screen;inViewport:video.inViewport;cache:false;url:video.playing?video.f.url:"";peak:video.s.hdrPeak||1000;fillMode:Image.Stretch
