@@ -14,7 +14,7 @@ from PySide6.QtQuick import QQuickView
 from . import keymap, qt_clipboard as clipboard
 
 __all__ = ["data_dir", "load_engine", "text_scale", "motion_off", "ui_language", "capture_target",
-           "foreground", "virtual_key", "lock_file", "clipboard"]
+           "foreground", "virtual_key", "lock_file", "clipboard", "console"]
 
 
 def data_dir():
@@ -28,6 +28,11 @@ def load_engine(folder):
     os.environ["MOONLIGHT_FFMPEG"] = str(folder / "ffmpeg")
     name = "libmoon151.dylib" if sys.platform == "darwin" else "libmoon151.so"
     return c.CDLL(str(folder / name)), ()
+
+
+def console():
+    """Whether the caller can read what this program prints."""
+    return sys.stderr is not None
 
 
 def text_scale():
