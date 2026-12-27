@@ -4,7 +4,7 @@
 use super::Hardware;
 pub use super::unix::{
     AUDIO_REQUIRED, FFMPEG, IDENTITY_FILE, animations_enabled, discord, files, flush_compositor,
-    notify_window, protect, quiet,
+    notify_window, protect, pump_pad_messages, quiet, rumble_gamepad,
 };
 use std::{
     ffi::{c_int, c_ulong},
@@ -226,7 +226,7 @@ impl Device {
             self.read_abs(ABS_RY).map_or(0, |a| scale_axis(a, true)),
         ];
         Some(crate::gamepad::State {
-            buttons,
+            buttons: u32::from(buttons),
             triggers,
             sticks,
         })
