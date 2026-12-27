@@ -18,10 +18,6 @@ use std::{
     thread,
     time::{Duration, Instant},
 };
-use windows_sys::Win32::UI::{
-    Input::XboxController::{XINPUT_STATE, XINPUT_VIBRATION, XInputGetState, XInputSetState},
-    WindowsAndMessaging::{DispatchMessageW, PeekMessageW},
-};
 
 /// Mappings for pads SDL does not know by itself. See `scripts/update-gamepad-mappings.py`.
 static MAPPINGS: &[u8] = include_bytes!("../assets/gamecontrollerdb.txt");
@@ -487,10 +483,7 @@ impl Backend for Sdl {
     fn poll(&mut self, open: bool) -> (Vec<Listed>, Vec<Reading>) {
         unsafe {
             // Windows tells SDL about new devices through messages to this thread.
-            let mut message = std::mem::zeroed();
-            while PeekMessageW(&mut message, std::ptr::null_mut(), 0, 0, 1) != 0 {
-                DispatchMessageW(&message);
-            }
+            crate::platform::pump_pad_messages();
             (self.api.SDL_UpdateGamepads)();
             // Nobody reads SDL's own event queue.
             (self.api.SDL_FlushEvents)(0, 0xffff);
@@ -686,10 +679,7 @@ impl Backend for Sdl {
     fn poll_capture(&mut self) -> Option<CaptureState> {
         let session = self.capture.as_mut()?;
         unsafe {
-            let mut message = std::mem::zeroed();
-            while PeekMessageW(&mut message, std::ptr::null_mut(), 0, 0, 1) != 0 {
-                DispatchMessageW(&message);
-            }
+            crate::platform::pump_pad_messages();
             (self.api.SDL_UpdateJoysticks)();
             (self.api.SDL_FlushEvents)(0, 0xffff);
         }
@@ -801,16 +791,7 @@ fn trigger_report(flags: u8, left: [u8; 11], right: [u8; 11]) -> [u8; 47] {
 }
 
 fn xinput(slot: u32) -> Option<State> {
-    let mut state: XINPUT_STATE = Default::default();
-    if unsafe { XInputGetState(slot, &mut state) } != 0 {
-        return None;
-    }
-    let p = state.Gamepad;
-    Some(State {
-        buttons: p.wButtons.into(),
-        triggers: [p.bLeftTrigger, p.bRightTrigger],
-        sticks: [p.sThumbLX, p.sThumbLY, p.sThumbRX, p.sThumbRY],
-    })
+    crate::platform::read_gamepad(u8::try_from(slot).ok()?)
 }
 #[derive(Default)]
 struct XInput {
@@ -847,9 +828,10 @@ impl Backend for XInput {
         (list, pads)
     }
     fn apply(&mut self, id: u32, feedback: Feedback) {
-        if let Feedback::Rumble(low, high) = feedback {
-            let effect = XINPUT_VIBRATION { wLeftMotorSpeed: low, wRightMotorSpeed: high };
-            unsafe { XInputSetState(id - 1, &effect) };
+        if let Feedback::Rumble(low, high) = feedback
+            && let Ok(slot) = u8::try_from(id.saturating_sub(1))
+        {
+            crate::platform::rumble_gamepad(slot, low, high);
         }
     }
     fn calm(&mut self, id: u32) {

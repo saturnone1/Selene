@@ -3070,7 +3070,7 @@ Rectangle {
                 visible:away||g.shown;z:away?0:(g.z||0)*2+1
                 onUrlChanged:if(webLoader.item&&webLoader.item.url.toString()!==url)webLoader.item.url=url
                 // The page view overscans one device-independent pixel right/below; the next cell (higher z) covers it.
-                Loader{id:webLoader;x:0;y:0;width:wd.width+(wd.away?0:1);height:wd.height+(wd.away?0:1);source:"Web.qml";onLoaded:item.url=wd.url}
+                Loader{id:webLoader;x:0;y:0;width:wd.width+(wd.away?0:1);height:wd.height+(wd.away?0:1);source:webView;onLoaded:item.url=wd.url}
                 readonly property string loadState:webLoader.item?.loadState||""
                 function picked(){if(app.active){bridge.unlock();Qt.callLater(()=>{if(webLoader.item)webLoader.item.forceActiveFocus()})}if(!away&&chosen!==pid)select(pid)}
                 onPressedHere: picked()

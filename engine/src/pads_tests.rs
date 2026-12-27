@@ -119,6 +119,9 @@ fn run_loop_routes_feedback_updates_slots_and_calms_on_blur() {
 }
 
 // --- Real SDL3.dll virtual gamepad integration tests ---
+#[cfg(windows)]
+mod sdl3_windows_tests {
+use super::*;
 
 #[repr(C)]
 struct VirtualTouchpadDesc {
@@ -491,4 +494,5 @@ fn real_sdl3_virtual_pads_input_sensors_touchpad_and_feedback() {
     assert_eq!(r.state.buttons & 0x1000, 0, "after reset, b5 should no longer trigger A");
 
     unsafe { assert!(detach(cid)) };
+}
 }

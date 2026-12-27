@@ -478,6 +478,7 @@ mod channel {
     }
 }
 
+#[cfg(windows)]
 #[link(name = "user32")]
 unsafe extern "system" {
     fn CreateWindowStationW(n: *const u16, f: u32, a: u32, s: *const std::ffi::c_void) -> isize;
@@ -485,6 +486,7 @@ unsafe extern "system" {
     fn GetUserObjectInformationW(o: isize, i: i32, to: *mut u16, bytes: u32, need: *mut u32) -> i32;
 }
 /// Windows keeps one clipboard per window station, so a child process gets its own invisible one.
+#[cfg(windows)]
 #[test]
 fn windows_clipboard_in_a_private_station() {
     use std::os::windows::process::CommandExt;

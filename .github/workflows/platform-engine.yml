@@ -1,0 +1,51 @@
+name: Platform engine
+
+on:
+  pull_request:
+    paths:
+      - 'engine/**'
+      - 'ui/**'
+      - 'scripts/**'
+      - 'tests/**'
+      - 'Build.ps1'
+      - '.github/workflows/platform-engine.yml'
+      - '.github/workflows/build-windows.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: platform-engine-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  windows-x64:
+    name: Windows x64 installer
+    uses: ./.github/workflows/build-windows.yml
+    with:
+      ci_version: ${{ github.event.pull_request.number || 'manual' }}
+
+  unix:
+    name: Engine on ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-22.04, ubuntu-24.04-arm, macos-26]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - name: Install build headers
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y libasound2-dev
+      - name: Build and test the engine
+        run: python scripts/build_platform.py build/platform --test
+      - name: Pair, stream and decode through the built engine
+        if: runner.os == 'Linux'
+        run: python tests/platform/stream_check.py --engine build/platform/runtime --host build/platform/tests/test_host

@@ -4,7 +4,11 @@
 from pathlib import Path
 import argparse
 import json
+import os
 import struct
+
+ARCH = os.environ.get('SELENE_ARCH', 'x64')
+MACHINE = {'x64': 0x8664, 'arm64': 0xaa64}[ARCH]
 
 
 def pe_imports(path: Path):
@@ -32,8 +36,8 @@ def pe_imports(path: Path):
         optional_size, = unpack('<H', pe + 20)
         optional = pe + 24
         magic, = unpack('<H', optional)
-        if machine != 0x8664 or magic != 0x20b:
-            raise ValueError('expected a Windows x64 PE file')
+        if machine != MACHINE or magic != 0x20b:
+            raise ValueError(f'expected a Windows {ARCH} PE file')
         if optional_size < 112:
             raise ValueError('invalid optional header size')
         image_base, = unpack('<Q', optional + 24)

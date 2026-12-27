@@ -1,13 +1,16 @@
 # SPDX-License-Identifier: GPL-3.0-only
 # Copyright (C) 2026 saturnone1 and contributors. Modifications to moonlight-stream/moonlight-qt (GPL-3.0).
-"""Stage the FFmpeg 9.1 x64 runtime: moonlight-qt-deps v27 DLLs plus a pinned static ffmpeg.exe."""
+"""Stage the FFmpeg 9.1 runtime. x64: moonlight-qt-deps v27 DLLs plus a pinned static ffmpeg.exe.
+ARM64 (SELENE_ARCH=arm64): the static ffmpeg.exe only."""
 import argparse
 import hashlib
 import json
+import os
 from pathlib import Path
 import shutil
 
-FILES = json.loads(Path(__file__).with_name('ffmpeg-9.1-x64.json').read_text())
+ARCH = os.environ.get('SELENE_ARCH', 'x64')
+FILES = json.loads(Path(__file__).with_name(f'ffmpeg-9.1-{ARCH}.json').read_text())
 
 
 def verify(directory):

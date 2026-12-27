@@ -1,19 +1,19 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // Copyright (C) 2026 saturnone1 and contributors. Modifications to moonlight-stream/moonlight-qt (GPL-3.0).
+#[cfg(windows)]
 #[path = "../src/qt_registration.rs"]
 mod raw_mouse;
-#[path = "../src/qt_mouse.rs"]
+// Relative pointer and system key capture for the foreground Qt window.
+#[cfg_attr(windows, path = "../src/qt_mouse.rs")]
+#[cfg_attr(unix, path = "../src/platform/pointer.rs")]
 mod qt_mouse;
 #[path = "../src/presence.rs"]
 mod presence;
-#[path = "../src/qt_system_keys.rs"]
+#[cfg_attr(windows, path = "../src/qt_system_keys.rs")]
+#[cfg_attr(unix, path = "../src/platform/system_keys.rs")]
 mod qt_system_keys;
 #[path = "../src/transfer.rs"]
 mod transfer;
-#[link(name = "kernel32")]
-unsafe extern "system" {
-    fn SetThreadExecutionState(flags: u32) -> u32;
-}
 use moonlight_workspace::{self as ml, control, input::Input, playback::Player};
 use serde_json::{Value as V, json};
 use std::sync::Arc;
@@ -61,7 +61,7 @@ struct Session {
 }
 #[derive(Default)]
 struct Engine {
-    awake: bool,
+    awake: ml::platform::KeepAwake,
     mouse: Option<qt_mouse::Capture>,
     probe: Option<ml::playback::HardwareProbe>,
     probe_state: V,
@@ -385,12 +385,7 @@ impl Engine {
             .sessions
             .values()
             .any(|s| s.p.surface.settings.keep_awake && s.p.surface.interactive());
-        if awake != self.awake {
-            self.awake =
-                unsafe { SetThreadExecutionState(if awake { 0x80000003 } else { 0x80000000 }) }
-                    != 0
-                    && awake;
-        }
+        self.awake.set(awake);
         let now = Instant::now();
         let delay = Duration::from_secs(
             self.doc["reconnectDelaySeconds"]
@@ -459,7 +454,7 @@ impl Engine {
             "error": cap.error
         });
         Ok(
-            json!({"hardwareProbe":self.probe_state,"rawMouse":self.mouse.is_some(),"rawMouseEvents":self.mouse.as_ref().map_or(0, |m| m.count()),"systemCapture":self.system.is_some(),"backgroundController":self.background_controller,"gamepads":gamepads,"mappingCapture":mapping_capture,"transfer":self.transfer_state,"release":self.last_release,"releasing":releasing,"selected":self.selected,"active":self.active,"pair":self.pair,"sessions":sessions,"mode":self.mode,"clipboardFailures":self.clipboard.as_ref().map_or(0, |c| c.failures())}),
+            json!({"hardwareProbe":self.probe_state,"rawMouse":self.mouse.is_some(),"rawMouseEvents":self.mouse.as_ref().map_or(0, |m| m.count()),"systemCapture":self.system.is_some(),"backgroundController":self.background_controller,"gamepads":gamepads,"mappingCapture":mapping_capture,"transfer":self.transfer_state,"release":self.last_release,"releasing":releasing,"selected":self.selected,"active":self.active,"pair":self.pair,"sessions":sessions,"mode":self.mode,"keepAwake":awake,"clipboardFailures":self.clipboard.as_ref().map_or(0, |c| c.failures())}),
         )
     }
     fn event(&mut self, id: &str, r: &V) -> R<()> {
@@ -619,11 +614,7 @@ impl Engine {
 }
 impl Drop for Engine {
     fn drop(&mut self) {
-        if self.awake {
-            unsafe {
-                SetThreadExecutionState(0x80000000);
-            }
-        }
+        self.awake.set(false);
         self.release();
         for s in self.sessions.values() {
             s.p.stop()
@@ -788,9 +779,7 @@ fn dispatch(r: V) -> R<V> {
             }).collect();
             // Do not hold the engine mutex while waiting for the compositor.
             drop(g);
-            let n = flush_presented(&surfaces, || unsafe {
-                windows_sys::Win32::Graphics::Dwm::DwmFlush()
-            })?;
+            let n = flush_presented(&surfaces, ml::platform::flush_compositor)?;
             return Ok(json!({"flushed":n}));
         }
         "panels" => {

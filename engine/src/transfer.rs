@@ -1,22 +1,19 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // Copyright (C) 2026 saturnone1 and contributors. Modifications to moonlight-stream/moonlight-qt (GPL-3.0).
-use moonlight_workspace::{control::TransferEndpoint, playback::Surface};
+use moonlight_workspace::{
+    control::TransferEndpoint,
+    platform::files::{self, Stage},
+    playback::Surface,
+};
 use openssl::sha::Sha256;
-use std::os::windows::io::AsRawHandle;
 use std::{
     error::Error,
-    fs::OpenOptions,
     io::{Read, Seek, Write},
-    os::windows::fs::{MetadataExt, OpenOptionsExt},
     sync::{
         Arc,
         atomic::{AtomicBool, Ordering},
         mpsc::{self, Receiver, Sender},
     },
-};
-use windows_sys::Win32::Storage::FileSystem::{
-    FILE_ATTRIBUTE_REPARSE_POINT, FILE_DISPOSITION_INFO, FILE_FLAG_BACKUP_SEMANTICS,
-    FILE_FLAG_OPEN_REPARSE_POINT, FileDispositionInfo, SetFileInformationByHandle,
 };
 type Result<T> = std::result::Result<T, Box<dyn Error>>;
 const CHUNK: usize = 65536;
@@ -125,85 +122,6 @@ impl Drop for Job {
     }
 }
 
-fn remove_on_close(file: &std::fs::File) -> std::io::Result<()> {
-    let disposition = FILE_DISPOSITION_INFO { DeleteFile: true };
-    if unsafe {
-        SetFileInformationByHandle(
-            file.as_raw_handle(),
-            FileDispositionInfo,
-            (&disposition as *const FILE_DISPOSITION_INFO).cast(),
-            size_of::<FILE_DISPOSITION_INFO>() as u32,
-        )
-    } == 0
-    {
-        return Err(std::io::Error::last_os_error());
-    }
-    Ok(())
-}
-
-// All staging and publication operations refer to the same exclusively opened file.
-struct Stage {
-    file: std::fs::File,
-    published: bool,
-}
-impl Stage {
-    fn new(parent: &std::path::Path) -> Result<Self> {
-        let mut random = [0; 16];
-        openssl::rand::rand_bytes(&mut random)?;
-        let file = OpenOptions::new()
-            .read(true)
-            .write(true)
-            .access_mode(0xc0010000)
-            .share_mode(0)
-            .create_new(true)
-            .open(parent.join(format!(".moonlight-{}.part", hex::encode(random))))?;
-        Ok(Self {
-            file,
-            published: false,
-        })
-    }
-    fn publish(&mut self, path: &std::path::Path) -> Result<()> {
-        use std::os::windows::ffi::OsStrExt;
-        use windows_sys::Win32::Storage::FileSystem::{FILE_RENAME_INFO, FileRenameInfo};
-        let name: Vec<u16> = path.as_os_str().encode_wide().collect();
-        let bytes = std::mem::offset_of!(FILE_RENAME_INFO, FileName) + 2 * (name.len() + 1);
-        let mut storage = vec![
-            0usize;
-            bytes
-                .max(size_of::<FILE_RENAME_INFO>())
-                .div_ceil(size_of::<usize>())
-        ];
-        let info = storage.as_mut_ptr().cast::<FILE_RENAME_INFO>();
-        unsafe {
-            (*info).FileNameLength = (name.len() * 2) as u32;
-            std::ptr::copy_nonoverlapping(
-                name.as_ptr(),
-                std::ptr::addr_of_mut!((*info).FileName).cast::<u16>(),
-                name.len(),
-            );
-            if SetFileInformationByHandle(
-                self.file.as_raw_handle(),
-                FileRenameInfo,
-                info.cast(),
-                (storage.len() * size_of::<usize>()) as u32,
-            ) == 0
-            {
-                return Err(std::io::Error::last_os_error().into());
-            }
-        }
-        self.published = true;
-        self.file.sync_all()?;
-        Ok(())
-    }
-}
-impl Drop for Stage {
-    fn drop(&mut self) {
-        if !self.published {
-            let _ = remove_on_close(&self.file);
-        }
-    }
-}
-
 fn digest_file(file: &mut std::fs::File) -> Result<String> {
     file.rewind()?;
     let mut hash = Sha256::new();
@@ -270,8 +188,7 @@ fn run(
         .file_name()
         .and_then(|v| v.to_str())
         .ok_or("Invalid filename")?;
-    if !path.is_absolute()
-        || !matches!(path.components().next(),Some(std::path::Component::Prefix(p)) if matches!(p.kind(),std::path::Prefix::Disk(_)))
+    if !files::local_path(&path)
         || name.contains(':')
         || path
             .components()
@@ -293,39 +210,12 @@ fn run(
         }
         fields.push_str("&mode=move");
     }
-    // Hold each directory against rename/deletion and reject junctions and links.
-    let mut directories = Vec::new();
-    for dir in path
-        .ancestors()
-        .skip(1)
-        .collect::<Vec<_>>()
-        .into_iter()
-        .rev()
-    {
-        let guard = OpenOptions::new()
-            .read(true)
-            .share_mode(3)
-            .custom_flags(FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT)
-            .open(dir)?;
-        if guard.metadata()?.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT != 0 {
-            return Err("Reparse-point directory".into());
-        }
-        directories.push(guard);
-    }
+    let _directories = files::guard_parents(&path)?;
     let mut buf = [0; CHUNK];
     let (size, digest) = if send {
-        let mut src = OpenOptions::new()
-            .read(true)
-            .share_mode(1)
-            .access_mode(if moving {
-                0x80000000 | 0x10000
-            } else {
-                0x80000000
-            })
-            .custom_flags(FILE_FLAG_OPEN_REPARSE_POINT)
-            .open(&path)?;
+        let mut src = files::open_source(&path, moving)?;
         let meta = src.metadata()?;
-        if !meta.is_file() || meta.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT != 0 {
+        if !files::regular(&meta) {
             return Err("Select a regular file".into());
         }
         let size = meta.len();
@@ -374,7 +264,7 @@ fn run(
                     return Err("source changed".into());
                 }
                 check()?;
-                remove_on_close(&src)?;
+                files::remove_source(&src, &path)?;
                 Ok(())
             };
             match recheck() {
@@ -401,7 +291,7 @@ fn run(
             if chunk.is_empty() || chunk.len() > CHUNK || chunk.len() as u64 > size - offset {
                 return Err("Unexpected chunk size".into());
             }
-            tmp.file.write_all(&chunk)?;
+            tmp.file().write_all(&chunk)?;
             hash.update(&chunk);
             offset += chunk.len() as u64;
             progress(offset, size);
@@ -410,22 +300,17 @@ fn run(
         if post("get-finish", "", &[])? != digest.as_bytes() {
             return Err("SHA256 mismatch".into());
         }
-        tmp.file.sync_all()?;
+        tmp.file().sync_all()?;
         check()?;
         tmp.publish(&path)?;
         let _ = tx.send(Update::Verified(digest.clone()));
         if moving {
             // Keep a write/delete-denying handle until the host acknowledges deletion.
             let mut verify = || -> Result<()> {
-                if digest_file(&mut tmp.file)? != digest {
+                if digest_file(tmp.file())? != digest {
                     return Err("local destination changed".into());
                 }
-                OpenOptions::new()
-                    .read(true)
-                    .write(true)
-                    .custom_flags(FILE_FLAG_BACKUP_SEMANTICS)
-                    .open(path.parent().ok_or("No destination directory")?)?
-                    .sync_all()?;
+                files::sync_directory(path.parent().ok_or("No destination directory")?)?;
                 check()?;
                 Ok(())
             };

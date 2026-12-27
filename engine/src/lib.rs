@@ -647,6 +647,7 @@ pub fn kind(p: &V) -> &str {
     p["target"]["kind"].as_str().unwrap_or("stream")
 }
 
+pub mod platform;
 pub mod session;
 
 pub mod clipboard;
@@ -658,6 +659,7 @@ pub mod playback;
 mod rtsp;
 pub mod stream_settings;
 pub mod hdr;
+#[cfg(windows)]
 pub mod hdr_output;
 
 pub mod presentation;
@@ -821,4 +823,5 @@ pub fn shortcut(text: &str) -> Option<(u16, u8)> {
     (mask & 3 != 0 && !(mask == 1 && [67, 88, 86].contains(&key))).then_some((key, mask))
 }
 
+#[cfg(windows)]
 pub mod dialog_template;

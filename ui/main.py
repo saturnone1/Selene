@@ -5,8 +5,11 @@ from sharing import Sharing, new_path
 from workspace import SessionLog
 import tempfile
 import time
-import winreg
-from PySide6.QtWebEngineQuick import QtWebEngineQuick
+import hostos
+try:
+    from PySide6.QtWebEngineQuick import QtWebEngineQuick
+except ImportError:
+    QtWebEngineQuick = None  # Qt publishes no WebEngine for Windows on ARM.
 import ctypes as c
 import json
 import os
@@ -209,11 +212,7 @@ class Bridge(QObject):
     def load_runtime(self):
         if self.dll:
             return
-        self.search = os.add_dll_directory(str(bin_dir))
-        os.environ["MOONLIGHT_FFMPEG"] = str(bin_dir / "ffmpeg.exe")
-        self.crypto = c.WinDLL(str(bin_dir / "libcrypto-3-x64.dll"), winmode=0x900)
-        self.ssl = c.WinDLL(str(bin_dir / "libssl-3-x64.dll"), winmode=0x900)
-        self.dll = c.CDLL(str(bin_dir / "moon151.dll"), winmode=0x900)
+        self.dll, self.libraries = hostos.load_engine(bin_dir)
         self.dll.ml_call.argtypes = [c.c_char_p]
         self.dll.ml_call.restype = c.c_char_p
         self.dll.ml_frame.argtypes = [U32, ptr(U64), ptr(U32), ptr(U32), c.c_void_p, c.c_size_t]
@@ -310,12 +309,9 @@ class Bridge(QObject):
     @Slot(str, result=str)
     def send(self, raw):
         obj = json.loads(raw)
-        if obj["op"] == "activate" and QGuiApplication.platformName()=="windows":
-            target = self.input_window or self.view
-            obj.update(hwnd=int(target.winId()), fullscreen=target.visibility()==QQuickView.FullScreen)
-            foreground = c.windll.user32.GetForegroundWindow
-            foreground.restype = c.c_void_p
-            before = foreground()
+        if obj["op"] == "activate":
+            obj.update(hostos.capture_target(self.input_window or self.view) or {})
+            before = hostos.foreground()
         if obj["op"] == "saveAs":
             dest = Path(obj.get("path", ""))
             if not dest.is_absolute():
@@ -353,7 +349,7 @@ class Bridge(QObject):
             self.foreground_rejected = (
                 "hwnd" in obj and not result.get("ok")
                 and result.get("error") == "Relative mouse requires the focused Qt window on its owner thread"
-                and before != obj["hwnd"] and foreground() != obj["hwnd"]
+                and before != obj["hwnd"] and hostos.foreground() != obj["hwnd"]
             )
             if self.foreground_rejected:
                 result["foregroundRejected"] = True
@@ -367,23 +363,11 @@ class Bridge(QObject):
     @Slot(result=float)
     def textScale(self):
         font_scale = QFontInfo(QGuiApplication.font()).pixelSize()/16.0
-        try:
-            with winreg.OpenKey(winreg.HKEY_CURRENT_USER, r"Software\Microsoft\Accessibility") as key:
-                factor = winreg.QueryValueEx(key, "TextScaleFactor")[0]/100
-        except (OSError,TypeError):
-            factor = 1.0
-        return min(2.25,max(1.0,font_scale,factor))
+        return min(2.25,max(1.0,font_scale,hostos.text_scale()))
 
     @staticmethod
     def systemMotionOff():
-        # Windows 'Animation effects' off means reduced motion; never animate then.
-        try:
-            flag = c.c_int(1)
-            if c.windll.user32.SystemParametersInfoW(0x1042, 0, c.byref(flag), 0):
-                return not flag.value
-        except Exception:
-            pass
-        return False
+        return hostos.motion_off()
 
     def poll(self):
         if time.monotonic() > self.next_scale_check:
@@ -430,6 +414,7 @@ class Bridge(QObject):
                          presentation=[[s["id"],s["generation"],s.get("vsync"),s.get("framePacing"),s.get("pacedFrames"),s.get("compositorFlushes")] for s in self.sessions],
                          quality=[[s["id"],s["generation"],s.get("recoveries"),bool(s.get("qualityWarning"))] for s in self.sessions],
                          releaseStatus=(state.get("release") or {}).get("status"),
+                         decoders=[[s["id"], s.get("decoder")] for s in self.sessions],
                          sessions=[[s["id"], s["generation"], s["ready"], s["finished"]] for s in self.sessions])
             if event != self.last_trace:
                 self.last_trace = event
@@ -504,10 +489,7 @@ class Bridge(QObject):
 
     @Slot(result=str)
     def systemLocale(self):
-        tag = c.create_unicode_buffer(85)
-        api = c.windll.kernel32
-        api.LCIDToLocaleName(api.GetUserDefaultUILanguage(), tag, len(tag), 0)
-        return tag.value
+        return hostos.ui_language()
 
     @Slot(str)
     def configureKeys(self, raw):
@@ -550,7 +532,7 @@ class Bridge(QObject):
             return True
         if up:
             return False
-        if ev.nativeVirtualKey() == 0xE5:
+        if hostos.virtual_key(ev) == 0xE5:
             return False  # IME composition owns the key; local shortcuts never steal it
         mods = ev.modifiers()
         mask = (1 if mods & Qt.ControlModifier else 0) | (2 if mods & Qt.AltModifier else 0) | (4 if mods & Qt.ShiftModifier else 0)
@@ -623,7 +605,7 @@ class Bridge(QObject):
             self.edge_bar_windows.discard(obj)
             self.edge_menu_windows.discard(obj)
         if ev.type() in (QEvent.ShortcutOverride, QEvent.KeyPress, QEvent.KeyRelease):
-            vk = ev.nativeVirtualKey()
+            vk = hostos.virtual_key(ev)
             if vk in self.released_keys:
                 if ev.isAutoRepeat():
                     return True
@@ -647,7 +629,7 @@ class Bridge(QObject):
         if not self.active:
             return False
         if ev.type() in (QEvent.KeyPress, QEvent.KeyRelease):
-            code = ev.nativeVirtualKey()
+            code = hostos.virtual_key(ev)
             if ev.type() == QEvent.KeyPress and ev.key() in (Qt.Key_Escape, Qt.Key_F9, Qt.Key_F11):
                 self.consumed.add(ev.key())
             if ev.key() in (Qt.Key_Escape, Qt.Key_F9):
@@ -786,7 +768,7 @@ class PrivatePointerTrace:
 
 def run():
     parser = argparse.ArgumentParser()
-    parser.add_argument("--profile", default=str(Path(os.environ["LOCALAPPDATA"]) / "Moonlight151/workspace.json"))
+    parser.add_argument("--profile", default=str(hostos.data_dir() / "Moonlight151/workspace.json"))
     parser.add_argument("--identity-dir")
     parser.add_argument("--web-profile",action="store_true")
     parser.add_argument("--mode", choices=["default", "direct"], default="default")
@@ -810,7 +792,8 @@ def run():
         if not args.identity_dir:
             args.identity_dir = str(Path(args.profile).resolve().parent / "identity")
         args.profile = str(Path(temporary.name) / "stream.json")
-    QtWebEngineQuick.initialize()
+    if QtWebEngineQuick:
+        QtWebEngineQuick.initialize()
     app = QGuiApplication([sys.argv[0]])
     # The application name selects the storage folders, so it keeps its old value. Only the display name is shown.
     app.setApplicationName("Moonlight")
@@ -837,6 +820,7 @@ def run():
     ctx.setContextProperty("offline", args.offline_start and not args.connect_visible)
     ctx.setContextProperty("connectVisible", args.connect_visible)
     ctx.setContextProperty("buildId",version)
+    ctx.setContextProperty("webView", "Web.qml" if QtWebEngineQuick else "WebLink.qml")
     view.setSource(QUrl.fromLocalFile(str(root / "Shell.qml")))
     if not view.rootObject():
         return 1
