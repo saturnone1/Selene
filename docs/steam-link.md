@@ -2,6 +2,9 @@
 
 ## Decision
 
+**Owner decision (2026-12-27): Steam Link is not supported.**  Neither option under
+"Realistic choices" will be built.  The rest of this document records why.
+
 The current Selene desktop application cannot be packaged for the original
 Steam Link hardware.  Do not label an SDK cross-compile as Steam Link support:
 the Python/Qt UI has no runnable ARMv7 distribution, and the current playback

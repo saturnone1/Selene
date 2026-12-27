@@ -44,6 +44,7 @@ struct State {
 struct Host {
     name: String,
     clipboard: bool,
+    touch: bool,
     key: PKey<Private>,
     cert: X509,
     state: Mutex<State>,
@@ -248,8 +249,12 @@ impl Host {
             let mut words = request.split_whitespace();
             let (method, target) = (words.next().unwrap_or(""), words.next().unwrap_or(""));
             let port = |i: usize| format!("Session: 1;timeout=90\r\nTransport: server_port={}\r\nX-SS-Ping-Payload: {TOKEN}\r\nX-SS-Connect-Data: 7\r\n", self.ports[i]);
+            let describe_body = format!(
+                "v=0\r\na=x-ss-general.featureFlags:{}\r\na=x-ss-general.encryptionSupported:7\r\na=fmtp:97 surround-params=21101\r\n",
+                if self.touch { 3 } else { 2 }
+            );
             let (extra, body) = match (method, target) {
-                ("DESCRIBE", _) => (String::new(), "v=0\r\na=x-ss-general.featureFlags:3\r\na=x-ss-general.encryptionSupported:7\r\na=fmtp:97 surround-params=21101\r\n"),
+                ("DESCRIBE", _) => (String::new(), describe_body.as_str()),
                 ("SETUP", t) if t.contains("audio") => (port(AUDIO), ""),
                 ("SETUP", t) if t.contains("video") => (port(VIDEO), ""),
                 ("SETUP", _) => (port(CONTROL), ""),
@@ -411,6 +416,7 @@ fn main() {
     let host = Arc::new(Host {
         name: args.get(2).cloned().unwrap_or("Fake".into()),
         clipboard: !args.iter().any(|a| a == "no-clipboard"),
+        touch: !args.iter().any(|a| a == "no-touch"),
         key,
         cert,
         state: Mutex::default(),
