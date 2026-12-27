@@ -20,6 +20,7 @@ import subprocess
 import sys
 import uuid
 import xml.etree.ElementTree as ET
+import zipfile
 
 REPO = Path(__file__).resolve().parents[1]
 ROOT = REPO.parent
@@ -49,6 +50,20 @@ def add(parent, tag, **attrs):
 
 def copytree(source, target):
     shutil.copytree(source, target, dirs_exist_ok=True)
+
+
+def portable_zip(payload, archive):
+    """The installed files plus the marker that keeps settings and pairings in the folder (ui/portable.py)."""
+    if (payload / 'data').exists():
+        raise RuntimeError('The payload holds user data')
+    scratch = archive.with_suffix('.partial')
+    with zipfile.ZipFile(scratch, 'w', zipfile.ZIP_DEFLATED, compresslevel=6) as out:
+        for file in sorted(payload.rglob('*')):
+            if file.is_file():
+                out.write(file, 'Selene/' + file.relative_to(payload).as_posix())
+        out.writestr('Selene/portable.dat', 'Selene keeps its settings and pairings in the data folder while this file exists.\r\n')
+        out.write(REPO / 'scripts/portable-readme.txt', 'Selene/PORTABLE.txt')
+    scratch.replace(archive)
 
 
 def runtime_validator():
@@ -341,6 +356,8 @@ def build(product):
         subprocess.run([*wix(), 'build', str(bundle), '-arch', ARCH,
                         '-ext', str(extensions / 'wixtoolset.bal.wixext/wixext4/WixToolset.Bal.wixext.dll'),
                         '-o', str(OUT / f'Selene-{VERSION}-windows-{ARCH}.exe')], check=True)
+    if not sunshine:
+        portable_zip(payload, OUT / f'Selene-{VERSION}-windows-{ARCH}-portable.zip')
     manifest = {f.relative_to(payload).as_posix(): hashlib.sha256(f.read_bytes()).hexdigest() for f in payload.rglob('*') if f.is_file() and f.name != 'Sunshine Settings.url'}
     (OUT / (label + '-payload.json')).write_text(json.dumps(manifest, indent=2), encoding='utf-8')
 

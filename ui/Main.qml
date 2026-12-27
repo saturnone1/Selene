@@ -82,6 +82,25 @@ Rectangle {
             Btn{label:tx("저장");primary:true;onTap:{closeDraft.close();if(saveDraft()&&!editsPending)bridge.finishClose()}}
         }
     }
+    Dialog{id:portableDialog;objectName:"portableDialog";anchors.centerIn:parent;width:Math.min(560,app.width-32);padding:24;modal:true;focus:true
+        property var origin
+        Component.onCompleted:if(bridge.portableNotice)open()
+        onOpened:{contentItem.parent.Accessible.name=tx("포터블 버전 안내");dismissPortable.takeFocus()}
+        onClosed:{bridge.portableNoticeShown();if(origin)origin.forceActiveFocus()}
+        background:Rectangle{color:panel;border.color:outline;radius:16}
+        contentItem:Column{spacing:12
+            T{text:tx("포터블 버전 안내");font.pixelSize:21;font.weight:700}
+            T{width:parent.width;wrapMode:Text.Wrap;text:tx("설정과 등록한 PC, 페어링 정보를 모두 아래 폴더에 저장합니다.")}
+            T{width:parent.width;wrapMode:Text.WrapAnywhere;color:muted;font.pixelSize:14;text:bridge.portable}
+            T{width:parent.width;wrapMode:Text.Wrap;color:errorInk;text:tx("이 폴더를 가진 사람은 페어링한 PC에 그대로 접속할 수 있습니다. 다른 PC에서도 열리도록 인증 키를 암호화하지 않고 저장합니다. 폴더를 통째로 공유하지 마세요.")}
+            T{width:parent.width;wrapMode:Text.Wrap;text:tx("다른 사람에게 줄 때는 data 폴더를 먼저 지우세요. 폴더를 잃어버렸다면 각 호스트에서 이 기기의 페어링을 해제하세요.")}
+            Btn{id:dismissPortable;objectName:"dismissPortable";label:tx("닫기");primary:true;onTap:portableDialog.close()}
+        }
+    }
+    function showPortable(){
+        portableDialog.origin=app.Window.window.activeFocusItem
+        portableDialog.open()
+    }
     Dialog{id:keysDialog;anchors.centerIn:parent;width:540;height:370;padding:20;modal:true;focus:true
         property var origin
         property string error:""
@@ -2105,11 +2124,11 @@ Rectangle {
                 Btn{label:settings.groups[settings.category]+"  ▾";active:true;onTap:categories.open()}
                 Btn{glyph:"search";accessibilityLabel:tx("설정 검색");onTap:compactSearch.open()}
             }
-            Popup{id:categories;modal:true;focus:true;width:224;height:Math.min(256,settings.height);padding:8
+            Popup{id:categories;modal:true;focus:true;width:224;height:Math.min(bridge.portable?300:256,settings.height);padding:8
                 anchors.centerIn:parent;background:Rectangle{color:panel;radius:12;border.color:outline}
                 Column{spacing:4;Repeater{model:settings.groups
                     Btn{width:204;visible:!settings.local||index<4;label:modelData;active:settings.category===index;onTap:{find.query="";settings.category=index;categories.close()}}
-                }}
+                }Btn{visible:!!bridge.portable;width:204;label:tx("포터블 버전 안내");onTap:{categories.close();showPortable()}}}
             }
             Popup{id:compactSearch;modal:true;focus:true;width:348;height:92;anchors.centerIn:parent
                 background:Rectangle{color:panel;radius:12;border.color:outline}
@@ -2121,6 +2140,10 @@ Rectangle {
                     Btn{width:184;visible:!settings.local||index<4;label:modelData;active:settings.category===index&&!find.query;onTap:{find.query="";settings.category=index}}
                 }
             }
+            Btn{objectName:"portableInfo";visible:!!bridge.portable&&!compactSettings&&!settings.failedSessions.length;x:0;y:448;width:184;label:tx("포터블 버전 안내");outlined:true;onTap:showPortable()}
+            T{visible:!compactSettings&&!settings.failedSessions.length;x:0;y:366;width:202
+                wrapMode:Text.WrapAnywhere;color:muted;font.pixelSize:14
+                text:"Moonlight · "+(directMode?"Direct":"Default")+"\n"+buildId}
             ListView{id:options;LayoutMirroring.enabled:false;LayoutMirroring.childrenInherit:true;x:compactSettings||rtl?0:212;y:compactSettings?56:76;width:parent.width-(compactSettings?0:212);height:parent.height-y;clip:true;spacing:2*unit;cacheBuffer:5000
                 function followScroll(){
                     if(!visible||picker.visible)return
