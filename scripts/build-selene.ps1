@@ -15,12 +15,13 @@ function Expand-VerifiedArchive($Name, $Url, $Hash) {
     }
     Expand-Archive $zip "$tools/$Name" -Force
 }
+# Use month-end FFmpeg builds only: BtbN deletes daily builds after about two weeks.
 if ($Arch -eq 'arm64') {
 Expand-VerifiedArchive deps 'https://github.com/moonlight-stream/moonlight-qt-deps/releases/download/v27/Windows-ARM64.zip' '336AC0BBFD1DF94B16BB3F69CAC6BDCF0E40439F1C5D8717CEF0DC2FAB074416'
 Expand-VerifiedArchive ff 'https://github.com/BtbN/FFmpeg-Builds/releases/download/autobuild-2026-11-30-12-45/ffmpeg-n9.1-7-gb19b76de55-winarm64-lgpl-9.1.zip' '9567D114632DFF266A5A28AF73F2A75AED3F363543F40C67B3286C37C436DEB3'
 } else {
 Expand-VerifiedArchive deps 'https://github.com/moonlight-stream/moonlight-qt-deps/releases/download/v27/Windows-x64.zip' '7DDF7857275F602FE342854A5EF458D0BDDBCA7A6DC409D266475149DFF2EF59'
-Expand-VerifiedArchive ff 'https://github.com/BtbN/FFmpeg-Builds/releases/download/autobuild-2026-12-25-12-42/ffmpeg-n9.1-60-g6e8d120833-win64-lgpl-9.1.zip' 'D5E00FD4E4FF56D89D58B8B211C54A3DD675A8B1214C50EFBDCE97B55036610C'
+Expand-VerifiedArchive ff 'https://github.com/BtbN/FFmpeg-Builds/releases/download/autobuild-2026-11-30-12-45/ffmpeg-n9.1-7-gb19b76de55-win64-lgpl-9.1.zip' 'B6542FBB6D391BAB3C52F77210E2403B3804B90241C3099F8497D8F4CA772536'
 }
 $packages = @{
     'wix' = 'A94DD42AE1FB56B32DA180E2173CEDA4F0D10B4C8871C5EE59ECB502131A1EB6'
