@@ -110,6 +110,46 @@ def strip_host_libs(internal):
             item.unlink()
 
 
+def bundle_webengine_libs(internal):
+    """Bundle non-core QtWebEngine shared dependencies (e.g. libminizip, libsnappy) into the AppImage."""
+    qt_lib = internal / "PySide6/Qt/lib"
+    cores = list(qt_lib.glob("libQt6WebEngineCore.so*"))
+    if not cores:
+        return
+    # Core glibc/system/graphics/audio libraries that must always come from the host OS.
+    keep_host = HOST_LIB_PREFIXES + (
+        "libc.so", "libm.so", "libdl.so", "librt.so", "libpthread.so", "libresolv.so",
+        "libgcc_s.so", "libstdc++.so", "ld-linux", "linux-vdso", "libz.so",
+        "libexpat.so", "libdbus-1.so", "libfontconfig.so", "libfreetype.so",
+        "libglib-2.0.so", "libgobject-2.0.so", "libgio-2.0.so", "libgmodule-2.0.so",
+        "libnss3.so", "libnssutil3.so", "libsmime3.so", "libnspr4.so", "libplc4.so", "libplds4.so",
+        "libX", "libxcb", "libxkb", "libxshmfence.so", "libudev.so", "libsystemd.so",
+        "libQt6", "libpyside6", "libshiboken6", "libicu", "libopus.so",
+    )
+    env = dict(os.environ, LD_LIBRARY_PATH=f"{qt_lib}:{internal}")
+    out = subprocess.check_output(["ldd", str(cores[0])], text=True, env=env)
+    missing = []
+    for line in out.splitlines():
+        parts = line.strip().split()
+        if "=>" not in parts:
+            continue
+        name = parts[0]
+        idx = parts.index("=>")
+        resolved = parts[idx + 1] if idx + 1 < len(parts) else ""
+        if resolved == "not":
+            missing.append(name)
+            continue
+        src = Path(resolved)
+        if not src.is_file() or name.startswith(keep_host):
+            continue
+        for dst_dir in (qt_lib, internal):
+            dst = dst_dir / name
+            if not dst.exists():
+                shutil.copy2(src, dst)
+    if missing:
+        raise RuntimeError(f"Unresolved QtWebEngine shared libraries: {', '.join(missing)}")
+
+
 def bundle_libopus(engine_out, internal):
     """Build libopus.so.0 from the pinned PIC static opus archive so QtWebEngine works on minimal Linux hosts."""
     archives = list((engine_out / "work/opus").glob("*/.libs/libopus.a"))
@@ -196,6 +236,7 @@ def main():
     ensure_qt_plugins(venv_python, frozen / "_internal")
     strip_host_libs(frozen / "_internal")
     bundle_libopus(engine_out, frozen / "_internal")
+    bundle_webengine_libs(frozen / "_internal")
 
     for qml in (REPO / "ui").glob("*.qml"):
         shutil.copy2(qml, frozen / qml.name)
