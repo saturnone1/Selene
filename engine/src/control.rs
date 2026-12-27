@@ -267,6 +267,11 @@ fn pinned(identity: &Identity, cert: &X509) -> Result<SslConnector> {
     Ok(ctx.build())
 }
 
+#[cfg(test)]
+pub(crate) fn test_endpoint(address: SocketAddr, key: &PKey<Private>, cert: &X509, peer: &X509) -> TransferEndpoint {
+    let identity = Identity { key: key.clone(), cert: cert.clone(), id: String::new() };
+    TransferEndpoint { address, connector: pinned(&identity, peer).unwrap(), session: String::new() }
+}
 impl TransferEndpoint {
     pub fn post(&self, command: &str, op: &str, fields: &str, data: &[u8]) -> Result<Vec<u8>> {
         let address = self.address;
@@ -295,6 +300,94 @@ impl TransferEndpoint {
             .into());
         }
         Ok(bytes)
+    }
+}
+/// One kept-alive connection to the host's `/clipboard` route, pinned like every other request.
+pub struct ClipboardChannel {
+    endpoint: TransferEndpoint,
+    stream: Option<openssl::ssl::SslStream<TcpStream>>,
+}
+impl ClipboardChannel {
+    pub fn new(endpoint: TransferEndpoint) -> Self {
+        Self {
+            endpoint,
+            stream: None,
+        }
+    }
+    fn send(&mut self, body: &[u8]) -> Result<(String, Vec<u8>)> {
+        let address = self.endpoint.address;
+        let mut stream = match self.stream.take() {
+            Some(stream) => stream,
+            None => {
+                let limit = Duration::from_secs(2);
+                let tcp = TcpStream::connect_timeout(&address, limit)?;
+                tcp.set_read_timeout(Some(limit))?;
+                tcp.set_write_timeout(Some(limit))?;
+                tcp.set_nodelay(true)?;
+                self.endpoint.connector.connect(&address.ip().to_string(), tcp)?
+            }
+        };
+        let head = format!(
+            "POST /clipboard HTTP/1.1\r\nHost: {address}\r\nContent-Type: application/json; charset=utf-8\r\nCache-Control: no-store\r\nContent-Length: {}\r\n\r\n",
+            body.len()
+        );
+        stream.write_all(&[head.as_bytes(), body].concat())?;
+        // JSON may escape every byte as six characters.
+        let (head, bytes) = bounded_response(&mut stream, crate::clipboard::MAX_TEXT * 6 + 1024)?;
+        let lower = head.to_ascii_lowercase();
+        if lower.starts_with("http/1.1") && lower.contains("content-length:") && !lower.contains("connection: close") {
+            self.stream = Some(stream);
+        }
+        Ok((head, bytes))
+    }
+}
+impl crate::clipboard::Host for ClipboardChannel {
+    fn exchange(&mut self, version: &str, text: Option<&str>) -> crate::clipboard::Reply {
+        use crate::clipboard::Reply;
+        let mut body = serde_json::json!({"protocol":1,"version":version});
+        if let Some(text) = text {
+            body["text"] = text.into();
+        }
+        let body = body.to_string();
+        // An idle connection may have been closed by the host. The revision makes a repeat safe.
+        let reused = self.stream.is_some();
+        let reply = match self.send(body.as_bytes()) {
+            Err(_) if reused => self.send(body.as_bytes()),
+            reply => reply,
+        };
+        match reply {
+            Ok((head, bytes)) => clipboard_reply(&head, &bytes),
+            Err(_) => Reply::Unavailable,
+        }
+    }
+}
+fn clipboard_reply(head: &str, bytes: &[u8]) -> crate::clipboard::Reply {
+    use crate::clipboard::{Answer, Reply, valid_text};
+    let status = head.lines().next().and_then(|l| l.split_whitespace().nth(1));
+    let conflict = match status {
+        Some("200") => false,
+        Some("409") => true,
+        Some("404" | "405") => return Reply::Unsupported,
+        _ => return Reply::Unavailable,
+    };
+    let Ok(body) = serde_json::from_slice::<serde_json::Value>(bytes) else {
+        return Reply::Unavailable;
+    };
+    let version = body["version"].as_str().filter(|v| (1..=128).contains(&v.len()));
+    let text = body["text"].as_str();
+    match version {
+        Some(version)
+            if body["protocol"] == 1
+                && (text.is_some() || body["text"].is_null())
+                && text.is_none_or(valid_text) =>
+        {
+            Reply::Answer(Answer {
+                version: version.into(),
+                text: text.map(str::to_owned),
+                conflict,
+            })
+        }
+        _ => Reply::Unavailable,
     }
 }
 impl Host<'_> {

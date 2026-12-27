@@ -128,6 +128,8 @@ pub struct Surface {
     pub timeout_seconds: u64,
     pub(crate) default_timeout: bool,
     pub endpoint: Mutex<Option<crate::control::TransferEndpoint>>,
+    /// The host answered that it has no automatic clipboard exchange.
+    pub clipboard_unsupported: AtomicBool,
     pub input: Mutex<VecDeque<crate::input::Input>>,
     pub picture: Mutex<Option<Arc<Vec<u8>>>>,
     pub status: Mutex<String>,

@@ -646,6 +646,7 @@ pub fn kind(p: &V) -> &str {
 
 pub mod session;
 
+pub mod clipboard;
 pub mod control;
 pub mod discovery;
 pub mod input;
