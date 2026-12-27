@@ -59,7 +59,7 @@ class StagingTests(unittest.TestCase):
         (source / '_internal/VCRUNTIME140.dll').write_bytes(pe())
         for name in ('Selene.exe', 'moon151.dll', 'moon151-cli.exe', 'build-id.txt',
                      'libcrypto-3-x64.dll', 'libssl-3-x64.dll', 'libopus-0.dll',
-                     'Main.qml', 'Shell.qml', 'Web.qml', 'Default.cmd', 'Direct.cmd',
+                     'Main.qml', 'Shell.qml', 'Web.qml', 'WebLink.qml', 'Default.cmd', 'Direct.cmd',
                      'Moonlight.cmd', 'LICENSE-Opus.txt', 'ffmpeg.exe'):
             (source / name).write_bytes(pe())
         with mock.patch.object(installer, 'ROOT', self.root), \
