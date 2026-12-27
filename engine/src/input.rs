@@ -19,6 +19,7 @@ pub enum Input {
     Wheel(i16, bool),
     Gamepad(u8, u16, crate::gamepad::State),
     Extra(u8, crate::gamepad::Extra),
+    Touch(crate::touchpad::TouchPoint),
     Release,
 }
 pub(crate) struct Control {
@@ -28,6 +29,7 @@ pub(crate) struct Control {
     sequence: u32,
     keys: BTreeSet<u16>,
     buttons: BTreeSet<u8>,
+    touches: BTreeSet<u32>,
     ping: Instant,
     hdr: Option<crate::hdr::Mode>,
     feedback: Vec<(u16, crate::gamepad::Feedback)>,
@@ -69,6 +71,7 @@ impl Control {
             sequence: 0,
             keys: Default::default(),
             buttons: Default::default(),
+            touches: Default::default(),
             ping: Instant::now(),
             hdr: None,
             feedback: vec![],
@@ -221,12 +224,32 @@ impl Control {
                 reliable = keep;
                 (magic, channel, body)
             }
+            Input::Touch(point) => {
+                match point.event {
+                    crate::touchpad::TOUCH_EVENT_DOWN => {
+                        self.touches.insert(point.pointer_id);
+                    }
+                    crate::touchpad::TOUCH_EVENT_UP | crate::touchpad::TOUCH_EVENT_CANCEL => {
+                        self.touches.remove(&point.pointer_id);
+                    }
+                    crate::touchpad::TOUCH_EVENT_CANCEL_ALL => {
+                        self.touches.clear();
+                    }
+                    _ => {}
+                }
+                let (magic, channel, body, keep) = point.wire();
+                reliable = keep;
+                (magic, channel, body)
+            }
             Input::Release => {
                 for k in self.keys.clone() {
                     self.event(Input::Key(k, false))?
                 }
                 for b in self.buttons.clone() {
                     self.event(Input::Button(b, false))?
+                }
+                if !self.touches.is_empty() {
+                    self.event(Input::Touch(crate::touchpad::TouchPoint::cancel_all()))?
                 }
                 return Ok(());
             }
@@ -412,6 +435,62 @@ mod hdr_control_tests {
 
         let magics = server_thread.join().unwrap();
         assert_eq!(magics, vec![0x55000004, 12, 0x55000006, 0x55000007]);
+    }
+    #[test]
+    fn enet_control_sends_native_touch_and_cancels_all_on_release() {
+        let key = [0x55u8; 16];
+        let server_sock = UdpSocket::bind("127.0.0.1:0").unwrap();
+        let addr = server_sock.local_addr().unwrap();
+        let mut server = Host::new(
+            server_sock,
+            HostSettings { peer_limit: 1, channel_limit: CONTROLLER_CHANNELS, ..Default::default() },
+        )
+        .unwrap();
+        let server_thread = std::thread::spawn(move || {
+            let mut got = Vec::new();
+            let deadline = Instant::now() + Duration::from_secs(5);
+            while Instant::now() < deadline && got.len() < 4 {
+                if let Ok(Some(Event::Receive { packet, channel_id, .. })) = server.service()
+                    && let Some((0x0206, body)) = decrypt_client_packet(&key, packet.data())
+                    && body.len() >= 16
+                {
+                    let magic = u32::from_le_bytes(body[4..8].try_into().unwrap());
+                    let ev = body[8];
+                    let pid = u32::from_le_bytes(body[12..16].try_into().unwrap());
+                    got.push((channel_id, magic, ev, pid));
+                }
+                std::thread::sleep(Duration::from_millis(2));
+            }
+            got
+        });
+        let mut control = Control::open(addr, 7, key, true).unwrap();
+        let down1 = crate::touchpad::TouchPoint {
+            event: crate::touchpad::TOUCH_EVENT_DOWN,
+            pointer_id: 1,
+            x: 0.2,
+            y: 0.3,
+            pressure: 0.8,
+            major: 0.05,
+            minor: 0.04,
+            rotation: crate::touchpad::TOUCH_ROT_UNKNOWN,
+        };
+        let down2 = crate::touchpad::TouchPoint { pointer_id: 2, x: 0.7, y: 0.8, ..down1 };
+        let move1 = crate::touchpad::TouchPoint { event: crate::touchpad::TOUCH_EVENT_MOVE, x: 0.25, ..down1 };
+        control.event(Input::Touch(down1)).unwrap();
+        control.event(Input::Touch(down2)).unwrap();
+        control.event(Input::Touch(move1)).unwrap();
+        // Focus loss while both fingers are still down must emit CANCEL_ALL.
+        control.event(Input::Release).unwrap();
+        let got = server_thread.join().unwrap();
+        assert_eq!(
+            got,
+            vec![
+                (5, crate::touchpad::TOUCH_MAGIC, crate::touchpad::TOUCH_EVENT_DOWN, 1),
+                (5, crate::touchpad::TOUCH_MAGIC, crate::touchpad::TOUCH_EVENT_DOWN, 2),
+                (5, crate::touchpad::TOUCH_MAGIC, crate::touchpad::TOUCH_EVENT_MOVE, 1),
+                (5, crate::touchpad::TOUCH_MAGIC, crate::touchpad::TOUCH_EVENT_CANCEL_ALL, 0),
+            ]
+        );
     }
 }
 impl Drop for Control {

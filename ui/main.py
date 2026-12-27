@@ -14,7 +14,7 @@ from pathlib import Path
 import sys
 from concurrent.futures import ThreadPoolExecutor
 from PySide6.QtCore import QObject, Signal, Slot, QSize, QUrl, QTimer, QEvent, Qt
-from PySide6.QtGui import QFontDatabase, QGuiApplication, QImage, QFontInfo, QIcon
+from PySide6.QtGui import QFontDatabase, QGuiApplication, QImage, QFontInfo, QIcon, QEventPoint
 from PySide6.QtQuick import QQuickView, QQuickImageProvider, QQuickItem
 from PySide6 import QtQml
 
@@ -42,6 +42,72 @@ class WebPressScope(QQuickItem):
 QtQml.qmlRegisterType(WebPressScope, "Moonlight.Input", 1, 0, "WebPressScope")
 
 
+class TouchSurface(QQuickItem):
+    touchPacket = Signal(str)
+    touchCanceled = Signal()
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.setAcceptTouchEvents(True)
+        self.setAcceptedMouseButtons(Qt.NoButton)
+
+    def _emit_points(self, event, force_phase=None):
+        w = max(1.0, float(self.width()))
+        h = max(1.0, float(self.height()))
+        span = max(w, h)
+        for pt in event.points():
+            state = pt.state()
+            if force_phase:
+                phase = force_phase
+            elif state == QEventPoint.State.Pressed:
+                phase = "begin"
+            elif state == QEventPoint.State.Updated:
+                phase = "move"
+            elif state == QEventPoint.State.Released:
+                phase = "end"
+            else:
+                continue
+            pos = pt.position()
+            nx = min(1.0, max(0.0, pos.x() / w))
+            ny = min(1.0, max(0.0, pos.y() / h))
+            dia = pt.ellipseDiameters()
+            ew = max(0.0, float(dia.width())) if dia.isValid() else 0.0
+            eh = max(0.0, float(dia.height())) if dia.isValid() else 0.0
+            pressure = min(1.0, max(0.0, float(pt.pressure())))
+            msg = dict(
+                kind="touch",
+                finger=int(pt.id()) & 0xffffffff,
+                phase=phase,
+                x=round(pos.x()),
+                y=round(pos.y()),
+                width=round(w),
+                height=round(h),
+                nx=nx,
+                ny=ny,
+                pressure=pressure,
+                major=min(1.0, max(ew, eh) / span),
+                minor=min(1.0, min(ew, eh) / span),
+            )
+            rot = float(pt.rotation())
+            if 0.0 <= rot <= 360.0 and rot != 0.0:
+                msg["rotation"] = round(rot)
+            self.touchPacket.emit(json.dumps(msg))
+
+    def touchEvent(self, event):
+        if not self.isEnabled():
+            event.ignore()
+            return
+        if event.type() == QEvent.TouchCancel:
+            self._emit_points(event, "cancel")
+            self.touchCanceled.emit()
+        else:
+            self._emit_points(event)
+        event.accept()
+
+
+QtQml.qmlRegisterType(TouchSurface, "Moonlight.Input", 1, 0, "TouchSurface")
+
+
 class Frames(QQuickImageProvider):
     def __init__(self):
         super().__init__(QQuickImageProvider.Image)
@@ -64,6 +130,7 @@ class Bridge(QObject):
     released = Signal()
     textScaleChanged = Signal(float)
     motionChanged = Signal(bool)
+    topEdgeTouch = Signal(QObject)
 
     def __init__(self, view, args):
         super().__init__(view)
@@ -91,6 +158,9 @@ class Bridge(QObject):
         self.one_chord = False
         self.generation = 0
         self.mouse_motion = False
+        self.edge_touch_windows = set()
+        self.edge_bar_windows = set()
+        self.edge_menu_windows = set()
         self.trace = os.environ.get("MOON151_TRACE")
         self.last_trace = None
         self.sharing = Sharing(self.call, lambda: int(self.view.winId()))
@@ -512,7 +582,33 @@ class Bridge(QObject):
     def mouseMotion(self):
         return self.mouse_motion
 
+    @Slot(QObject, bool, bool)
+    def topEdgeState(self, win, visible, shown):
+        if win is None:
+            return
+        if visible:
+            self.edge_bar_windows.add(win)
+        else:
+            self.edge_bar_windows.discard(win)
+        if visible and shown:
+            self.edge_menu_windows.add(win)
+        else:
+            self.edge_menu_windows.discard(win)
+
     def eventFilter(self, obj, ev):
+        if ev.type() in (QEvent.TouchBegin, QEvent.TouchUpdate, QEvent.TouchEnd, QEvent.TouchCancel):
+            if (ev.type() == QEvent.TouchBegin and obj in self.edge_bar_windows
+                    and obj not in self.edge_menu_windows
+                    and any(0 <= pt.position().y() <= 22 for pt in ev.points())):
+                self.edge_touch_windows.add(obj)
+            if obj in self.edge_touch_windows:
+                if ev.type() == QEvent.TouchEnd:
+                    self.edge_touch_windows.discard(obj)
+                    self.topEdgeTouch.emit(obj)
+                elif ev.type() == QEvent.TouchCancel:
+                    self.edge_touch_windows.discard(obj)
+                ev.accept()
+                return True
         # MouseArea can emit positionChanged for a button transition with no
         # actual motion. Do not retarget an old release to a new generation.
         if ev.type() in (QEvent.MouseMove, QEvent.MouseButtonPress, QEvent.MouseButtonRelease, QEvent.MouseButtonDblClick):
@@ -522,6 +618,10 @@ class Bridge(QObject):
             self.unlock()
             self.closeRequested.emit()
             return True
+        if ev.type() == QEvent.Close:
+            self.edge_touch_windows.discard(obj)
+            self.edge_bar_windows.discard(obj)
+            self.edge_menu_windows.discard(obj)
         if ev.type() in (QEvent.ShortcutOverride, QEvent.KeyPress, QEvent.KeyRelease):
             vk = ev.nativeVirtualKey()
             if vk in self.released_keys:
