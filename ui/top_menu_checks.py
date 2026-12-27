@@ -209,6 +209,24 @@ def scenario(bridge):
         check(f"{mode}: button hides after the pointer leaves", not shown())
         shot(f"{mode}-3-hidden-again")
 
+        # Gamepad-only capture leaves the local pointer free, so the button must still come.
+        state["backgroundController"] = "A"
+        move(pc, away, 500)
+        for pane, x in (("PC pane", pc), ("web pane", web)):
+            move(x, 3, 100)
+            seen = []
+            for i in range(15):
+                move(x + i % 2, 3 + i % 3, 100)
+                seen.append(shown())
+            check(f"{mode}: gamepad-only, 1.5 s at the top of the {pane} shows the button", all(seen[8:]), seen)
+            if pane == "web pane":
+                click(middle, 12, 500)
+                check(f"{mode}: gamepad-only, click on the button opens the menu", menu() == "layout", menu())
+                ws.closeMenu(True)
+            move(pc, away, 700)
+        state["backgroundController"] = ""
+        move(pc, away, 500)
+
         before = web_clicks()
         click(web, 5)
         check(f"{mode}: click at the top edge reaches the web page", web_clicks() == before + 1 and menu() == "",

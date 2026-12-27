@@ -929,7 +929,7 @@ Rectangle {
         if(!restored.some(c=>c.id===chosen))d.activePane=restored[0].id
         if(save(d))undo=null
     }
-    Rectangle{z:99;visible:!!engineState.releasing||!!app.active&&page>=2||!!backgroundTarget;anchors.horizontalCenter:parent.horizontalCenter;y:10;width:releaseText.width+48;height:52;radius:26;color:lime
+    Rectangle{z:99;visible:!!engineState.releasing||!!app.active&&page>=2||!!backgroundTarget;anchors.horizontalCenter:parent.horizontalCenter;y:topEdge.shown?36:10;width:releaseText.width+48;height:52;radius:26;color:lime
         T{id:releaseText;anchors.centerIn:parent;color:ink;font.weight:700;text:name(engineState.releasing||capturedId)+(engineState.releasing?tx(" 입력 해제 중"):backgroundTarget?tx(" 게임패드 전용 · 해제"):tx(" 입력 중 · 해제"))}
         Hit{onClicked:bridge.unlock()}
     }
@@ -1590,7 +1590,7 @@ Rectangle {
     }
 
 
-    Item{anchors.top:parent.top;width:parent.width;height:80;HoverHandler{id:peek;enabled:contentOnly;blocking:false}}
+    Item{anchors.top:parent.top;width:parent.width;height:80;z:1000;HoverHandler{id:peek;enabled:contentOnly;blocking:false}}
     function sourceType(id){return isWeb(id)?tx("웹"):host(pane(id))?"PC":tx("빈 칸")}
     function sourceState(id){
         if(detachItems[id])return tx("창 분리")
@@ -1724,6 +1724,7 @@ Rectangle {
         property real peak:1000
         readonly property bool pq:url.endsWith("pq")
         source:pq?"":url
+        mipmap:true
         Image{id:packed;visible:false;cache:false;smooth:false;source:streamImage.pq?streamImage.url:""}
         ShaderEffect{
             visible:streamImage.pq&&packed.status===Image.Ready
@@ -1754,7 +1755,7 @@ Rectangle {
         property var f: frames[pid]||{}
         property bool playing: !s.finished&&!!s.ready&&!!f.url&&f.url.includes("/"+s.slot+"/"+s.generation+"/")
         property bool captured: app.active===pid&&playing&&enabled
-        clip:!playing
+        clip:true
         Rectangle{anchors.fill:parent;color:videoCanvas}
         Rectangle{
             id:studioIdleCard
@@ -1803,8 +1804,8 @@ Rectangle {
             let p=mapToItem(null,0,0)
             return Qt.point(p.x*density,p.y*density)
         }
-        readonly property bool stretch:(pane(pid).overrides?.["video-fit"]||doc.defaults?.["video-fit"])==="stretch"
-        readonly property var rectPx:Pixels.bounds(origin.x,origin.y,width*pixels,height*pixels,f.w,f.h,stretch)
+        readonly property string fit:pane(pid).overrides?.["video-fit"]||doc.defaults?.["video-fit"]||"auto"
+        readonly property var rectPx:Pixels.bounds(origin.x,origin.y,width*pixels,height*pixels,f.w,f.h,fit)
         property bool inViewport:true
         readonly property bool web:!directMode&&pane(pid).target?.kind==="web"
         StreamImage{id:screen;inViewport:video.inViewport;cache:false;url:video.playing?video.f.url:"";peak:video.s.hdrPeak||1000;fillMode:Image.Stretch
@@ -3315,7 +3316,7 @@ Rectangle {
     Item{
         id:topEdge;objectName:"topEdge";z:10;width:parent.width;height:22
         readonly property bool remote:!!app.active
-        visible:stage&&menuKind===""&&!modalOpen&&!seamLayer.dragging&&!edgeZones.origin&&!app.dropActive&&!backgroundTarget&&
+        visible:stage&&menuKind===""&&!modalOpen&&!seamLayer.dragging&&!edgeZones.origin&&!app.dropActive&&
                 !(remote&&(doc.absoluteMouseMode===false||!!engineState.rawMouse))
         property bool shown:false
         property bool rested:false
