@@ -772,10 +772,30 @@ fn launch(
 ) -> Result<()> {
     let key = random()?;
     let key_id = u32::from_be_bytes(random()?[..4].try_into()?);
-    let settings = match &sink {
+    let mut settings = match &sink {
         Some(crate::media::Sink::Live(surface)) => surface.settings.clone(),
         _ => Default::default(),
     };
+    let live = matches!(sink, Some(crate::media::Sink::Live(_)));
+    let session_info = host.request("serverinfo", "", Some(cert))?;
+    if let Some(crate::media::Sink::Live(surface)) = &sink {
+        let caps = field(&session_info, "ServerCodecModeSupport")
+            .ok()
+            .and_then(|v| v.parse().ok())
+            .unwrap_or(1);
+        let mut format = settings.select_codec(caps);
+        if settings.hdr && format.is_err() {
+            // The host or the chosen codec has no 10-bit profile: stream in SDR instead.
+            settings.hdr = false;
+            format = settings.select_codec(caps);
+            surface
+                .hdr_unsupported
+                .store(true, std::sync::atomic::Ordering::Release);
+        }
+        surface
+            .video_format
+            .store(format?, std::sync::atomic::Ordering::Release);
+    }
     let (width, height, fps, host_audio) = (
         settings.width,
         settings.height,
@@ -798,18 +818,6 @@ fn launch(
         hex::encode(key),
         if settings.hdr { "&hdrMode=1" } else { "" }
     );
-    let live = matches!(sink, Some(crate::media::Sink::Live(_)));
-    let session_info = host.request("serverinfo", "", Some(cert))?;
-    if let Some(crate::media::Sink::Live(surface)) = &sink {
-        let caps = field(&session_info, "ServerCodecModeSupport")
-            .ok()
-            .and_then(|v| v.parse().ok())
-            .unwrap_or(1);
-        let format = settings.select_codec(caps)?;
-        surface
-            .video_format
-            .store(format, std::sync::atomic::Ordering::Release);
-    }
     let current = field(&session_info, "currentgame")?.parse::<u32>()?;
     let route = match (live, current) {
         (_, 0) => "launch",

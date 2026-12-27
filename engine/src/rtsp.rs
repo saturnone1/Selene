@@ -192,7 +192,11 @@ pub fn describe(
         let a = connect(&audio)?;
         let v = connect(&video)?;
         let announce = match &dir {
-            crate::media::Sink::Live(surface) => surface.settings.announce_for(format),
+            crate::media::Sink::Live(surface) => {
+                let mut settings = surface.settings.clone();
+                settings.hdr = surface.hdr();
+                settings.announce_for(format)
+            }
             _ => crate::stream_settings::StreamSettings::default().announce(),
         };
         let headers = format!(

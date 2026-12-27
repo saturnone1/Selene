@@ -1552,11 +1552,47 @@ Rectangle {
     }
     // Register a drawn generation once per visible image, including duplicate thumbnails.
     property int surfaceSerial:0
+    property int hdrRev:0
+    readonly property Component sceneOutput:Component{HdrOutput{target:app.Window.window}}
+    function hdrOf(win){void hdrRev;return bridge.hdrState(win||null)}
+    Connections{target:bridge;function onHdrChanged(){
+        app.hdrRev++
+        // Popups and tool tips live outside the workspace item.
+        let o=app.Overlay.overlay
+        if(!o)return
+        o.layer.format=ShaderEffectSource.RGBA16F;o.layer.effect=app.sceneOutput
+        o.layer.enabled=app.hdrOf(app.Window.window).linear
+    }}
+    // Turns a finished item tree into scRGB while its window has an HDR swap chain (hdr.py).
+    component HdrOutput: ShaderEffect{
+        property var target
+        readonly property real white:hdrOf(target).output
+        fragmentShader:"assets/hdr/window.frag.qsb"
+    }
     component StreamImage: Image{
+        id:streamImage
+        property string url:""
+        property real peak:1000
+        readonly property bool pq:url.endsWith("pq")
+        source:pq?"":url
+        Image{id:packed;visible:false;cache:false;smooth:false;source:streamImage.pq?streamImage.url:""}
+        ShaderEffect{
+            visible:streamImage.pq&&packed.status===Image.Ready
+            readonly property real fit:streamImage.fillMode===Image.PreserveAspectFit&&packed.implicitWidth>0?Math.min(parent.width/packed.implicitWidth,parent.height/packed.implicitHeight):0
+            anchors.centerIn:parent
+            width:fit?packed.implicitWidth*fit:parent.width;height:fit?packed.implicitHeight*fit:parent.height
+            property var source:packed
+            readonly property var out:hdrOf(streamImage.Window.window)
+            readonly property real white:out.white
+            readonly property real display:out.display
+            readonly property real content:streamImage.peak
+            blending:false
+            fragmentShader:"assets/hdr/picture.frag.qsb"
+        }
         property int token:0
         property bool inViewport:true
-        readonly property string stream:visible && inViewport && width>0 && height>0 && status===Image.Ready
-            ? String(source).split("/").slice(3,5).join("/") : ""
+        readonly property string stream:visible && inViewport && width>0 && height>0 && (pq?packed.status:status)===Image.Ready
+            ? url.split("/").slice(3,5).join("/") : ""
         onStreamChanged:if(token)bridge.surface(token,stream)
         Component.onCompleted:{token=++app.surfaceSerial;bridge.surface(token,stream)}
         Component.onDestruction:if(token&&bridge)bridge.surface(token,"")
@@ -1582,7 +1618,7 @@ Rectangle {
         readonly property var rectPx:Pixels.bounds(origin.x,origin.y,width*pixels,height*pixels,f.w,f.h,stretch)
         property bool inViewport:true
         readonly property bool web:!directMode&&pane(pid).target?.kind==="web"
-        StreamImage{id:screen;inViewport:video.inViewport;cache:false;source:video.playing?video.f.url:"";fillMode:Image.Stretch
+        StreamImage{id:screen;inViewport:video.inViewport;cache:false;url:video.playing?video.f.url:"";peak:video.s.hdrPeak||1000;fillMode:Image.Stretch
             x:(video.rectPx.l-video.origin.x)/video.pixels;y:(video.rectPx.t-video.origin.y)/video.pixels
             width:video.rectPx.w/video.pixels;height:video.rectPx.h/video.pixels
         }
@@ -1815,7 +1851,7 @@ Rectangle {
                     property string slotId:panes.find(p=>host(p)===modelData)?.id||""
                     property string matchText:matchedTitle(modelData)
                     property bool live:app.width>=1100&&!!session(slotId).ready
-                    StreamImage{inViewport:parent.y+y+height>devices.contentY && parent.y+y<devices.contentY+devices.height;visible:live;x:8;y:7;width:102;height:57;cache:false;source:live&&frames[slotId]?.url.includes("/"+session(slotId).slot+"/"+session(slotId).generation+"/")?frames[slotId].url:"";fillMode:Image.PreserveAspectFit}
+                    StreamImage{inViewport:parent.y+y+height>devices.contentY && parent.y+y<devices.contentY+devices.height;visible:live;x:8;y:7;width:102;height:57;cache:false;peak:session(slotId).hdrPeak||1000;url:live&&frames[slotId]?.url.includes("/"+session(slotId).slot+"/"+session(slotId).generation+"/")?frames[slotId].url:"";fillMode:Image.PreserveAspectFit}
                     T{x:20;y:live?61:31;font.pixelSize:live?14:16;text:slotId?tx("현재 칸 ")+numberAt(slotId):tx("미배정");color:muted}
                     T{x:122;y:17;width:parent.width-440;elide:Text.ElideRight;text:doc.registeredHosts?.[modelData]?.name||discovered.find(h=>h.address===modelData)?.name||modelData;font.weight:680}
                     T{x:122;y:47;width:parent.width-280;elide:Text.ElideMiddle;text:(doc.registeredHosts?.[modelData]?.favorite?tx("즐겨찾기   "):"")+(doc.registeredHosts?.[modelData]?.name||discovered.find(x=>x.address===modelData)?.name?(rtl?"\u2066"+modelData+"\u2069":modelData):tx("표시 이름 없음"));color:muted}
@@ -2013,6 +2049,7 @@ Rectangle {
                     return doc.configurationWarnings!==false&&states[hardwareCheck.status]||tx("시작할 때 하드웨어 디코더 확인")
                 }
                 if(row[1]==="clipboardSync")return session(chosen).clipboardUnsupported?tx("선택한 PC가 지원하지 않습니다"):tx("입력 중인 PC와 일반 텍스트를 양방향으로 복사")
+                if(row[1]==="hdr")return session(chosen).hdrUnsupported?tx("선택한 PC나 코덱이 HDR을 지원하지 않아 SDR로 표시합니다"):tx("HDR 모니터에는 HDR로, 다른 모니터에는 SDR로 변환해 표시")
                 if(row[1]==="controllerInput"){
                     let pads=engineState.gamepads||[]
                     if(pads.length)return pads.map(p=>(p.name||tx("게임패드"))+(p.battery!=null?" ("+p.battery+"%)":"")).join(", ")
@@ -2038,7 +2075,7 @@ Rectangle {
                 if(v===undefined||v===null)v=(local&&row[4]?doc.defaults?.[row[1]]:undefined)??initial[i]??false
                 return labelFor(row,v)
             }
-            property var catalog:[[0,"resolution",tx("해상도"),["1280x720","1920x1080","2560x1440","3840x2160"],true],[0,"fps",tx("프레임 속도"),["24","30","60","90","120","144"],true],[0,"bitrate",tx("비트레이트 (kbps)"),["4000","8000","15000","30000","50000","100000"],true],[0,"video-codec",tx("비디오 코덱"),["auto","H.264","HEVC","AV1"],true],[0,"video-decoder",tx("비디오 디코더"),["auto","hardware","software"],true],[0,"video-fit",tx("화면 맞춤"),["contain","stretch"],true],[0,"hdr",tx("HDR 출력"),["false"],true],[0,"yuv444",tx("전체 색차 해상도 (4:4:4)"),["true","false"],true],[0,"vsync",tx("수직 동기화"),["true","false"],true],[0,"frame-pacing",tx("프레임 간격 조정"),["true","false"],true],[0,"host-display-changes",tx("호스트 화면 변경 허용"),["true","false"],true],[0,"keep-awake",tx("디스플레이 켜기 유지"),["true","false"],true],[0,"performance-overlay",tx("스트리밍 통계"),["true","false"],true],[1,"audio-config",tx("스피커 구성"),["stereo","5.1","7.1"],true],[1,"audio-on-host",tx("호스트에서도 소리 재생"),["true","false"],true],[2,"mouse-buttons-swap",tx("좌우 버튼 교환"),["true","false"],true],[2,"reverse-scroll-direction",tx("스크롤 방향 반전"),["true","false"],true],[3,"packet-size",tx("패킷 크기 (바이트)"),["512","1024","1200","1392"],true],[1,"audioPolicy",tx("오디오 대상"),["selected","all","muted"],false],[1,"muteInBackground",tx("백그라운드 음소거"),[true,false],false],[2,"absoluteMouseMode",tx("절대 마우스 좌표"),[true,false],false],[2,"holdTargetWhileKeysDown",tx("키를 누르는 동안 입력 대상 고정"),[true,false],false],[2,"focusFollowsMouse",tx("전체 화면에서 마우스로 포커스 이동"),[true,false],false],[2,"touchTrackpad",tx("터치 입력 방식"),[false,true],false],[2,"systemKeys",tx("시스템 단축키"),["remote","fullscreen","local"],false],[2,"hostKey",tx("관리 단축키"),["F1","F2","F3","F4","F5","F6","F7","F8","F9","F10","F11","F12","F13","F14","F15","F16","F17","F18","F19","F20","F21","F22","F23","F24"],false],[2,"controllerInput",tx("컨트롤러 입력"),[true,false],false],[2,"forceGamepad",tx("게임패드 연결 유지"),[true,false],false],[2,"swapGamepadButtons",tx("게임패드 버튼 교환"),[true,false],false],[2,"gamepadMouse",tx("게임패드 마우스"),[true,false],false],[2,"backgroundGamepad",tx("백그라운드 게임패드 입력"),[true,false],false],[3,"connectOnOpen",tx("시작할 때 연결"),[true,false],false],[3,"autoReconnect",tx("자동 재연결"),[true,false],false],[3,"reconnectDelaySeconds",tx("재연결 대기 (초)"),[1,2,5,10,30,60],false],[3,"presetKeepConnections",tx("숨긴 화면 연결 유지"),[true,false],false],[3,"discoverOnLan",tx("LAN 자동 검색"),[true,false],false],[3,"discoveryIntervalSeconds",tx("검색 간격 (초)"),[15,30,60,120,300],false],[3,"connectionTimeoutSeconds",tx("연결 제한 시간 (초)"),[1,3,5,8,15,30,60],false],[3,"connectionWarnings",tx("연결 품질 경고"),[true,false],false],[3,"detectBlockedConnections",tx("포트 차단 검사"),[true,false],false],[3,"discoveryTimeoutMs",tx("주소 확인 제한 (ms)"),[200,1000,2000,5000,30000],false],[3,"discoveryRetries",tx("주소 확인 재시도"),[0,1,5,10,30],false],[3,"discoveryRetryMs",tx("준비 대기 (ms)"),[0,1000,5000,10000,60000],false],[3,"processStopTimeoutMs",tx("종료 대기 (ms)"),[100,1000,5000,10000,60000],false],[4,"launchWindow",tx("시작 창"),["windowed","borderless","maximized","fullscreen"],false],[4,"reducedMotion",tx("동작 줄이기"),[true,false],false],[4,"language",tx("언어"),["system","English","Français","简体中文","Deutsch","Norwegian Bokmål","русский","Español","日本語","Tiếng Việt","ภาษาไทย","한국어","Magyar","Nederlands","Svenska","Türkçe","Українська","繁體中文","Português","Português do Brasil","Ελληνικά","Italiano","हिन्दी, हिंदी","Język polski","Čeština","עִבְרִית","کرمانجیی خواروو","Lietuvių kalba","Eesti","Български","Esperanto","தமிழ்"],false],[4,"configurationWarnings",tx("설정 경고"),[true,false],false],[4,"quitAppAfter",tx("연결 해제 시 앱 종료"),[true,false],false],[4,"richPresence",tx("Discord 상태 표시"),[true,false],false],[4,"unlockBitrate",tx("비트레이트 제한 해제"),[true,false],false],[3,"discoverLoopbackOnly",tx("이 PC에서만 검색"),[true,false],false],[2,"gamepadMappings",tx("게임패드 버튼 매핑"),[],false],[2,"clipboardSync",tx("텍스트 클립보드 자동 공유"),[true,false],false]]
+            property var catalog:[[0,"resolution",tx("해상도"),["1280x720","1920x1080","2560x1440","3840x2160"],true],[0,"fps",tx("프레임 속도"),["24","30","60","90","120","144"],true],[0,"bitrate",tx("비트레이트 (kbps)"),["4000","8000","15000","30000","50000","100000"],true],[0,"video-codec",tx("비디오 코덱"),["auto","H.264","HEVC","AV1"],true],[0,"video-decoder",tx("비디오 디코더"),["auto","hardware","software"],true],[0,"video-fit",tx("화면 맞춤"),["contain","stretch"],true],[0,"hdr",tx("HDR 출력"),["true","false"],true],[0,"yuv444",tx("전체 색차 해상도 (4:4:4)"),["true","false"],true],[0,"vsync",tx("수직 동기화"),["true","false"],true],[0,"frame-pacing",tx("프레임 간격 조정"),["true","false"],true],[0,"host-display-changes",tx("호스트 화면 변경 허용"),["true","false"],true],[0,"keep-awake",tx("디스플레이 켜기 유지"),["true","false"],true],[0,"performance-overlay",tx("스트리밍 통계"),["true","false"],true],[1,"audio-config",tx("스피커 구성"),["stereo","5.1","7.1"],true],[1,"audio-on-host",tx("호스트에서도 소리 재생"),["true","false"],true],[2,"mouse-buttons-swap",tx("좌우 버튼 교환"),["true","false"],true],[2,"reverse-scroll-direction",tx("스크롤 방향 반전"),["true","false"],true],[3,"packet-size",tx("패킷 크기 (바이트)"),["512","1024","1200","1392"],true],[1,"audioPolicy",tx("오디오 대상"),["selected","all","muted"],false],[1,"muteInBackground",tx("백그라운드 음소거"),[true,false],false],[2,"absoluteMouseMode",tx("절대 마우스 좌표"),[true,false],false],[2,"holdTargetWhileKeysDown",tx("키를 누르는 동안 입력 대상 고정"),[true,false],false],[2,"focusFollowsMouse",tx("전체 화면에서 마우스로 포커스 이동"),[true,false],false],[2,"touchTrackpad",tx("터치 입력 방식"),[false,true],false],[2,"systemKeys",tx("시스템 단축키"),["remote","fullscreen","local"],false],[2,"hostKey",tx("관리 단축키"),["F1","F2","F3","F4","F5","F6","F7","F8","F9","F10","F11","F12","F13","F14","F15","F16","F17","F18","F19","F20","F21","F22","F23","F24"],false],[2,"controllerInput",tx("컨트롤러 입력"),[true,false],false],[2,"forceGamepad",tx("게임패드 연결 유지"),[true,false],false],[2,"swapGamepadButtons",tx("게임패드 버튼 교환"),[true,false],false],[2,"gamepadMouse",tx("게임패드 마우스"),[true,false],false],[2,"backgroundGamepad",tx("백그라운드 게임패드 입력"),[true,false],false],[3,"connectOnOpen",tx("시작할 때 연결"),[true,false],false],[3,"autoReconnect",tx("자동 재연결"),[true,false],false],[3,"reconnectDelaySeconds",tx("재연결 대기 (초)"),[1,2,5,10,30,60],false],[3,"presetKeepConnections",tx("숨긴 화면 연결 유지"),[true,false],false],[3,"discoverOnLan",tx("LAN 자동 검색"),[true,false],false],[3,"discoveryIntervalSeconds",tx("검색 간격 (초)"),[15,30,60,120,300],false],[3,"connectionTimeoutSeconds",tx("연결 제한 시간 (초)"),[1,3,5,8,15,30,60],false],[3,"connectionWarnings",tx("연결 품질 경고"),[true,false],false],[3,"detectBlockedConnections",tx("포트 차단 검사"),[true,false],false],[3,"discoveryTimeoutMs",tx("주소 확인 제한 (ms)"),[200,1000,2000,5000,30000],false],[3,"discoveryRetries",tx("주소 확인 재시도"),[0,1,5,10,30],false],[3,"discoveryRetryMs",tx("준비 대기 (ms)"),[0,1000,5000,10000,60000],false],[3,"processStopTimeoutMs",tx("종료 대기 (ms)"),[100,1000,5000,10000,60000],false],[4,"launchWindow",tx("시작 창"),["windowed","borderless","maximized","fullscreen"],false],[4,"reducedMotion",tx("동작 줄이기"),[true,false],false],[4,"language",tx("언어"),["system","English","Français","简体中文","Deutsch","Norwegian Bokmål","русский","Español","日本語","Tiếng Việt","ภาษาไทย","한국어","Magyar","Nederlands","Svenska","Türkçe","Українська","繁體中文","Português","Português do Brasil","Ελληνικά","Italiano","हिन्दी, हिंदी","Język polski","Čeština","עִבְרִית","کرمانجیی خواروو","Lietuvių kalba","Eesti","Български","Esperanto","தமிழ்"],false],[4,"configurationWarnings",tx("설정 경고"),[true,false],false],[4,"quitAppAfter",tx("연결 해제 시 앱 종료"),[true,false],false],[4,"richPresence",tx("Discord 상태 표시"),[true,false],false],[4,"unlockBitrate",tx("비트레이트 제한 해제"),[true,false],false],[3,"discoverLoopbackOnly",tx("이 PC에서만 검색"),[true,false],false],[2,"clipboardSync",tx("텍스트 클립보드 자동 공유"),[true,false],false],[2,"gamepadMappings",tx("게임패드 버튼 매핑"),[],false]]
             property var groups:[tx("영상"),tx("오디오"),tx("입력 장치"),tx("네트워크"),tx("작업 공간")]
             function value(row){return row[4]?(local?pane(chosen).overrides:doc.defaults)?.[row[1]]:doc[row[1]]}
             function labelFor(row,v){if(row[1]==="touchTrackpad"&&v!==null&&v!==undefined)return v===true?tx("터치패드 모드"):tx("멀티터치 직접 전달");return label(v)}
@@ -2629,6 +2666,7 @@ Rectangle {
             width:Math.max(480,Math.round(app.width*.6));height:Math.max(320,Math.round(app.height*.6))
             title:name(pid)+"  ·  Moonlight"
             Item{id:dwBody;anchors.fill:parent
+                layer.enabled:hdrOf(dw).linear;layer.format:ShaderEffectSource.RGBA16F;layer.effect:HdrOutput{target:dw}
                 Video{anchors.fill:parent;pid:dw.pid;enabled:true}
                 MouseArea{
                     anchors.fill:parent;z:3;acceptedButtons:Qt.LeftButton

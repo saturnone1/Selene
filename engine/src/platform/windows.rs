@@ -113,6 +113,10 @@ pub fn notify_window(window: usize) -> bool {
     unsafe { PostMessageW(window as _, WM_APP + 182, 0, 0) != 0 }
 }
 
+pub fn display_hdr(window: usize) -> Option<super::Display> {
+    crate::hdr_output::display_of(window)
+}
+
 /// Whether Windows client-area animations are enabled.
 pub fn animations_enabled() -> bool {
     use windows_sys::Win32::UI::WindowsAndMessaging::{

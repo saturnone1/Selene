@@ -1,8 +1,10 @@
-//! HDR10 output layer: display capability, output plan, DXGI metadata and a device probe.
+// SPDX-License-Identifier: GPL-3.0-only
+// Copyright (C) 2026 saturnone1 and contributors. Modifications to moonlight-stream/moonlight-qt (GPL-3.0).
+//! HDR display state, plus the output plan, DXGI metadata and device probe of a stand-alone HDR10
+//! swap chain.
 //!
-//! Nothing here is wired to the pane painter. Panes still draw through GDI `StretchDIBits`, which
-//! cannot present PQ. `plan` and `probe` establish what a DXGI flip-model swap chain would need
-//! and are the preconditions for the per-pane presenter described in `evidence/hdr-output-122-ko.md`.
+//! `display_of` drives the workspace window: Qt Quick owns its swap chain, and `ui/hdr.py` switches
+//! that to scRGB. `plan` and `probe` describe a separate HDR10 swap chain and are diagnostics only.
 use crate::hdr::Metadata;
 
 /// One monitor as reported by DXGI `IDXGIOutput6::GetDesc1`.
@@ -120,7 +122,7 @@ pub struct ProbeReport {
     pub error: Option<String>,
 }
 
-pub use imp::{displays, probe};
+pub use imp::{display_of, displays, probe};
 
 mod imp {
     use super::*;
@@ -162,6 +164,77 @@ mod imp {
             }
         }
         Ok(found)
+    }
+
+    /// The monitor that shows `window`. A new factory each time, because an old one keeps
+    /// reporting the state from before HDR was switched.
+    pub fn display_of(window: usize) -> Option<crate::platform::Display> {
+        use windows_sys::Win32::Graphics::Gdi::{MONITOR_DEFAULTTONEAREST, MonitorFromWindow};
+        let monitor = unsafe { MonitorFromWindow(window as _, MONITOR_DEFAULTTONEAREST) } as isize;
+        let factory: IDXGIFactory1 = unsafe { CreateDXGIFactory1().ok()? };
+        let mut a = 0;
+        while let Ok(adapter) = unsafe { factory.EnumAdapters1(a) } {
+            a += 1;
+            let mut o = 0;
+            while let Ok(output) = unsafe { adapter.EnumOutputs(o) } {
+                o += 1;
+                let mut d = DXGI_OUTPUT_DESC1::default();
+                let Ok(output) = output.cast::<IDXGIOutput6>() else { continue };
+                if unsafe { output.GetDesc1(&mut d) }.is_ok() && d.Monitor.0 as isize == monitor {
+                    return Some(crate::platform::Display {
+                        hdr: d.ColorSpace == PQ,
+                        white: sdr_white(&d.DeviceName).unwrap_or(80.0),
+                        peak: d.MaxLuminance,
+                    });
+                }
+            }
+        }
+        None
+    }
+
+    /// The "SDR content brightness" the user set for the monitor with this GDI name, in nits.
+    fn sdr_white(device: &[u16; 32]) -> Option<f32> {
+        use windows_sys::Win32::Devices::Display::*;
+        let (mut paths, mut modes) = (0, 0);
+        let active = QDC_ONLY_ACTIVE_PATHS;
+        if unsafe { GetDisplayConfigBufferSizes(active, &mut paths, &mut modes) } != 0 {
+            return None;
+        }
+        let mut path = vec![DISPLAYCONFIG_PATH_INFO::default(); paths as usize];
+        let mut mode = vec![DISPLAYCONFIG_MODE_INFO::default(); modes as usize];
+        let status = unsafe {
+            QueryDisplayConfig(
+                active,
+                &mut paths,
+                path.as_mut_ptr(),
+                &mut modes,
+                mode.as_mut_ptr(),
+                std::ptr::null_mut(),
+            )
+        };
+        if status != 0 {
+            return None;
+        }
+        path.iter().take(paths as usize).find_map(|p| {
+            let mut name = DISPLAYCONFIG_SOURCE_DEVICE_NAME::default();
+            name.header.r#type = DISPLAYCONFIG_DEVICE_INFO_GET_SOURCE_NAME;
+            name.header.size = std::mem::size_of_val(&name) as u32;
+            name.header.adapterId = p.sourceInfo.adapterId;
+            name.header.id = p.sourceInfo.id;
+            if unsafe { DisplayConfigGetDeviceInfo(&mut name.header) } != 0
+                || name.viewGdiDeviceName != *device
+            {
+                return None;
+            }
+            let mut level = DISPLAYCONFIG_SDR_WHITE_LEVEL::default();
+            level.header.r#type = DISPLAYCONFIG_DEVICE_INFO_GET_SDR_WHITE_LEVEL;
+            level.header.size = std::mem::size_of_val(&level) as u32;
+            level.header.adapterId = p.targetInfo.adapterId;
+            level.header.id = p.targetInfo.id;
+            // 1000 stands for the 80 nits of scRGB 1.0.
+            (unsafe { DisplayConfigGetDeviceInfo(&mut level.header) } == 0 && level.SDRWhiteLevel > 0)
+                .then(|| level.SDRWhiteLevel as f32 * 0.08)
+        })
     }
 
     struct Hidden(isize);
@@ -345,6 +418,17 @@ mod tests {
             Hdr10Metadata::from_host(None),
             Hdr10Metadata::bt2020_default()
         );
+    }
+
+    #[test]
+    fn window_display_agrees_with_the_output_list() {
+        let desktop = unsafe { windows_sys::Win32::UI::WindowsAndMessaging::GetDesktopWindow() };
+        // A build machine may have no monitor at all.
+        if let Some(d) = display_of(desktop as usize) {
+            eprintln!("{d:?}");
+            assert!(displays().unwrap().iter().any(|o| o.active == d.hdr && o.max_nits == d.peak));
+            assert!((40.0..=1000.0).contains(&d.white));
+        }
     }
 
     #[test]

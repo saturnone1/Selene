@@ -10,6 +10,9 @@ Flickable {
     boundsBehavior:Flickable.StopAtBounds
     interactive:zoom>1 && !workspace.active
     clip:true
+    layer.enabled:workspace.hdrOf(viewport.Window.window).linear
+    layer.format:ShaderEffectSource.RGBA16F
+    layer.effect:workspace.sceneOutput
     ScrollBar.vertical:ScrollBar{policy:viewport.contentHeight>viewport.height?ScrollBar.AlwaysOn:ScrollBar.AlwaysOff}
     ScrollBar.horizontal:ScrollBar{policy:viewport.contentWidth>viewport.width?ScrollBar.AlwaysOn:ScrollBar.AlwaysOff}
     Main {
