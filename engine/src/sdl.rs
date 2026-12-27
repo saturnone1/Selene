@@ -1,0 +1,107 @@
+// SPDX-License-Identifier: GPL-3.0-only
+// Copyright (C) 2026 saturnone1 and contributors. Modifications to moonlight-stream/moonlight-qt (GPL-3.0).
+//! The few SDL3 gamepad calls Selene uses, loaded at run time from the SDL3.dll beside the engine.
+#![allow(non_snake_case)]
+use std::ffi::{c_char, c_int, c_void};
+use windows_sys::Win32::{
+    Foundation::HMODULE,
+    System::LibraryLoader::{
+        GetModuleFileNameW, GetModuleHandleExW, GetProcAddress, LoadLibraryExW,
+    },
+};
+
+/// `SDL_GamepadBinding`: what a button or axis of the standard pad is read from.
+#[repr(C)]
+pub struct Binding {
+    pub input_type: c_int,
+    pub input: [c_int; 3],
+    pub output_type: c_int,
+    pub output: [c_int; 3],
+}
+pub enum Gamepad {}
+
+macro_rules! api {
+    ($($name:ident($($arg:ty),*) $(-> $ret:ty)?;)*) => {
+        pub struct Api { $(pub $name: unsafe extern "C" fn($($arg),*) $(-> $ret)?,)* }
+        impl Api {
+            unsafe fn bind(library: HMODULE) -> Option<Self> {
+                Some(Self { $($name: unsafe {
+                    std::mem::transmute::<unsafe extern "system" fn() -> isize, unsafe extern "C" fn($($arg),*) $(-> $ret)?>(
+                        GetProcAddress(library, concat!(stringify!($name), "\0").as_ptr())?)
+                },)* })
+            }
+        }
+    };
+}
+api! {
+    SDL_GetVersion() -> c_int;
+    SDL_SetHint(*const c_char, *const c_char) -> bool;
+    SDL_InitSubSystem(u32) -> bool;
+    SDL_Quit();
+    SDL_free(*mut c_void);
+    SDL_FlushEvents(u32, u32);
+    SDL_IOFromConstMem(*const c_void, usize) -> *mut c_void;
+    SDL_AddGamepadMappingsFromIO(*mut c_void, bool) -> c_int;
+    SDL_UpdateGamepads();
+    SDL_SetGamepadEventsEnabled(bool);
+    SDL_SetJoystickEventsEnabled(bool);
+    SDL_GetGamepads(*mut c_int) -> *mut u32;
+    SDL_GetGamepadNameForID(u32) -> *const c_char;
+    SDL_GetGamepadTypeForID(u32) -> c_int;
+    SDL_OpenGamepad(u32) -> *mut Gamepad;
+    SDL_CloseGamepad(*mut Gamepad);
+    SDL_SetGamepadPlayerIndex(*mut Gamepad, c_int) -> bool;
+    SDL_GamepadConnected(*mut Gamepad) -> bool;
+    SDL_GetGamepadProperties(*mut Gamepad) -> u32;
+    SDL_GetBooleanProperty(u32, *const c_char, bool) -> bool;
+    SDL_GetGamepadBindings(*mut Gamepad, *mut c_int) -> *mut *mut Binding;
+    SDL_GamepadHasButton(*mut Gamepad, c_int) -> bool;
+    SDL_GetGamepadButton(*mut Gamepad, c_int) -> bool;
+    SDL_GetGamepadAxis(*mut Gamepad, c_int) -> i16;
+    SDL_GetNumGamepadTouchpads(*mut Gamepad) -> c_int;
+    SDL_GetNumGamepadTouchpadFingers(*mut Gamepad, c_int) -> c_int;
+    SDL_GetGamepadTouchpadFinger(*mut Gamepad, c_int, c_int, *mut bool, *mut f32, *mut f32, *mut f32) -> bool;
+    SDL_GamepadHasSensor(*mut Gamepad, c_int) -> bool;
+    SDL_SetGamepadSensorEnabled(*mut Gamepad, c_int, bool) -> bool;
+    SDL_GamepadSensorEnabled(*mut Gamepad, c_int) -> bool;
+    SDL_GetGamepadSensorData(*mut Gamepad, c_int, *mut f32, c_int) -> bool;
+    SDL_GetGamepadPowerInfo(*mut Gamepad, *mut c_int) -> c_int;
+    SDL_RumbleGamepad(*mut Gamepad, u16, u16, u32) -> bool;
+    SDL_RumbleGamepadTriggers(*mut Gamepad, u16, u16, u32) -> bool;
+    SDL_SetGamepadLED(*mut Gamepad, u8, u8, u8) -> bool;
+    SDL_SendGamepadEffect(*mut Gamepad, *const c_void, c_int) -> bool;
+}
+impl Api {
+    /// Only an absolute path is ever loaded: `MOONLIGHT_SDL`, or SDL3.dll in the folder of this module.
+    pub fn load() -> Option<Self> {
+        let path = match std::env::var_os("MOONLIGHT_SDL") {
+            Some(path) => path.into(),
+            None => module_path()?.with_file_name("SDL3.dll"),
+        };
+        if !path.is_absolute() {
+            return None;
+        }
+        use std::os::windows::ffi::OsStrExt;
+        let wide: Vec<u16> = path.as_os_str().encode_wide().chain([0]).collect();
+        // LOAD_LIBRARY_SEARCH_SYSTEM32: its own imports come from Windows only.
+        let library = unsafe { LoadLibraryExW(wide.as_ptr(), std::ptr::null_mut(), 0x800) };
+        if library.is_null() {
+            return None;
+        }
+        let api = unsafe { Self::bind(library) }?;
+        (unsafe { (api.SDL_GetVersion)() } >= 3_002_000).then_some(api)
+    }
+}
+fn module_path() -> Option<std::path::PathBuf> {
+    use std::os::windows::ffi::OsStringExt;
+    let mut module: HMODULE = std::ptr::null_mut();
+    let mut name = [0u16; 1024];
+    let n = unsafe {
+        // FROM_ADDRESS | UNCHANGED_REFCOUNT
+        if GetModuleHandleExW(6, module_path as *const u16, &mut module) == 0 {
+            return None;
+        }
+        GetModuleFileNameW(module, name.as_mut_ptr(), name.len() as u32) as usize
+    };
+    (n > 0 && n < name.len()).then(|| std::ffi::OsString::from_wide(&name[..n]).into())
+}

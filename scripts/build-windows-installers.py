@@ -113,7 +113,7 @@ def validate_payload(product, payload):
     validator = runtime_validator()
     if product == 'Moonlight':
         ffmpeg.verify(payload)
-        for name in ('Selene.exe', 'moon151.dll', 'moon151-cli.exe', 'Main.qml', 'Shell.qml', 'Web.qml',
+        for name in ('Selene.exe', 'moon151.dll', 'moon151-cli.exe', 'SDL3.dll', 'Main.qml', 'Shell.qml', 'Web.qml',
                      '_internal/PySide6/QtQuick.pyd', '_internal/PySide6/QtWebEngineProcess.exe',
                      '_internal/PySide6/plugins/platforms/qwindows.dll'):
             if not (payload / name).is_file() or not (payload / name).stat().st_size:
@@ -155,7 +155,7 @@ def stage_workspace(source, target):
     for name in ('_internal', 'assets'):
         copytree(source / name, target / name)
     for name in ('Selene.exe', 'moon151.dll', 'moon151-cli.exe', 'build-id.txt',
-                 'libcrypto-3-x64.dll', 'libssl-3-x64.dll', 'libopus-0.dll',
+                 'libcrypto-3-x64.dll', 'libssl-3-x64.dll', 'libopus-0.dll', 'SDL3.dll',
                  'Main.qml', 'Shell.qml', 'Web.qml', 'Default.cmd', 'Direct.cmd', 'Moonlight.cmd'):
         shutil.copy2(source / name, target / name)
     for file in source.glob('LICENSE-*.txt'):

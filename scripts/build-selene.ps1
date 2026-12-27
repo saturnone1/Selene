@@ -28,7 +28,7 @@ $runtime = "$tools/runtime-$([guid]::NewGuid())"
 New-Item -ItemType Directory $runtime | Out-Null
 Copy-Item engine/bin/LICENSE-*.txt $runtime
 $lib = "$tools/deps/lib/x64"
-foreach ($file in 'avcodec-63.dll','avformat-63.dll','avutil-61.dll','swscale-10.dll','dav1d.dll','libssl-3-x64.dll','libcrypto-3-x64.dll') {
+foreach ($file in 'avcodec-63.dll','avformat-63.dll','avutil-61.dll','swscale-10.dll','dav1d.dll','libssl-3-x64.dll','libcrypto-3-x64.dll','SDL3.dll') {
     Copy-Item "$lib/$file" $runtime
 }
 Copy-Item "$lib/opus.dll" "$runtime/libopus-0.dll"

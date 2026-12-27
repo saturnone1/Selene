@@ -18,6 +18,7 @@ pub enum Input {
     Relative(i16, i16),
     Wheel(i16, bool),
     Gamepad(u8, u16, crate::gamepad::State),
+    Extra(u8, crate::gamepad::Extra),
     Release,
 }
 pub(crate) struct Control {
@@ -29,7 +30,10 @@ pub(crate) struct Control {
     buttons: BTreeSet<u8>,
     ping: Instant,
     hdr: Option<crate::hdr::Mode>,
+    feedback: Vec<(u16, crate::gamepad::Feedback)>,
 }
+/// 16 general channels, then one per controller for its buttons and one for its sensors.
+const CONTROLLER_CHANNELS: usize = 48;
 impl Control {
     pub fn open(address: SocketAddr, data: u32, key: [u8; 16], controllers: bool) -> Result<Self> {
         let sock = UdpSocket::bind(if address.is_ipv4() {
@@ -41,12 +45,12 @@ impl Control {
             sock,
             HostSettings {
                 peer_limit: 1,
-                channel_limit: if controllers { 20 } else { 16 },
+                channel_limit: if controllers { CONTROLLER_CHANNELS } else { 16 },
                 ..Default::default()
             },
         )?;
         let peer = host
-            .connect(address, if controllers { 20 } else { 16 }, data)?
+            .connect(address, if controllers { CONTROLLER_CHANNELS } else { 16 }, data)?
             .id();
         let deadline = Instant::now() + Duration::from_secs(4);
         loop {
@@ -67,12 +71,17 @@ impl Control {
             buttons: Default::default(),
             ping: Instant::now(),
             hdr: None,
+            feedback: vec![],
         };
         control.send(0, 0x0302, &[0, 0])?;
         control.send(0, 0x0307, &[0])?;
         Ok(control)
     }
     fn send(&mut self, channel: u8, ty: u16, payload: &[u8]) -> Result<()> {
+        self.post(channel, ty, payload, true)
+    }
+    /// An unreliable message may be lost, but it never delays the ones after it.
+    fn post(&mut self, channel: u8, ty: u16, payload: &[u8], reliable: bool) -> Result<()> {
         let seq = self.sequence;
         self.sequence = self
             .sequence
@@ -112,13 +121,17 @@ impl Control {
         };
         self.host
             .peer_mut(self.peer)
-            .send(channel, &Packet::reliable(data))?;
+            .send(channel, &if reliable { Packet::reliable(data) } else { Packet::unreliable(data) })?;
         self.host.flush();
         Ok(())
     }
     /// Latest HDR mode announced by the host since the previous call.
     pub fn take_hdr(&mut self) -> Option<crate::hdr::Mode> {
         self.hdr.take()
+    }
+    /// Rumble and other pad requests of the host since the previous call.
+    pub fn take_feedback(&mut self) -> Vec<(u16, crate::gamepad::Feedback)> {
+        std::mem::take(&mut self.feedback)
     }
     pub fn request_idr(&mut self) -> Result<()> {
         self.send(0, 0x0302, &[0, 0])
@@ -128,10 +141,16 @@ impl Control {
             match event {
                 Event::Disconnect { .. } => return Err("control disconnected".into()),
                 Event::Receive { packet, .. } => {
-                    if let Some((crate::hdr::CONTROL_HDR_MODE, body)) =
-                        decrypt_host_packet(&self.key, packet.data())
-                    {
-                        self.hdr = crate::hdr::parse_mode(&body).or(self.hdr);
+                    match decrypt_host_packet(&self.key, packet.data()) {
+                        Some((crate::hdr::CONTROL_HDR_MODE, body)) => {
+                            self.hdr = crate::hdr::parse_mode(&body).or(self.hdr);
+                        }
+                        Some((ty, body)) => {
+                            if let Some((slot, feedback)) = crate::gamepad::Feedback::parse(ty, &body) {
+                                crate::gamepad::store(&mut self.feedback, slot, feedback);
+                            }
+                        }
+                        None => {}
                     }
                 }
                 _ => {}
@@ -144,6 +163,7 @@ impl Control {
         Ok(())
     }
     pub fn event(&mut self, event: Input) -> Result<()> {
+        let mut reliable = true;
         let (magic, channel, body): (u32, u8, Vec<u8>) = match event {
             Input::Key(k, down) => {
                 let changed = if down {
@@ -196,6 +216,11 @@ impl Control {
                     .collect(),
             ),
             Input::Gamepad(slot, mask, state) => (12, 16 + slot, state.wire(slot, mask)),
+            Input::Extra(slot, extra) => {
+                let (magic, channel, body, keep) = extra.wire(slot);
+                reliable = keep;
+                (magic, channel, body)
+            }
             Input::Release => {
                 for k in self.keys.clone() {
                     self.event(Input::Key(k, false))?
@@ -212,7 +237,7 @@ impl Control {
             &body,
         ]
         .concat();
-        self.send(channel, 0x0206, &payload)
+        self.post(channel, 0x0206, &payload, reliable)
     }
 }
 /// Decrypt one host-to-client encrypted control packet into its message type and payload.
@@ -262,6 +287,131 @@ mod hdr_control_tests {
         *packet.last_mut().unwrap() ^= 1;
         assert!(decrypt_host_packet(&key, &packet).is_none());
         assert!(decrypt_host_packet(&key, &[1, 0, 0]).is_none());
+    }
+    fn decrypt_client_packet(key: &[u8; 16], data: &[u8]) -> Option<(u16, Vec<u8>)> {
+        if data.len() < 24 || u16::from_le_bytes([data[0], data[1]]) != 1 {
+            return None;
+        }
+        let seq: [u8; 4] = data[4..8].try_into().ok()?;
+        let mut iv = [0; 12];
+        iv[..4].copy_from_slice(&seq);
+        iv[10..].copy_from_slice(b"CC");
+        let plain = openssl::symm::decrypt_aead(
+            Cipher::aes_128_gcm(),
+            key,
+            Some(&iv),
+            b"",
+            &data[24..],
+            &data[8..24],
+        )
+        .ok()?;
+        let ty = u16::from_le_bytes([*plain.first()?, *plain.get(1)?]);
+        let len = usize::from(u16::from_le_bytes([*plain.get(2)?, *plain.get(3)?]));
+        Some((ty, plain.get(4..4 + len)?.to_vec()))
+    }
+    #[test]
+    fn enet_control_round_trips_controller_input_and_host_feedback() {
+        let key = [0x42u8; 16];
+        let server_sock = UdpSocket::bind("127.0.0.1:0").unwrap();
+        let addr = server_sock.local_addr().unwrap();
+        let mut server = Host::new(
+            server_sock,
+            HostSettings {
+                peer_limit: 1,
+                channel_limit: CONTROLLER_CHANNELS,
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        let server_thread = std::thread::spawn(move || {
+            let mut peer_id = None;
+            let mut got_magics = Vec::new();
+            let mut sent_feedback = false;
+            let deadline = Instant::now() + Duration::from_secs(5);
+            while Instant::now() < deadline && got_magics.len() < 4 {
+                if let Ok(Some(ev)) = server.service() {
+                    match ev {
+                        Event::Connect { peer, .. } => peer_id = Some(peer.id()),
+                        Event::Receive { packet, .. } => {
+                            if let Some((0x0206, body)) = decrypt_client_packet(&key, packet.data())
+                                && body.len() >= 8
+                            {
+                                let magic = u32::from_le_bytes(body[4..8].try_into().unwrap());
+                                got_magics.push(magic);
+                                if !sent_feedback && let Some(pid) = peer_id {
+                                    let rumble = host_packet(
+                                        &key,
+                                        1,
+                                        0x010b,
+                                        &[0, 0, 0, 0, 0, 0, 0x10, 0x20, 0x30, 0x40],
+                                    );
+                                    let trig = host_packet(
+                                        &key,
+                                        2,
+                                        0x5500,
+                                        &[0, 0, 0x05, 0x06, 0x07, 0x08],
+                                    );
+                                    let led = host_packet(&key, 3, 0x5502, &[0, 0, 9, 8, 7]);
+                                    for pkt in [rumble, trig, led] {
+                                        server.peer_mut(pid).send(0, &Packet::reliable(pkt)).unwrap();
+                                    }
+                                    server.flush();
+                                    sent_feedback = true;
+                                }
+                            }
+                        }
+                        _ => {}
+                    }
+                }
+                std::thread::sleep(Duration::from_millis(2));
+            }
+            got_magics
+        });
+
+        let mut control = Control::open(addr, 7, key, true).unwrap();
+        control
+            .event(Input::Extra(
+                0,
+                crate::gamepad::Extra::Arrival(crate::gamepad::Info {
+                    kind: crate::gamepad::PLAYSTATION,
+                    capabilities: crate::gamepad::RUMBLE | crate::gamepad::RGB_LED,
+                    buttons: 0xf3ff,
+                }),
+            ))
+            .unwrap();
+        control
+            .event(Input::Gamepad(
+                0,
+                1,
+                crate::gamepad::State { buttons: 0x1000, triggers: [0, 255], sticks: [10, 20, 0, 0] },
+            ))
+            .unwrap();
+        control
+            .event(Input::Extra(
+                0,
+                crate::gamepad::Extra::Motion { kind: 2, value: [1.0, 2.0, 3.0] },
+            ))
+            .unwrap();
+        control
+            .event(Input::Extra(
+                0,
+                crate::gamepad::Extra::Battery { state: 3, percent: 88 },
+            ))
+            .unwrap();
+
+        let mut feedback = Vec::new();
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while feedback.len() < 3 && Instant::now() < deadline {
+            control.tick().unwrap();
+            feedback.extend(control.take_feedback());
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        assert!(feedback.contains(&(0, crate::gamepad::Feedback::Rumble(0x2010, 0x4030))));
+        assert!(feedback.contains(&(0, crate::gamepad::Feedback::Triggers(0x0605, 0x0807))));
+        assert!(feedback.contains(&(0, crate::gamepad::Feedback::Led([9, 8, 7]))));
+
+        let magics = server_thread.join().unwrap();
+        assert_eq!(magics, vec![0x55000004, 12, 0x55000006, 0x55000007]);
     }
 }
 impl Drop for Control {

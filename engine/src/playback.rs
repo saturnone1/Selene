@@ -133,6 +133,10 @@ pub struct Surface {
     /// The host answered that it has no automatic clipboard exchange.
     pub clipboard_unsupported: AtomicBool,
     pub input: Mutex<VecDeque<crate::input::Input>>,
+    /// Pad requests of this host, read only while its pane has the pads.
+    pub feedback: Mutex<Vec<(u16, crate::gamepad::Feedback)>>,
+    /// `x-ss-general.featureFlags` of the host.
+    pub host_features: std::sync::atomic::AtomicU32,
     pub picture: Mutex<Option<Arc<Vec<u8>>>>,
     pub status: Mutex<String>,
     pub(crate) cancel: crate::control::Cancellation,
