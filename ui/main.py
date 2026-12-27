@@ -3,6 +3,7 @@ import plain_clipboard
 from workspace import SessionLog
 import tempfile
 import time
+import cli
 import hostos
 from hdr import HdrWindows
 try:
@@ -256,14 +257,10 @@ class Bridge(QObject):
             if result.get("ok"):
                 self.timer.start(100)
                 if getattr(self.args, "stream", None):
-                    _, host, title = self.args.stream
-                    resolved = self.call(dict(op="resolve", address=host))
-                    if not resolved.get("ok"):
-                        self.completed.emit("init", json.dumps(resolved))
-                        return
-                    doc = result["doc"]
+                    address, title = self.args.stream
+                    doc = dict(result["doc"], **self.args.stream_doc)
                     pane = doc["panes"][0]
-                    pane.update(host=resolved["address"], app=title)
+                    pane.update(host=address, app=title)
                     result = self.call(dict(op="apply", doc=doc))
                     if result.get("ok"):
                         self.completed.emit("init", json.dumps(result))
@@ -272,8 +269,19 @@ class Bridge(QObject):
                             self.failed.emit(resp["error"])
                         self.poll()
                         return
+                if self.args.layout:
+                    loaded = self.call(dict(op="preset", id=result["doc"].get("activePane") or result["doc"]["panes"][0]["id"],
+                                            presetId=self.args.layout))
+                    if loaded.get("ok"):
+                        loaded = self.call(dict(op="save", doc=loaded["doc"]))
+                    if loaded.get("ok"):
+                        result = dict(ok=True, doc=loaded.get("doc", result["doc"]))
+                    else:
+                        self.args.message = loaded["error"]
                 self.poll()
             self.completed.emit("init", json.dumps(result))
+            if self.args.message:
+                self.failed.emit(self.args.message)
         except Exception as exc:
             self.completed.emit("init",json.dumps({"ok":False,"error":str(exc)}))
 
@@ -775,7 +783,10 @@ class PrivatePointerTrace:
 
 
 def run():
-    parser = argparse.ArgumentParser()
+    # Before argparse, which prints its own messages. A plain start stays silent.
+    readable = hostos.console() if len(sys.argv) > 1 else True
+    parser = argparse.ArgumentParser(prog="Selene", allow_abbrev=False, formatter_class=argparse.RawDescriptionHelpFormatter,
+                                     epilog=cli.parser().format_help())
     parser.add_argument("--profile", default=str(hostos.data_dir() / "Moonlight151/workspace.json"))
     parser.add_argument("--identity-dir")
     parser.add_argument("--web-profile",action="store_true")
@@ -784,18 +795,26 @@ def run():
     parser.add_argument("--connect-visible",action="store_true")
     parser.add_argument("--import", dest="source")
     parser.add_argument("--qt-hosts")
-    parser.add_argument("stream", nargs="*")
+    parser.add_argument("command", nargs=argparse.REMAINDER, help="see below")
     args = parser.parse_args()
-    if args.web_profile and (args.mode != "default" or args.source or args.stream
+    args.stream = args.stream_doc = args.layout = args.message = None
+    if args.web_profile and (args.mode != "default" or args.source or args.command
                              or not Path(args.profile + ".web-v2.json").is_file()):
         parser.error("--web-profile requires Default and an existing v2 sibling without import or stream")
     if args.qt_hosts and not args.source:
         parser.error("--qt-hosts requires --import")
-    if args.stream and args.source:
-        parser.error("stream and --import cannot share a profile")
+    if args.command and args.source:
+        parser.error("a command and --import cannot share a profile")
+    if args.command:
+        profile = Path(args.profile).resolve()
+        code, plan, error = cli.run(args.command, lambda: cli.Engine(
+            bin_dir, profile, Path(args.identity_dir or profile.parent / "identity").resolve(), args.mode))
+        if code is not None and (readable or not (plan or {}).get("window")):
+            return code
+        plan = plan or {}
+        args.stream, args.stream_doc, args.layout, args.message = plan.get("stream"), plan.get("doc"), plan.get("layout"), error
+        args.connect_visible = args.connect_visible or plan.get("connect", False)
     if args.stream:
-        if len(args.stream) != 3 or args.stream[0] != "stream":
-            parser.error("Expected stream HOST APP")
         temporary = tempfile.TemporaryDirectory(prefix="Moonlight151-")
         if not args.identity_dir:
             args.identity_dir = str(Path(args.profile).resolve().parent / "identity")
