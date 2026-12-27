@@ -20,12 +20,7 @@ use std::{
     path::Path,
     time::Duration,
 };
-use windows_sys::Win32::{
-    Foundation::LocalFree,
-    Security::Cryptography::{
-        CRYPT_INTEGER_BLOB, CRYPTPROTECT_UI_FORBIDDEN, CryptProtectData, CryptUnprotectData,
-    },
-};
+use crate::platform::{IDENTITY_FILE, protect};
 type Result<T> = std::result::Result<T, Box<dyn Error>>;
 #[derive(Clone)]
 struct Identity {
@@ -38,42 +33,6 @@ fn random() -> Result<[u8; 16]> {
     let mut bytes = [0; 16];
     rand_bytes(&mut bytes)?;
     Ok(bytes)
-}
-fn protect(data: &[u8], encrypt: bool) -> Result<Vec<u8>> {
-    let input = CRYPT_INTEGER_BLOB {
-        cbData: data.len().try_into()?,
-        pbData: data.as_ptr().cast_mut(),
-    };
-    let mut out = CRYPT_INTEGER_BLOB::default();
-    unsafe {
-        let ok = if encrypt {
-            CryptProtectData(
-                &input,
-                std::ptr::null(),
-                std::ptr::null(),
-                std::ptr::null(),
-                std::ptr::null(),
-                CRYPTPROTECT_UI_FORBIDDEN,
-                &mut out,
-            )
-        } else {
-            CryptUnprotectData(
-                &input,
-                std::ptr::null_mut(),
-                std::ptr::null(),
-                std::ptr::null(),
-                std::ptr::null(),
-                CRYPTPROTECT_UI_FORBIDDEN,
-                &mut out,
-            )
-        };
-        if ok == 0 {
-            return Err(io::Error::last_os_error().into());
-        }
-        let bytes = std::slice::from_raw_parts(out.pbData, out.cbData as usize).to_vec();
-        LocalFree(out.pbData.cast());
-        Ok(bytes)
-    }
 }
 pub fn fresh_pin() -> Result<String> {
     loop {
@@ -92,7 +51,7 @@ fn publish(path: &Path, data: &[u8]) -> Result<()> {
 }
 impl Identity {
     fn load(dir: &Path, create: bool) -> Result<Self> {
-        let path = dir.join("identity.dpapi");
+        let path = dir.join(IDENTITY_FILE);
         if create && !path.try_exists()? {
             fs::create_dir_all(dir)?;
             let key = PKey::from_rsa(Rsa::generate(2048)?)?;

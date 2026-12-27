@@ -1,17 +1,19 @@
+// SPDX-License-Identifier: GPL-3.0-only
+// Copyright (C) 2026 saturnone1 and contributors. Modifications to moonlight-stream/moonlight-qt (GPL-3.0).
+#[cfg(windows)]
 #[path = "../src/qt_registration.rs"]
 mod raw_mouse;
-#[path = "../src/qt_mouse.rs"]
+// Relative pointer and system key capture for the foreground Qt window.
+#[cfg_attr(windows, path = "../src/qt_mouse.rs")]
+#[cfg_attr(unix, path = "../src/platform/pointer.rs")]
 mod qt_mouse;
 #[path = "../src/presence.rs"]
 mod presence;
-#[path = "../src/qt_system_keys.rs"]
+#[cfg_attr(windows, path = "../src/qt_system_keys.rs")]
+#[cfg_attr(unix, path = "../src/platform/system_keys.rs")]
 mod qt_system_keys;
 #[path = "../src/transfer.rs"]
 mod transfer;
-#[link(name = "kernel32")]
-unsafe extern "system" {
-    fn SetThreadExecutionState(flags: u32) -> u32;
-}
 use moonlight_workspace::{self as ml, control, input::Input, playback::Player};
 use serde_json::{Value as V, json};
 use std::sync::Arc;
@@ -59,7 +61,7 @@ struct Session {
 }
 #[derive(Default)]
 struct Engine {
-    awake: bool,
+    awake: ml::platform::KeepAwake,
     mouse: Option<qt_mouse::Capture>,
     probe: Option<ml::playback::HardwareProbe>,
     probe_state: V,
@@ -70,7 +72,7 @@ struct Engine {
     last_release: V,
     transfer: Option<transfer::Job>,
     transfer_state: V,
-    text: Option<String>,
+    inbox: BTreeMap<String, String>,
     profile: PathBuf,
     identity: PathBuf,
     doc: V,
@@ -314,19 +316,21 @@ impl Engine {
         if let Some(job) = &self.transfer {
             while let Ok(update) = job.rx.try_recv() {
                 match update {
-                    transfer::Update::Progress(msg) => self.transfer_state["message"] = json!(msg),
+                    transfer::Update::Progress(done,total) => {
+                        self.transfer_state["bytesDone"] = json!(done);
+                        self.transfer_state["bytesTotal"] = json!(total);
+                        self.transfer_state["message"] = json!(format!("{done} / {total} bytes"));
+                    }
                     transfer::Update::Text(sequence, text) => {
                         if sequence == 0 && !job.canceled() && !job.surface.disconnected() {
-                            self.text = Some(text)
+                            self.inbox.insert(self.transfer_state["jobId"].as_str().unwrap().to_owned(), text);
                         }
                     }
-                    transfer::Update::Done(msg) => {
-                        self.transfer_state["status"] =
-                            json!(if msg.starts_with("Transfer stopped:") {
-                                "failed"
-                            } else {
-                                "done"
-                            });
+                    transfer::Update::Verified(hash) => self.transfer_state["verified"] = json!(hash),
+                    transfer::Update::Retained => self.transfer_state["sourceRetained"] = json!(true),
+                    transfer::Update::Unconfirmed => self.transfer_state["unconfirmed"] = json!(true),
+                    transfer::Update::Done(status, msg) => {
+                        self.transfer_state["status"] = json!(status);
                         self.transfer_state["message"] = json!(msg);
                         self.transfer = None;
                         break;
@@ -370,12 +374,7 @@ impl Engine {
             .sessions
             .values()
             .any(|s| s.p.surface.settings.keep_awake && s.p.surface.interactive());
-        if awake != self.awake {
-            self.awake =
-                unsafe { SetThreadExecutionState(if awake { 0x80000003 } else { 0x80000000 }) }
-                    != 0
-                    && awake;
-        }
+        self.awake.set(awake);
         let now = Instant::now();
         let delay = Duration::from_secs(
             self.doc["reconnectDelaySeconds"]
@@ -406,7 +405,7 @@ impl Engine {
  }).collect();
         let releasing = self.releasing();
         Ok(
-            json!({"hardwareProbe":self.probe_state,"rawMouse":self.mouse.is_some(),"rawMouseEvents":self.mouse.as_ref().map_or(0, |m| m.count()),"systemCapture":self.system.is_some(),"backgroundController":self.background_controller,"transfer":self.transfer_state,"release":self.last_release,"releasing":releasing,"selected":self.selected,"active":self.active,"pair":self.pair,"sessions":sessions,"mode":self.mode,"clipboardFailures":self.clipboard.as_ref().map_or(0, |c| c.failures())}),
+            json!({"hardwareProbe":self.probe_state,"rawMouse":self.mouse.is_some(),"rawMouseEvents":self.mouse.as_ref().map_or(0, |m| m.count()),"systemCapture":self.system.is_some(),"backgroundController":self.background_controller,"transfer":self.transfer_state,"release":self.last_release,"releasing":releasing,"selected":self.selected,"active":self.active,"pair":self.pair,"sessions":sessions,"mode":self.mode,"keepAwake":awake,"clipboardFailures":self.clipboard.as_ref().map_or(0, |c| c.failures())}),
         )
     }
     fn event(&mut self, id: &str, r: &V) -> R<()> {
@@ -524,11 +523,7 @@ impl Engine {
 }
 impl Drop for Engine {
     fn drop(&mut self) {
-        if self.awake {
-            unsafe {
-                SetThreadExecutionState(0x80000000);
-            }
-        }
+        self.awake.set(false);
         self.release();
         for s in self.sessions.values() {
             s.p.stop()
@@ -693,9 +688,7 @@ fn dispatch(r: V) -> R<V> {
             }).collect();
             // Do not hold the engine mutex while waiting for the compositor.
             drop(g);
-            let n = flush_presented(&surfaces, || unsafe {
-                windows_sys::Win32::Graphics::Dwm::DwmFlush()
-            })?;
+            let n = flush_presented(&surfaces, ml::platform::flush_compositor)?;
             return Ok(json!({"flushed":n}));
         }
         "panels" => {
@@ -738,14 +731,26 @@ fn dispatch(r: V) -> R<V> {
                 .map_err(|x| x.to_string())?;
             return Ok(json!({"sent":true}));
         }
-        "cancelTransfer" => e.transfer.as_ref().ok_or("No transfer")?.cancel(),
-        "transferText" => return Ok(json!({"text":e.text.take().ok_or("No received text")?})),
+        "cancelTransfer" => {
+            if string(&r,"jobId")? != e.transfer_state["jobId"] {
+                return Err("Transfer changed".into());
+            }
+            e.transfer.as_ref().ok_or("No transfer")?.cancel()
+        }
+        "transferText" => {
+            let key = string(&r,"jobId")?;
+            return Ok(json!({"text":e.inbox.get(key).ok_or("No received text")?}));
+        }
+        "deleteTransferText" => {
+            e.inbox.remove(string(&r,"jobId")?);
+        }
         "transfer" => {
             use transfer::Operation::*;
-            if e.transfer.is_some() || id != e.selected || r["confirmed"] != true {
-                return Err("Confirm transfer to selected pane, one at a time".into());
+            let key = string(&r,"jobId")?;
+            if e.transfer.is_some() || e.inbox.contains_key(key) || r["confirmed"] != true {
+                return Err("Confirm a new transfer, one at a time".into());
             }
-            e.release();
+            // Sharing is independent of the keyboard, audio policy and selection.
             let s = e.sessions.get(id).ok_or("Missing session")?;
             if r["generation"] != s.p.generation || !s.p.surface.interactive() {
                 return Err("Session changed".into());
@@ -758,10 +763,17 @@ fn dispatch(r: V) -> R<V> {
                     .clone()
                     .ok_or("No authenticated transfer endpoint")?;
             let path = || string(&r, "path").map(PathBuf::from);
+            let remote_name = || {
+                r["remote"]
+                    .as_str()
+                    .filter(|name| !name.is_empty())
+                    .map(str::to_owned)
+            };
             let action = match string(&r, "action")? {
-                "send" => Send(path()?),
+                "send" => Send(path()?, remote_name()),
+                "forward" => Forward(path()?, string(&r,"remote")?.into(), string(&r,"verified")?.into()),
                 "receive" => Receive(path()?, string(&r, "remote")?.into()),
-                "moveTo" => MoveToHost(path()?),
+                "moveTo" => MoveToHost(path()?, remote_name()),
                 "moveFrom" => MoveFromHost(path()?, string(&r, "remote")?.into()),
                 "sendText" => {
                     let text = string(&r, "text")?;
@@ -773,7 +785,6 @@ fn dispatch(r: V) -> R<V> {
                 "receiveText" => ReceiveText(0),
                 _ => return Err("Unknown transfer".into()),
             };
-            e.text = None;
             let job = transfer::Job::start(
                 id.into(),
                 s.p.surface.clone(),
@@ -781,7 +792,7 @@ fn dispatch(r: V) -> R<V> {
                 action,
                 &s.p.address.to_string(),
             );
-            e.transfer_state = json!({"id":id,"status":"running","message":job.description,"generation":s.p.generation});
+            e.transfer_state = json!({"jobId":key,"id":id,"status":"running","message":job.description,"generation":s.p.generation});
             e.transfer = Some(job)
         }
         "apply" | "save" | "saveAs" | "edit" | "template" | "preset" | "restore" | "balance" | "swap"

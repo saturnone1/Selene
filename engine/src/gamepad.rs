@@ -1,10 +1,12 @@
-//! XInput polling is limited to the selected connected pane and its operator-selected focus policy.
+// SPDX-License-Identifier: GPL-3.0-only
+// Copyright (C) 2026 saturnone1 and contributors. Modifications to moonlight-stream/moonlight-qt (GPL-3.0).
+//! Controller polling is limited to the selected connected pane and its operator-selected focus policy.
 use crate::{input::Input, playback::Surface};
 use std::{
     sync::Arc,
     time::{Duration, Instant},
 };
-use windows_sys::Win32::UI::Input::XboxController::{XINPUT_STATE, XInputGetState};
+use crate::platform::read_gamepad as read;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct State {
@@ -34,18 +36,6 @@ impl State {
         }
         self
     }
-}
-fn read(slot: u8) -> Option<State> {
-    let mut state: XINPUT_STATE = Default::default();
-    if unsafe { XInputGetState(u32::from(slot), &mut state) } != 0 {
-        return None;
-    }
-    let p = state.Gamepad;
-    Some(State {
-        buttons: p.wButtons,
-        triggers: [p.bLeftTrigger, p.bRightTrigger],
-        sticks: [p.sThumbLX, p.sThumbLY, p.sThumbRX, p.sThumbRY],
-    })
 }
 pub fn connected_mask() -> u16 {
     (0..4u8).fold(0, |mask, slot| {

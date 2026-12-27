@@ -1,16 +1,16 @@
 //! A session's decoded picture and bounded WASAPI render queue belong to its pane.
+use crate::platform::{self, HARDWARE};
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use std::{
     collections::VecDeque,
     error::Error,
     io::{Read, Write},
     net::SocketAddr,
-    os::windows::process::CommandExt,
     path::{Path, PathBuf},
     process::{Child, Command, Stdio},
     sync::{
         Arc, Mutex,
-        atomic::{AtomicBool, Ordering},
+        atomic::{AtomicBool, AtomicUsize, Ordering},
     },
     thread,
 };
@@ -58,27 +58,55 @@ impl Drop for HardwareProbe {
         }
     }
 }
-/// Exercise the same D3D11 decoder and download filter used by the live path.
+/// The decoder that passed the startup check. Sessions try it first.
+static PREFERRED: AtomicUsize = AtomicUsize::new(0);
+/// Try each hardware decoder of this platform with a short clip.
 fn hardware_decoder_available(stop: &AtomicBool) -> std::io::Result<bool> {
+    let mut result = Ok(false);
+    for (index, hardware) in HARDWARE.iter().enumerate() {
+        result = decodes_probe(hardware, stop);
+        match &result {
+            Ok(true) => {
+                PREFERRED.store(index, Ordering::Release);
+                break;
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::Interrupted => break,
+            _ => {}
+        }
+    }
+    result
+}
+/// Decoders in the order a session tries them; `None` is software.
+fn attempts(settings: &crate::stream_settings::StreamSettings, count: usize, preferred: usize) -> Vec<Option<usize>> {
+    if settings.decoder == "software" || (settings.yuv444 && settings.decoder != "hardware") {
+        return vec![None];
+    }
+    let mut order: Vec<_> = (0..count).map(Some).collect();
+    if preferred < count {
+        order.remove(preferred);
+        order.insert(0, Some(preferred));
+    }
+    if settings.decoder != "hardware" || count == 0 {
+        order.push(None);
+    }
+    order
+}
+/// Exercise the same decoder and download filter used by the live path.
+fn decodes_probe(hardware: &platform::Hardware, stop: &AtomicBool) -> std::io::Result<bool> {
     let exe = std::env::var_os("MOONLIGHT_FFMPEG")
         .map(PathBuf::from)
-        .unwrap_or(std::env::current_exe()?.with_file_name("ffmpeg.exe"));
+        .unwrap_or(std::env::current_exe()?.with_file_name(platform::FFMPEG));
     if !exe.is_absolute() {
         return Err(std::io::Error::other("Decoder path must be absolute"));
     }
-    let mut process = Command::new(&exe)
+    let mut process = platform::quiet(&mut Command::new(&exe))
         .current_dir(
             exe.parent()
                 .ok_or_else(|| std::io::Error::other("Decoder has no parent directory"))?,
         )
+        .args(["-nostdin", "-v", "error"])
+        .args(hardware.args)
         .args([
-            "-nostdin",
-            "-v",
-            "error",
-            "-hwaccel",
-            "d3d11va",
-            "-hwaccel_output_format",
-            "d3d11",
             "-f",
             "h264",
             "-i",
@@ -93,7 +121,6 @@ fn hardware_decoder_available(stop: &AtomicBool) -> std::io::Result<bool> {
             "null",
             "-",
         ])
-        .creation_flags(0x08000000)
         .stdin(Stdio::piped())
         .stdout(Stdio::null())
         .stderr(Stdio::null())
@@ -174,9 +201,12 @@ impl Surface {
     }
     pub fn decoder_name(&self) -> &'static str {
         match self.active_decoder.load(Ordering::Acquire) {
-            1 => "d3d11va",
+            0 => "pending",
             2 => "software",
-            _ => "pending",
+            // 1 is the first hardware decoder, 3 and up are the others.
+            n => HARDWARE
+                .get(usize::from(n.saturating_sub(2)))
+                .map_or("hardware", |h| h.name),
         }
     }
     pub fn interactive(&self) -> bool {
@@ -326,25 +356,66 @@ impl Drop for Codec {
 }
 pub(crate) struct Output {
     codec: Codec,
-    software: bool,
+    /// Decoders left to try after the current one fails.
+    fallback: VecDeque<Option<usize>>,
     decoder: PathBuf,
     surface: Arc<Surface>,
     pub needs_idr: bool,
     audio: Arc<Mutex<VecDeque<f32>>>,
-    _device: cpal::Stream,
+    _device: Option<cpal::Stream>,
 }
 impl Output {
     pub fn open(surface: &Arc<Surface>) -> Result<Self> {
+        let audio = Arc::new(Mutex::new(VecDeque::<f32>::with_capacity(16384)));
+        let device = match Self::speaker(surface, &audio) {
+            Ok(device) => Some(device),
+            Err(error)
+                if platform::AUDIO_REQUIRED
+                    && std::env::var_os("MOONLIGHT_TEST_NO_AUDIO").is_none() =>
+            {
+                return Err(error);
+            }
+            Err(error) => {
+                eprintln!("Streaming without sound: {error}");
+                None
+            }
+        };
+        let decoder = std::env::var_os("MOONLIGHT_FFMPEG")
+            .map(PathBuf::from)
+            .unwrap_or(std::env::current_exe()?.with_file_name(platform::FFMPEG));
+        if !decoder.is_absolute() || !Path::new(&decoder).is_file() {
+            return Err(format!("set MOONLIGHT_FFMPEG to an absolute FFmpeg executable or install {} beside the client", platform::FFMPEG).into());
+        }
+        let mut fallback = VecDeque::from(attempts(
+            &surface.settings,
+            HARDWARE.len(),
+            PREFERRED.load(Ordering::Acquire),
+        ));
+        let first = fallback.pop_front().flatten();
+        let codec = Self::decoder(&decoder, surface, first)?;
+        Ok(Self {
+            codec,
+            fallback,
+            decoder,
+            surface: surface.clone(),
+            needs_idr: false,
+            audio,
+            _device: device,
+        })
+    }
+    fn speaker(
+        surface: &Arc<Surface>,
+        audio: &Arc<Mutex<VecDeque<f32>>>,
+    ) -> Result<cpal::Stream> {
         let host = cpal::default_host();
         let device = host
             .default_output_device()
-            .ok_or("no WASAPI output device")?;
+            .ok_or("no audio output device")?;
         let config = cpal::StreamConfig {
             channels: u16::from(surface.settings.channels),
             sample_rate: cpal::SampleRate(48000),
             buffer_size: cpal::BufferSize::Default,
         };
-        let audio = Arc::new(Mutex::new(VecDeque::<f32>::with_capacity(16384)));
         let queue = audio.clone();
         let stats = surface.clone();
         let device = device.build_output_stream(
@@ -369,30 +440,14 @@ impl Output {
             None,
         )?;
         device.play()?;
-        let decoder = std::env::var_os("MOONLIGHT_FFMPEG")
-            .map(PathBuf::from)
-            .unwrap_or(std::env::current_exe()?.with_file_name("ffmpeg.exe"));
-        if !decoder.is_absolute() || !Path::new(&decoder).is_file() {
-            return Err("set MOONLIGHT_FFMPEG to an absolute FFmpeg executable or install ffmpeg.exe beside the client".into());
-        }
-        let software = surface.settings.decoder == "software"
-            || (surface.settings.yuv444 && surface.settings.decoder != "hardware");
-        let codec = Self::decoder(&decoder, surface, software)?;
-        Ok(Self {
-            codec,
-            software,
-            decoder,
-            surface: surface.clone(),
-            needs_idr: false,
-            audio,
-            _device: device,
-        })
+        Ok(device)
     }
-    fn decoder(path: &Path, surface: &Arc<Surface>, software: bool) -> Result<Codec> {
+    fn decoder(path: &Path, surface: &Arc<Surface>, hardware: Option<usize>) -> Result<Codec> {
+        let software = hardware.is_none();
         let mut cmd = Command::new(path);
         cmd.args(["-nostdin", "-loglevel", "error"]);
-        if !software {
-            cmd.args(["-hwaccel", "d3d11va", "-hwaccel_output_format", "d3d11"]);
+        if let Some(index) = hardware {
+            cmd.args(HARDWARE[index].args);
         }
         let scale = format!(
             "scale={}:{}",
@@ -432,7 +487,7 @@ impl Output {
         if small_sdr {
             cmd.args(["-threads", if software { "2" } else { "1" }, "-filter_threads", "2"]);
         }
-        let mut child = cmd
+        let mut child = platform::quiet(&mut cmd)
             .args([
                 "-probesize",
                 "32768",
@@ -455,7 +510,6 @@ impl Output {
             // queues one picture per worker before writing the first BGRA frame.
             .args(if small_sdr { &["-threads", "1"][..] } else { &[] })
             .args(["-f", "rawvideo", "pipe:1"])
-            .creation_flags(0x08000000)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::null())
@@ -493,7 +547,12 @@ impl Output {
                     break;
                 }
                 if first_picture {
-                    surface.active_decoder.store(if software { 2 } else { 1 }, Ordering::Release);
+                    let active = match hardware {
+                        None => 2,
+                        Some(0) => 1,
+                        Some(n) => n as u8 + 2,
+                    };
+                    surface.active_decoder.store(active, Ordering::Release);
                     first_picture = false;
                 }
                 surface.mark(2);
@@ -523,12 +582,12 @@ impl Output {
                 *latest = Some(Arc::new(picture));
                 surface.presented.fetch_add(1, Ordering::Relaxed);
                 drop(latest);
-                let hwnd = surface.frame_window.load(Ordering::Acquire);
-                if hwnd != 0 && !surface.frame_pending.swap(true, Ordering::AcqRel) {
-                    use windows_sys::Win32::UI::WindowsAndMessaging::{PostMessageW, WM_APP};
-                    if unsafe { PostMessageW(hwnd as _, WM_APP + 182, 0, 0) } == 0 {
-                        surface.frame_pending.store(false, Ordering::Release);
-                    }
+                let window = surface.frame_window.load(Ordering::Acquire);
+                if window != 0
+                    && !surface.frame_pending.swap(true, Ordering::AcqRel)
+                    && !platform::notify_window(window)
+                {
+                    surface.frame_pending.store(false, Ordering::Release);
                 }
             }
         });
@@ -568,12 +627,10 @@ impl Write for Output {
                 self.surface.mark(3);
                 self.needs_idr = true;
             }
-            Err(TrySendError::Disconnected(_))
-                if !self.software && self.surface.settings.decoder != "hardware" =>
-            {
-                self.codec = Self::decoder(&self.decoder, &self.surface, true)
+            Err(TrySendError::Disconnected(_)) if !self.fallback.is_empty() => {
+                let next = self.fallback.pop_front().flatten();
+                self.codec = Self::decoder(&self.decoder, &self.surface, next)
                     .map_err(|e| std::io::Error::other(e.to_string()))?;
-                self.software = true;
                 self.needs_idr = true;
             }
             Err(TrySendError::Disconnected(_)) => {
@@ -633,7 +690,7 @@ mod decoder_format_tests {
             );
             state.video_format.store(format, Ordering::Release);
             let state = Arc::new(state);
-            let mut worker = Output::decoder(&decoder, &state, true).unwrap();
+            let mut worker = Output::decoder(&decoder, &state, None).unwrap();
             worker.input.take().unwrap().send((sample.to_vec(), worker.queued.clone())).unwrap();
             assert!(worker.child.wait().unwrap().success());
             for thread in worker.threads.drain(..) {
@@ -663,7 +720,7 @@ mod decoder_format_tests {
         state.video_format.store(2, Ordering::Release);
         state.hdr_peak_nits.store(1000, Ordering::Release);
         let state = Arc::new(state);
-        let mut worker = Output::decoder(&decoder, &state, true).unwrap();
+        let mut worker = Output::decoder(&decoder, &state, None).unwrap();
         worker
             .input
             .take()
@@ -690,4 +747,20 @@ fn bootstrap_queue_is_bounded_and_reverts_after_first_picture() {
     assert!(!queue_full(19, 256 * 1024, false));
     assert!(queue_full(20, 1, false));
     assert!(queue_full(4, 256 * 1024 + 1, false));
+}
+
+#[test]
+fn decoder_order_ends_in_software_unless_hardware_is_required() {
+    let mut settings = crate::stream_settings::StreamSettings::default();
+    settings.decoder = "auto".into();
+    assert_eq!(attempts(&settings, 1, 0), [Some(0), None]);
+    assert_eq!(attempts(&settings, 3, 1), [Some(1), Some(0), Some(2), None]);
+    assert_eq!(attempts(&settings, 0, 0), [None]);
+    settings.decoder = "hardware".into();
+    assert_eq!(attempts(&settings, 1, 0), [Some(0)]);
+    settings.decoder = "software".into();
+    assert_eq!(attempts(&settings, 3, 0), [None]);
+    settings.decoder = "auto".into();
+    settings.yuv444 = true;
+    assert_eq!(attempts(&settings, 3, 0), [None]);
 }
