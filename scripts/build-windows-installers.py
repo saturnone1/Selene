@@ -306,12 +306,15 @@ def build(product):
 </WixLocalization>''', encoding='utf-8')
     OUT.mkdir(parents=True, exist_ok=True)
     extensions = WIX_EXTENSIONS
-    msi = OUT / f'{product}-{VERSION}-windows-x64.msi'
+    # Internal keys (registry, stage folders, UpgradeCode) keep the product id; only the file names use the new name.
+    label = product if sunshine else 'Selene'
+    msi = OUT / f'{label}-{VERSION}-windows-x64.msi'
     subprocess.run([str(WIX), 'build', str(source), '-arch', 'x64', '-culture', 'ko-KR', '-loc', str(localization),
                     '-cc', str(ROOT / '.build-tools/installer-cab-cache' / product),
                     '-ext', str(extensions / 'wixtoolset.ui.wixext/wixext4/WixToolset.UI.wixext.dll'),
                     '-ext', str(extensions / 'wixtoolset.firewall.wixext/wixext4/WixToolset.Firewall.wixext.dll'),
-                    '-o', str(msi)], check=True)
+                    # The setup file shares this base name, so keep its debug file from replacing the MSI one.
+                    '-pdb', str(OUT / f'{label}-{VERSION}-windows-x64-msi.wixpdb'), '-o', str(msi)], check=True)
     if not sunshine:
         subprocess.run(['powershell.exe', '-NoProfile', '-File', str(REPO / 'scripts/Test-MoonlightMsi.ps1'),
                         str(msi)], check=True)
@@ -328,7 +331,7 @@ def build(product):
                         '-ext', str(extensions / 'wixtoolset.bal.wixext/wixext4/WixToolset.Bal.wixext.dll'),
                         '-o', str(OUT / f'Selene-{VERSION}-windows-x64.exe')], check=True)
     manifest = {f.relative_to(payload).as_posix(): hashlib.sha256(f.read_bytes()).hexdigest() for f in payload.rglob('*') if f.is_file() and f.name != 'Sunshine Settings.url'}
-    (OUT / (product + '-payload.json')).write_text(json.dumps(manifest, indent=2), encoding='utf-8')
+    (OUT / (label + '-payload.json')).write_text(json.dumps(manifest, indent=2), encoding='utf-8')
 
 
 if __name__ == '__main__':

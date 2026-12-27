@@ -432,7 +432,7 @@ pub fn draw(h: HWND, out: HDC, a: &App, paint: bool) {
         if page != Wall {
             card(rect(u(30), u(21), u(26), u(26)), LIME, LIME, u(13));
             card(rect(u(39), u(15), u(23), u(23)), BG, BG, u(12));
-            label(rect(u(66), 0, u(155), u(67)), "Moonlight", INK, big, false);
+            label(rect(u(66), 0, u(155), u(67)), "Selene", INK, big, false);
             label(
                 rect(u(211), 0, u(212), u(67)),
                 match page {
