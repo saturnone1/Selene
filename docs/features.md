@@ -2,7 +2,8 @@
 
 [한국어](features.ko.md) | [README](../README.md) | [Architecture](architecture.md)
 
-The longer material from the README. Everything here was moved without changing its meaning.
+The longer material from the README. The old Qt client (`Moonlight.exe`, `app/`) is no longer on this branch; its sources are on
+[`archive/old-ui`](https://github.com/saturnone1/Selene/tree/archive/old-ui).
 
 ## Highlights
 
@@ -14,36 +15,26 @@ Each item below was checked against the source in this repository.
   **Layout** (1 to 9 panes, drag or two-click swap preview, source assignment as PC or web (each pane can show a Sunshine/GameStream PC or a web page; web panes and PC panes can be open together), ratio resize, quick swap,
   apply and undo) and **Settings**. Panes can be detached into their own window, and input is directed to one chosen pane.
   Needs the Rust `engine/` library (`moon151.dll`); `Build.ps1` packages it as the Windows `Selene.exe`.
-- **Multi-host workspace window in the Qt client** (`app/workspace/`, Qt Widgets). Open it with the workspace button in the
-  main window or the command line `workspace` action. It has saved layouts (presets), JSON export and import,
-  optional auto-connect when opened, reconnect handling, and a host manager with discovery and connection-timing settings.
-- **Text clipboard exchange** between this PC and the active streaming session (`app/streaming/clipboardsync.cpp`),
-  with a setting to turn it off. Only UTF-8 plain text up to 1 MiB is exchanged. The host must support it; the notes in
-  [moonlight-readme.md](moonlight-readme.md) say this needs a matching Sunshine build, which was not tested here.
-- **Korean interface text** in the main window, settings and workspace, and bundled Pretendard and Noto Sans KR fonts
-  (SIL OFL, `app/res/fonts/`).
-- **No update or Discord buttons** in the main window (`app/gui/main.qml`). The upstream main window has them.
+- **File and text transfer** with the selected session, after confirmation (`ui/sharing.py`, `engine/src/transfer.rs`).
+- **Korean interface text**, and Pretendard and Noto Sans KR fonts (SIL OFL, `app/res/fonts/`) compiled into the engine.
 - **Windows packaging for offline machines.** `scripts/ffmpeg_runtime.py` checks the pinned FFmpeg 9.1 runtime files by
   SHA-256, `scripts/validate-windows-runtime.py` checks the deployment folder for missing runtime DLLs, and
   `scripts/Test-MoonlightMsi.ps1` checks the built MSI. Whether the result works with no network at all has not been tested.
 - **A Rust crate in `engine/`** (`moonlight-workspace`, library `moon151` and a command-line tool) behind the `ui/` workspace.
-  `Build.ps1` requires `moon151.dll`. The `app/` Qt client's streaming core is still moonlight-common-c and FFmpeg.
-- **Everything else from Moonlight is kept.** No upstream file was deleted in this fork (compared with upstream
-  revision `f36f2c67`). Hardware-accelerated decoding, H.264/HEVC/AV1, HDR, surround sound, gamepad support and the
-  other client features come from Moonlight; see the upstream project for details.
+  `Build.ps1` requires `moon151.dll`. Video is decoded by the pinned `ffmpeg.exe`.
 
 ## Selene compared with Moonlight
 
 | Area | Moonlight (upstream) | Selene |
 |---|---|---|
-| Name, icon | Moonlight | Selene (window titles, workspace UI and window, Windows file properties, installer product name, Korean strings, icon) |
-| Several hosts at once | One stream per client window | Multi-session workspace UI (studio, split, devices, layout pages) and a workspace window in the Qt client |
-| Text clipboard exchange | Not in the upstream client | Setting-controlled plain-text exchange with the active session |
-| Interface language | Translations through Weblate | Same translations plus Korean text in the added screens and bundled Korean fonts |
-| Update and Discord buttons | Present in the main window | Removed from the main window |
+| Name, icon | Moonlight | Selene (window titles, workspace UI, Windows file properties, installer product name, Korean strings, icon) |
+| Several hosts at once | One stream per client window | Multi-session workspace UI (studio, split, devices, layout pages) |
+| File and text transfer | Not in the upstream client | Confirmed transfer with the selected session |
+| Interface language | Translations through Weblate | Bundled tables (`ui/assets/legacy_locales.json`) plus Korean text and fonts |
 | Windows packaging | Upstream scripts | Plus FFmpeg runtime SHA-256 checks, runtime validation, MSI check script |
 | Rust code | None | `engine/` crate, built by `Build.ps1` |
-| Core client and decoders | Maintained upstream | Same code base, merged with upstream `f36f2c67` (2026-12-25) |
+| Platforms | Windows, macOS, Linux, Steam Link | Windows x64 |
+| Core client and decoders | Qt client, maintained upstream | Rust engine and pinned FFmpeg; the Qt client was removed |
 | Support and releases | Moonlight project, official | None from the Moonlight project. Provided as-is by this fork, and no release has been published yet |
 | License | GPL-3.0 | GPL-3.0-only, same LICENSE, upstream notices kept |
 
@@ -55,16 +46,12 @@ not claim better streaming speed, quality or latency than Moonlight, because tha
 Selene is built from source. This repository has no releases yet, so there is no ready-made installer to link to.
 If a release is added later, it is built from the matching source revision (see the license section below).
 
-1. Clone with submodules: `git clone --recurse-submodules https://github.com/saturnone1/Selene.git`
-2. Follow the per-platform requirements and steps in [moonlight-readme.md](moonlight-readme.md#building)
-   (the earlier README, kept unchanged apart from a note). For Windows that means Qt 6.11 with the MSVC kit,
-   Visual Studio, `setup-deps.ps1`, then `qmake` or `scripts\build-arch.bat`. For macOS, Qt 6.11, Xcode and
-   `setup-deps.py`. For Linux, the packages listed there.
-3. Windows workspace build with the pinned FFmpeg runtime: `Build.ps1 -FFmpegDir <directory>` (see the packaging section
-   of that document). It needs `engine/bin/moon151.dll`, built from `engine/`.
-4. Run the tests: `tests/workspace`, `tests/clipboard` and `tests/localhostguard` are qmake test projects (their READMEs
-   explain how), `tests/runtime` holds Python tests for the installer staging, and `engine/` has Rust tests
-   (`cargo test`). They were not run for this README change.
+1. Install Python 3.13, Rust (MSVC toolchain), Visual Studio with the C++ tools and a Windows SDK, and .NET. Windows x64 only.
+2. Clone: `git clone https://github.com/saturnone1/Selene.git`. There are no submodules.
+3. Run `pwsh ./scripts/build-selene.ps1 -Version 6.2.0`. It downloads hash-checked dependencies, builds `engine/` and `ui/`, and writes
+   the installer to `dist/windows/6.2.0/`. See the [packaging notes](moonlight-readme.md#windows-installer-packaging).
+4. Run the tests: `python -m unittest discover -s tests/runtime` (packaging), `python ui/sharing_checks.py` (transfer), and `cargo test`
+   in `engine/`. The Rust tests need the `OPENSSL_*` variables that `build-selene.ps1` sets, and its `.build-tools/runtime-*` folder on `PATH`.
 5. Pair with a host through the PC list, then start a stream.
 
 ## Screenshots
@@ -96,7 +83,7 @@ Layout, menus, buttons and texts are the real ones. No real host, address or dev
 |---|
 | ![Devices](images/selene-devices-en.png) |
 
-Not shown: live remote video, the pane move handles on the stage (a separate edge overlay that the off-screen capture does
-not include), and the Qt Widgets workspace window of the `app/` client. In the layout page, web panes show a placeholder
+Not shown: live remote video and the pane move handles on the stage (a separate edge overlay that the off-screen capture does
+not include). In the layout page, web panes show a placeholder
 icon instead of the page, as the UI does. Korean screenshots are in the [Korean README](../README.ko.md). Some labels are Korean
 in every language because the translation tables were never completed for them.

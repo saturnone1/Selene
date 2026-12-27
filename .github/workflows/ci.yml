@@ -21,8 +21,8 @@ jobs:
           python-version: '3.13'
       - name: Verify repository inputs
         run: |
-          git config --file .gitmodules --get-regexp '^submodule\..*\.path$'
-          while IFS= read -r module; do test "$(git ls-files --stage "$module" | cut -d' ' -f1)" = 160000; done < <(git config --file .gitmodules --get-regexp '^submodule\..*\.path$' | cut -d' ' -f2-)
+          test -z "$(git ls-files --stage | grep '^160000' || true)"
+          for file in app/version.txt app/moonlight.ico app/res/fonts/Pretendard-Regular.otf app/res/fonts/Pretendard-SemiBold.otf app/res/fonts/NotoSansKR.ttf engine/Cargo.lock ui/main.py ui/requirements.txt; do test -s "$file"; done
 
   ci-gate:
     name: CI Gate

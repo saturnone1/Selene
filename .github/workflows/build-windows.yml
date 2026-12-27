@@ -1,0 +1,29 @@
+---
+name: Build - Windows
+permissions:
+  contents: read
+
+on:
+  workflow_call:
+    inputs:
+      ci_version:
+        required: true
+        type: string
+
+jobs:
+  selene:
+    runs-on: windows-2025
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - name: Build Selene workspace and offline x64 installer
+        shell: pwsh
+        run: ./scripts/build-selene.ps1 -Version (Get-Content app/version.txt -First 1)
+      - uses: actions/upload-artifact@v7
+        with:
+          name: Selene-Windows-x64-${{ inputs.ci_version }}
+          path: dist/windows/*/Selene-*-windows-x64.exe
+          compression-level: 0
+          if-no-files-found: error
