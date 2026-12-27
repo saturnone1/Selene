@@ -15,6 +15,9 @@ README에서 옮겨 온 긴 설명입니다. 구형 Qt 클라이언트(`Moonligh
   적용·되돌리기), **설정**. 칸을 별도 창으로 분리할 수 있고 입력은 선택한 한 칸에 전달됩니다. Rust `engine/` 라이브러리(`moon151.dll`)가
   필요하며 `Build.ps1`이 이를 Windows `Selene.exe`로 패키징합니다.
 - **파일·텍스트 전송.** 확인을 거쳐 선택한 세션과 주고받습니다(`ui/sharing.py`, `engine/src/transfer.rs`).
+- **텍스트 클립보드 자동 공유.** 설정 > 입력 장치 > 텍스트 클립보드 자동 공유(기본 켜기, `engine/src/clipboard.rs`). 1 MiB까지의 일반 텍스트를
+  지금 입력을 받는 세션 하나와 양방향으로 주고받습니다. Helios의 `/clipboard`를 쓰며, 한 호스트에서 온 텍스트를 다른 호스트로 보내지 않습니다.
+  Sunshine에는 이 기능이 없어 확인 후 전송만 쓸 수 있습니다.
 - **한국어 화면 문구**와 엔진에 포함되는 Pretendard·Noto Sans KR 글꼴(SIL OFL, `app/res/fonts/`).
 - **인터넷 없는 PC용 Windows 패키징.** `scripts/ffmpeg_runtime.py`는 고정된 FFmpeg 9.1 런타임 파일을 SHA-256으로 검사하고,
   `scripts/validate-windows-runtime.py`는 배포 폴더의 누락된 런타임 DLL을 검사하며, `scripts/Test-MoonlightMsi.ps1`은 만든 MSI를
@@ -29,6 +32,7 @@ README에서 옮겨 온 긴 설명입니다. 구형 Qt 클라이언트(`Moonligh
 | 이름·아이콘 | Moonlight | Selene(창 제목, 작업 공간 UI, Windows 파일 속성, 설치 제품 이름, 한국어 문구, 아이콘) |
 | 여러 호스트 동시 | 클라이언트 창 하나에 스트림 하나 | 다중 접속 작업 공간 UI(스튜디오·분할·기기·배치 페이지) |
 | 파일·텍스트 전송 | 원본 클라이언트에 없음 | 확인 후 선택한 세션과 전송 |
+| 텍스트 클립보드 | 원본 클라이언트에 없음 | Helios 호스트의 활성 세션과 자동 공유, 끌 수 있음 |
 | 화면 언어 | Weblate 번역 | 번들 번역표(`ui/assets/legacy_locales.json`)와 한국어 문구·글꼴 |
 | Windows 패키징 | 원본 스크립트 | 추가로 FFmpeg 런타임 SHA-256 검사, 런타임 검증, MSI 검사 스크립트 |
 | Rust 코드 | 없음 | `Build.ps1`이 쓰는 `engine/` 크레이트 |

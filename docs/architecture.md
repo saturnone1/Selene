@@ -142,6 +142,7 @@ meant for a replaced session is not delivered to its successor. Web panes are re
 |---|---|---|---|
 | Multi-host view | one stream per client window | Qt Quick workspace UI | `ui/` |
 | Native stream engine | none (Qt client only) | Rust crate with its own pairing, RTSP, media, input and transfer code | `engine/` |
+| Text clipboard | not in the upstream client | automatic exchange with the session that has the input (`/clipboard` on Helios) | `engine/src/clipboard.rs` |
 | Files and text transfer | not compared | confirmed transfers to the selected session in the workspace UI | `engine/src/transfer.rs`, `ui/` |
 | Language | Weblate translations | plus Korean text and bundled Pretendard and Noto Sans KR fonts | `app/res/fonts/`, `ui/` |
 | Windows packaging | upstream scripts | FFmpeg SHA-256 runtime check, runtime DLL validation, MSI check | `scripts/`, `Build.ps1` |
