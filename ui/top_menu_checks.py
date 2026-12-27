@@ -2,9 +2,11 @@
 # Copyright (C) 2026 saturnone1 and contributors. Modifications to moonlight-stream/moonlight-qt (GPL-3.0).
 """Top-edge menu button checks on the real QML: a long hover never opens the menu, a click on the button does.
 
+The "free" part runs without input capture; the "input" part runs while the PC has the input and records what it receives.
+
 Runs off-screen with a temporary profile, a stand-in engine (one ready PC pane) and a local test page (one web pane).
 No window appears, and no engine library or remote PC is needed.
-Usage: python ui/top_menu_checks.py [--mode window|fullscreen] [--shots DIR] [--ui DIR]
+Usage: python ui/top_menu_checks.py [--mode window|fullscreen] [--part free|input] [--scale 1.5] [--shots DIR] [--ui DIR]
 """
 import argparse
 import copy
@@ -22,6 +24,8 @@ args = argparse.ArgumentParser()
 args.add_argument("--shots", type=Path, help="save captures here")
 args.add_argument("--ui", type=Path, default=Path(__file__).resolve().parent, help="folder with the QML to check")
 args.add_argument("--mode", choices=("window", "fullscreen"), help="check one window mode only (default: both)")
+args.add_argument("--part", choices=("free", "input"), help="check one part only (default: both)")
+args.add_argument("--scale", default="1", help="display scale, e.g. 1.5")
 args = args.parse_args()
 args.ui = args.ui.resolve()
 args.shots = args.shots and args.shots.resolve()
@@ -29,12 +33,12 @@ temporary = tempfile.TemporaryDirectory(prefix="selene-menu-", ignore_cleanup_er
 tmp = Path(temporary.name)
 # The default off-screen display is 800 px wide, narrower than the smallest window. Use a normal size. The path
 # must be relative because Qt splits the platform string at colons.
-(tmp / "screen.json").write_text(json.dumps(dict(screens=[dict(name="check", x=0, y=0, width=1600, height=900,
+(tmp / "screen.json").write_text(json.dumps(dict(screens=[dict(name="check", x=0, y=0, width=2400, height=1350,
                                                              logicalDpi=96, logicalBaseDpi=96, dpr=1)])))
 os.chdir(tmp)
 os.environ.update(LOCALAPPDATA=str(tmp), APPDATA=str(tmp), QT_QPA_PLATFORM="offscreen:configfile=screen.json", QT_QUICK_BACKEND="software",
                   QTWEBENGINE_CHROMIUM_FLAGS="--headless --disable-gpu", QML_DISABLE_DISK_CACHE="1",
-                  QT_FORCE_STDERR_LOGGING="1")
+                  QT_FORCE_STDERR_LOGGING="1", QT_SCALE_FACTOR=args.scale)
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import PySide6
@@ -46,8 +50,8 @@ if sys.platform == "win32":
             ctypes.WinDLL(str(dll))
         except OSError:
             pass
-from PySide6.QtCore import QMimeData, QObject, QPoint, QPointF, Qt, QTimer, QUrl
-from PySide6.QtGui import QDragEnterEvent, QDragLeaveEvent, QDragMoveEvent, QDropEvent, QGuiApplication, QImage
+from PySide6.QtCore import QEvent, QMimeData, QObject, QPoint, QPointF, Qt, QTimer, QUrl
+from PySide6.QtGui import QDragEnterEvent, QDragLeaveEvent, QDragMoveEvent, QDropEvent, QGuiApplication, QImage, QKeyEvent
 from PySide6.QtTest import QTest
 import main as M
 
@@ -78,6 +82,7 @@ DOC = dict(version=1, started=True, language="ko", activePane="A",
 state = dict(ok=True, selected="A", active="", sessions=[dict(id="A", generation=1, slot=0, ready=True, finished=False,
              address=HOST, app="Desktop", appId=1, frames=1)])
 calls = []
+received = []
 shared = []
 
 
@@ -89,6 +94,8 @@ def call(self, obj):
         return copy.deepcopy(state)
     if op in ("activate", "release", "select", "input"):
         calls.append(op)
+        if op == "input":
+            received.append(obj)
         state["active"] = obj["id"] if op == "activate" else state["active"] if op != "release" else ""
         if op == "select":
             state["selected"] = obj["id"]
@@ -210,7 +217,6 @@ def scenario(bridge):
         click(pc, 5, 700)
         check(f"{mode}: click at the top edge starts input on the PC", "activate" in calls and menu() == "", (calls, menu()))
         move(middle, 3, 1000)
-        check(f"{mode}: nothing covers the PC while it has the input", menu() == "" and not grab.isVisible())
         QTest.keyClick(win, Qt.Key_Escape)
         move(pc, away, 700)
 
@@ -259,17 +265,191 @@ def scenario(bridge):
         check(f"{mode}: window is {'full screen' if full else 'not full screen'}",
               (win.visibility() == M.QQuickView.FullScreen) == full)
 
+    def key(qt_key, native, hold=0):
+        """A key with its Windows code. The PC only receives keys that carry one."""
+        for kind in (QEvent.KeyPress, QEvent.KeyRelease):
+            QGuiApplication.sendEvent(win, QKeyEvent(kind, qt_key, Qt.NoModifier, 0, native, 0))
+            QTest.qWait(hold if kind == QEvent.KeyPress else 0)
+
+    def pump(x, y, seconds):
+        """Rest at a point with tiny movements, as a hand does. Returns whether the menu opened."""
+        opened = False
+        for i in range(int(seconds * 10)):
+            move(x + i % 2, y, 100)
+            opened = opened or menu() != ""
+        return opened
+
+    def pressed():
+        """Buttons and keys the PC still holds."""
+        held = set()
+        for e in received:
+            if e["kind"] in ("button", "key"):
+                (held.add if e["down"] else held.discard)((e["kind"], e["code"]))
+        return held
+
+    def buttons():
+        return [(e["code"], e["down"]) for e in received if e["kind"] == "button"]
+
+    def video(width, height):
+        image = QImage(width, height, QImage.Format_RGB32)
+        image.fill(0x31506b)
+        bridge.provider.data["0/1"] = image
+        bridge.frame.emit("A", f"image://stream/0/1/{width}", width, height)
+        QTest.qWait(150)
+
+    def capture():
+        click(pc_x(), win.height() / 2, 500)
+        assert state["active"] == "A", "input did not start"
+        received.clear()
+        calls.clear()
+
+    def zoom():
+        return root.property("zoom")
+
+    def pc_x():
+        return win.width() * .2
+
+    def captured(mode, layout):
+        name = f"{mode}, {layout}, input active"
+        w, away = win.width(), win.height() / 2
+        middle, pc = w / 2, pc_x()
+        move(pc, away, 700)
+        capture()
+        check(f"{name}: button hidden at first", not shown())
+        move(pc, 2, 150)
+        move(pc, away, 500)
+        check(f"{name}: passing the edge does not show the button", not shown())
+        move(pc, 12 * zoom(), 900)
+        check(f"{name}: resting on a remote title bar does not show the button", not shown())
+        opened = pump(pc, 2, 1.2)
+        check(f"{name}: a short rest at the edge shows the button", shown())
+        opened = pump(middle, 2, 2) or opened
+        check(f"{name}: hovering never opens the menu", shown() and not opened and state["active"] == "A")
+        shot(f"{mode}-{layout}-6-input-revealed")
+        received.clear()
+        key(Qt.Key_A, 65)
+        check(f"{name}: keys reach the PC", [(e["code"], e["down"]) for e in received] == [(65, True), (65, False)], received)
+        received.clear()
+        QGuiApplication.sendEvent(win, QKeyEvent(QEvent.KeyPress, Qt.Key_W, Qt.NoModifier, 0, 87, 0))
+        click(middle, 12 * zoom(), 500)
+        held = [e for e in received if e["kind"] == "key"]
+        check(f"{name}: click on the button opens the menu and releases the input",
+              menu() == "layout" and state["active"] == "" and "release" in calls, (menu(), state["active"], calls))
+        check(f"{name}: that click does not reach the PC", not buttons() and len(held) == 1, received)
+        QGuiApplication.sendEvent(win, QKeyEvent(QEvent.KeyRelease, Qt.Key_W, Qt.NoModifier, 0, 87, 0))
+        received.clear()  # the engine lets go of W itself when the input is released
+        key(Qt.Key_Escape, 27, 400)
+        QTest.qWait(200)
+        check(f"{name}: Esc closes the menu and the PC has the input again", menu() == "" and state["active"] == "A",
+              (menu(), state["active"]))
+        check(f"{name}: no key or button is left on the PC", not pressed() and not buttons()
+              and not [e for e in received if e["kind"] == "key"], received)
+        move(pc, away, 700)
+        check(f"{name}: button hides again", not shown())
+        pump(pc, 2, 1)
+        click(middle, 12 * zoom(), 400)
+        received.clear()
+        key(Qt.Key_Return, 13, 400)
+        QTest.qWait(200)
+        check(f"{name}: a slow Enter on the close button resumes the input and is not forwarded",
+              menu() == "" and state["active"] == "A" and not [e for e in received if e["kind"] == "key"],
+              (menu(), state["active"], received))
+        move(pc, away, 700)
+
+        pump(pc, 2, 1)
+        click(middle, 12 * zoom(), 400)
+        received.clear()
+        QTest.mousePress(win, Qt.LeftButton, Qt.NoModifier, QPoint(20, win.height() - 20))
+        QTest.qWait(400)
+        QTest.mouseRelease(win, Qt.LeftButton, Qt.NoModifier, QPoint(20, win.height() - 20))
+        QTest.qWait(200)
+        check(f"{name}: a slow click outside closes the menu, resumes the input and is not forwarded",
+              menu() == "" and state["active"] == "A" and not buttons(), (menu(), state["active"], buttons()))
+        QTest.keyClick(win, Qt.Key_Space, Qt.ControlModifier | Qt.AltModifier)
+        QTest.qWait(300)
+        opened = menu()
+        QTest.keyClick(win, Qt.Key_Space, Qt.ControlModifier | Qt.AltModifier)
+        QTest.qWait(400)
+        check(f"{name}: Ctrl+Alt+Space opens the menu and a second press resumes the input",
+              opened == "layout" and menu() == "" and state["active"] == "A" and not pressed(), (opened, state["active"]))
+
+    def edge_clicks(mode):
+        """Needs video that reaches the top edge."""
+        name = f"{mode}, input active"
+        away, pc, z = win.height() / 2, pc_x(), zoom()
+        beside = grab.mapToScene(QPointF(0, 0)).x() - 6
+        move(pc, away, 700)
+        received.clear()
+        click(pc, 1, 100)
+        check(f"{name}: a click at the very top reaches the PC", buttons() == [(1, True), (1, False)], received)
+        check(f"{name}: the button stays away after a click there", not pump(pc, 1, 1.2) and not shown())
+        move(pc, away, 700)
+        pump(pc, 2, 1)
+        received.clear()
+        up = shown()
+        click(beside, 12 * z, 100)
+        check(f"{name}: a click just beside the button reaches the PC",
+              up and buttons() == [(1, True), (1, False)] and menu() == "", (up, received))
+        QTest.qWait(500)
+        check(f"{name}: and the button gives way", not shown())
+        move(pc, away, 700)
+        received.clear()
+        QTest.mousePress(win, Qt.LeftButton, Qt.NoModifier, QPoint(int(pc), int(away)))
+        for i in range(10):
+            QTest.mouseMove(win, QPoint(int(pc) + i % 2, 2))
+            QTest.qWait(100)
+        up = shown()
+        QTest.mouseRelease(win, Qt.LeftButton, Qt.NoModifier, QPoint(int(pc), 2))
+        check(f"{name}: dragging a remote window to the top does not show the button",
+              not up and not shown() and buttons() == [(1, True), (1, False)], (up, received))
+        move(pc, away, 700)
+
+    def relative(mode):
+        name = f"{mode}, relative mouse"
+        state["rawMouse"] = True
+        QTest.qWait(300)
+        opened = pump(win.width() / 2, 2, 1.2)
+        check(f"{name}: the edge does nothing", not opened and not shown() and not grab.isVisible())
+        QTest.keyClick(win, Qt.Key_Space, Qt.ControlModifier | Qt.AltModifier)
+        QTest.qWait(300)
+        check(f"{name}: Ctrl+Alt+Space opens the menu", menu() == "layout" and state["active"] == "")
+        QTest.keyClick(win, Qt.Key_Escape)
+        QTest.qWait(400)
+        check(f"{name}: Esc resumes the input", menu() == "" and state["active"] == "A")
+        state["rawMouse"] = False
+        QTest.qWait(300)
+
+    def with_input(mode):
+        video(1280, 720)
+        captured(mode, "letterboxed")
+        video(int(win.width() / 2), win.height())
+        edge_clicks(mode)
+        relative(mode)
+        QTest.keyClick(win, Qt.Key_Escape)
+        if mode == "fullscreen":
+            bridge.textScaleChanged.emit(1.25)
+            QTest.qWait(300)
+            captured(mode, "large text")
+            QTest.keyClick(win, Qt.Key_Escape)
+            bridge.textScaleChanged.emit(1.0)
+
+    def parts(mode):
+        if args.part != "input":
+            run(mode)
+        if args.part != "free":
+            with_input(mode)
+
     (tmp / "sample.txt").write_text("sample")
     tables = json.loads((args.ui / "assets/en.json").read_text(encoding="utf8"))
     hint = find("controlsHint")
     check("start screen hint names the button and has an English text",
           "메뉴 열기" in hint.property("text") and "Menu button" in tables.get(hint.property("text"), ""))
     if args.mode != "fullscreen":
-        run("window")
+        parts("window")
     if args.mode != "window":
         QTest.keyClick(win, Qt.Key_F11)
         QTest.qWait(800)
-        run("fullscreen")
+        parts("fullscreen")
 
 
 sys.argv = ["main.py", "--profile", str(tmp / "work.json"), "--identity-dir", str(tmp / "id"), "--offline-start"]
