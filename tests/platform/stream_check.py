@@ -142,7 +142,7 @@ def engine(folder, host, decoder, pad):
         pair = wait("pairing", lambda: (s := call("state")["pair"])["status"] != "pending" and s)
         assert pair["status"] == "paired", pair
         doc["panes"][0].update(host=host.address, app="Desktop")
-        doc["defaults"] = {"video-decoder": decoder}
+        doc["defaults"] = {"video-decoder": decoder, "resolution": "1280x720", "fps": "30"}
         call("apply", doc=doc)
         probe = wait("decoder check", lambda: (p := call("state")["hardwareProbe"])["status"] != "checking" and p)
         call("connect", id="A")
