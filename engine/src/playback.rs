@@ -509,7 +509,7 @@ impl Output {
             // Frame threading holds one picture per worker, i.e. one frame of delay each.
             cmd.args(["-threads", "4"]);
         }
-        cmd.args(["-fflags", "nobuffer", "-flags", "low_delay"]);
+        cmd.args(["-flags", "low_delay"]);
         let mut child = platform::quiet(&mut cmd)
             .args([
                 "-probesize",
