@@ -22,6 +22,10 @@ README에서 옮겨 온 긴 설명입니다. 구형 Qt 클라이언트(`Moonligh
   위치·압력·접촉 크기를 보냅니다. 지원하지 않는 호스트이거나 터치패드 모드를 고르면 상대 이동 터치패드로 동작합니다. 화면 맨 위를 누르면
   Selene 메뉴 버튼은 그대로 나타납니다.
 - **포터블 버전**(`ui/portable.py`). [포터블 버전](#포터블-버전) 절을 참고하세요.
+- **명령줄 실행**(`ui/cli.py`). `pair`, `list`, `quit`, `stream`, `open` 명령입니다. [명령줄](#명령줄) 절을 참고하세요.
+- **HDR 출력.** 설정 > 영상 > HDR 출력(기본 끄기, `ui/hdr.py`, `engine/src/hdr.rs`). HDR 호스트의 10비트 HEVC·AV1을 받습니다. HDR이 켜진
+  Windows 모니터에서는 창이 scRGB 스왑체인으로 바뀌고 버튼과 글자는 시스템의 SDR 밝기를 따릅니다. 다른 모니터에는 SDR로 톤 매핑해 보입니다.
+  10비트를 지원하지 않는 호스트는 SDR로 재생합니다. 실제 HDR 모니터에서는 아직 확인하지 못했습니다.
 - **한국어 화면 문구**와 엔진에 포함되는 Pretendard·Noto Sans KR 글꼴(SIL OFL, `app/res/fonts/`).
 - **인터넷 없는 PC용 Windows 패키징.** `scripts/ffmpeg_runtime.py`는 고정된 FFmpeg 9.1 런타임 파일을 SHA-256으로 검사하고,
   `scripts/validate-windows-runtime.py`는 배포 폴더의 누락된 런타임 DLL을 검사하며, `scripts/Test-MoonlightMsi.ps1`은 만든 MSI를
@@ -40,6 +44,24 @@ README에서 옮겨 온 긴 설명입니다. 구형 Qt 클라이언트(`Moonligh
 - 업데이트할 때는 새 버전을 새 폴더에 풀고 `data`를 옮기세요. 설치판의 페어링은 가져오지 않으므로 다시 페어링해야 합니다.
 - 프로그램 옆의 `portable.dat` 파일이 이 방식을 켭니다. AppImage도 옆에 `portable.dat`를 두면 같습니다. macOS는 지원하지 않습니다.
 - 설치판과 달리 Windows 방화벽 규칙을 추가하지 않으므로, 처음 LAN을 검색할 때 Windows가 물어볼 수 있습니다.
+
+## 명령줄
+
+| 명령 | 하는 일 |
+|---|---|
+| `Selene-cli pair HOST [--pin 1234]` | 호스트와 페어링합니다. 호스트에 입력할 PIN을 보여 주고 결과를 기다립니다 |
+| `Selene-cli list HOST [--csv]` | 앱 목록을 출력합니다 |
+| `Selene-cli stream HOST APP [옵션]` | 앱 하나를 별도 창으로 스트리밍합니다. 저장된 설정을 쓰고, 옵션은 이번 실행에만 우선합니다 |
+| `Selene-cli quit HOST` | 호스트에서 실행 중인 앱을 종료해 스트리밍을 끝냅니다 |
+| `Selene-cli open [배치 이름] [--connect]` | 작업 공간을 엽니다. 저장한 배치 이름을 줄 수 있고, `--connect`는 보이는 칸을 연결합니다 |
+
+- `HOST`에는 주소, `주소:포트`, 등록된 PC 이름을 쓸 수 있습니다. 옵션 목록은 `Selene-cli stream --help`로 봅니다
+  (`--1080`, `--fps 60`, `--bitrate 20000`, `--video-codec HEVC`, `--display-mode fullscreen`, `--no-vsync` 등).
+- Windows에서는 `Selene.exe` 옆의 `Selene-cli.cmd`가 명령이 끝날 때까지 기다립니다. 바로 가기에는 `Selene.exe`에 같은 명령을
+  써도 되지만, 명령 프롬프트는 이를 기다리지 않습니다. Linux와 macOS에서는 프로그램에 명령을 바로 붙입니다.
+- 종료 코드: 0 성공, 1 실패(이유는 stderr), 2 잘못된 사용법. 바로 가기로 실행한 `stream`이나 `open`이 실패하면 작업 공간이
+  열리면서 이유를 보여 줍니다.
+- `pair`는 Selene을 닫고 실행하세요. 열려 있는 창이 기기 목록을 자기 내용으로 덮어쓸 수 있습니다. 페어링 자체는 유지됩니다.
 
 ## Moonlight와 비교
 
@@ -69,7 +91,7 @@ Selene은 소스에서 빌드합니다. 이 저장소에는 아직 릴리스가 
 2. 복제: `git clone https://github.com/saturnone1/Selene.git`. 서브모듈은 없습니다.
 3. `pwsh ./scripts/build-selene.ps1 -Version 6.2.0`을 실행합니다. 해시를 확인한 의존성을 내려받아 `engine/`과 `ui/`를 빌드하고
    설치 파일을 `dist/windows/6.2.0/`에 만듭니다. [패키징 안내](moonlight-readme.md#windows-installer-packaging)를 참고하세요.
-4. 테스트: `python -m unittest discover -s tests/runtime`(패키징), `python ui/sharing_checks.py`(전송), `python ui/top_menu_checks.py`(상단 메뉴 버튼, 화면 밖 실행), `python ui/portable_checks.py`(포터블 버전, 실행 방법은 파일 첫머리), `engine/`에서 `cargo test`.
+4. 테스트: `python -m unittest discover -s tests/runtime`(패키징), `python ui/sharing_checks.py`(전송), `python ui/top_menu_checks.py`(상단 메뉴 버튼, 화면 밖 실행), `python ui/portable_checks.py`(포터블 버전, 실행 방법은 파일 첫머리), `python ui/cli_checks.py`(명령줄, 실행 방법은 파일 첫머리), `engine/`에서 `cargo test`.
    Rust 테스트에는 `build-selene.ps1`이 설정하는 `OPENSSL_*` 변수와 `PATH`에 넣은 `.build-tools/runtime-*` 폴더가 필요합니다.
 5. PC 목록에서 호스트와 페어링한 뒤 스트림을 시작합니다.
 

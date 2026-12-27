@@ -139,6 +139,20 @@ def package(archive, tmp):
     finally:
         process.kill()
         process.wait()
+
+    def command(*words):
+        done = subprocess.run(["cmd", "/c", str(app / "Selene-cli.cmd"), *words], env=environment(home), cwd=tmp,
+                              capture_output=True, text=True, encoding="utf8", errors="replace", timeout=60)
+        return done.returncode, done.stdout + done.stderr
+
+    # Nobody listens there. The exit code and the text must come back through Selene-cli.cmd.
+    code, text = command("list", "127.0.0.1:9")
+    assert code == 1 and "not paired" in text, (code, text)
+    code, text = command("pair", "127.0.0.1:9", "--pin", "1234")
+    assert code == 1 and "1234" in text and "Pairing failed" in text, (code, text)
+    code, text = command("nonsense")
+    assert code == 2 and "invalid choice" in text, (code, text)
+    assert b"PRIVATE KEY" in key(app / "data")
     assert not [f for f in files(home) if "Moonlight151" in f], files(home)
     print("data:", files(app / "data"))
     print("outside the folder:", files(home))

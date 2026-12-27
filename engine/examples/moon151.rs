@@ -282,9 +282,6 @@ impl Engine {
             .unwrap_or("Desktop")
             .to_string();
         let config = ml::connection_key(&self.doc, p);
-        if config[5]["hdr"] == true || config[5]["hdr"] == "true" {
-            return Err("HDR unavailable on SDR output".into());
-        }
         if self.retiring.iter().any(|p| {
             p.address == address && !p.finished() && p.surface.quit_requested.load(Acquire)
         }) {
@@ -412,7 +409,7 @@ impl Engine {
  let recoveries = f.recovery_requests.load(Acquire);
  let warning = self.doc["connectionWarnings"] != false && !p.finished()
      && recent_recovery(recoveries, f.last_recovery.lock().unwrap().map(|t|t.elapsed()));
- json!({"id":id,"slot":s.slot,"generation":p.generation,"address":p.address.to_string(),"status":*f.status.lock().unwrap(),"ready":f.interactive(),"finished":p.finished(),"frames":f.presented.load(Acquire),"audio":f.played.load(Acquire),"decoder":f.decoder_name(),"muted":f.muted.load(Acquire),"appId":f.launched_app.load(Acquire),"app":f.app_title.get(),"width":f.settings.width,"height":f.settings.height,"overlay":f.settings.overlay,"fps":f.settings.fps,"vsync":f.settings.vsync,"framePacing":f.settings.frame_pacing,"pacedFrames":f.paced_frames.load(Acquire),"compositorFlushes":f.compositor_flushes.load(Acquire),"recoveries":recoveries,"qualityWarning":warning,"stretch":f.settings.stretch,"retry":s.retry.is_some(),"clipboardUnsupported":f.clipboard_unsupported.load(Acquire),"touchSupported":(f.host_features.load(Acquire) & ml::touchpad::HOST_PEN_TOUCH) != 0})
+ json!({"id":id,"slot":s.slot,"generation":p.generation,"address":p.address.to_string(),"status":*f.status.lock().unwrap(),"ready":f.interactive(),"finished":p.finished(),"frames":f.presented.load(Acquire),"audio":f.played.load(Acquire),"decoder":f.decoder_name(),"muted":f.muted.load(Acquire),"appId":f.launched_app.load(Acquire),"app":f.app_title.get(),"width":f.settings.width,"height":f.settings.height,"overlay":f.settings.overlay,"fps":f.settings.fps,"vsync":f.settings.vsync,"framePacing":f.settings.frame_pacing,"pacedFrames":f.paced_frames.load(Acquire),"compositorFlushes":f.compositor_flushes.load(Acquire),"recoveries":recoveries,"qualityWarning":warning,"stretch":f.settings.stretch,"retry":s.retry.is_some(),"clipboardUnsupported":f.clipboard_unsupported.load(Acquire),"hdr":f.hdr()&&!f.hdr_host_off.load(Acquire),"hdrPeak":f.peak_nits(),"hdrUnsupported":f.hdr_unsupported.load(Acquire),"touchSupported":(f.host_features.load(Acquire) & ml::touchpad::HOST_PEN_TOUCH) != 0})
  }).collect();
         let releasing = self.releasing();
         let gamepads: Vec<V> = self
@@ -767,6 +764,15 @@ fn dispatch(r: V) -> R<V> {
     };
     match op {
         "state" => return e.tick(),
+        "display" => {
+            let window = r["hwnd"].as_u64().ok_or("Missing window")?;
+            let d = ml::platform::display_hdr(window as usize);
+            return Ok(d.map_or(json!({"hdr":false}), |d| json!({"hdr":d.hdr,"white":d.white,"peak":d.peak})));
+        }
+        "hdrOutput" => {
+            ml::hdr::OUTPUT.store(r["on"] == true, std::sync::atomic::Ordering::Release);
+            return Ok(json!({}));
+        }
         "presented" => {
             // The Qt swap is shared. Flush once, even for several synced panes.
             let frames = r["frames"].as_array().ok_or("Missing frames")?;
@@ -1224,7 +1230,11 @@ fn dispatch(r: V) -> R<V> {
                 return Err("Pairing in progress".into());
             }
             let a = address()?;
-            let pin = control::fresh_pin().map_err(|x| x.to_string())?;
+            let pin = match r["pin"].as_str() {
+                Some(pin) if pin.len() == 4 && pin.bytes().all(|b| b.is_ascii_digit()) => pin.into(),
+                Some(_) => return Err("The PIN needs four digits".into()),
+                None => control::fresh_pin().map_err(|x| x.to_string())?,
+            };
             e.job = Some(control::PairJob::start(a, e.identity.clone(), pin.clone()));
             e.pair = json!({"address":a.to_string(),"status":"pending","error":""});
             return Ok(json!({"pin":pin}));
@@ -1338,14 +1348,15 @@ pub unsafe extern "C" fn ml_frame(
             };
             s.p.surface.clone()
         };
-        let (picture, n) = {
+        // 2: words from `hdr::pack_yuv10` instead of BGRA.
+        let (picture, n, kind) = {
             let p = surface.picture.lock().unwrap();
             let n = surface.presented.load(Acquire);
             if n == unsafe { *seq } {
                 return 0;
             }
             let Some(pic) = p.as_ref() else { return 0 };
-            (pic.clone(), n)
+            (pic.clone(), n, if surface.picture_pq.load(Acquire) { 2 } else { 1 })
         };
         unsafe {
             *w = surface.settings.width as u32;
@@ -1356,7 +1367,7 @@ pub unsafe extern "C" fn ml_frame(
             std::ptr::copy_nonoverlapping(picture.as_ptr(), dst, picture.len());
             *seq = n;
         }
-        1
+        kind
     })
     .unwrap_or(-2)
 }

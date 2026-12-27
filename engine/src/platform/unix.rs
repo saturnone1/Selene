@@ -30,6 +30,10 @@ pub struct KeepAwake;
 impl KeepAwake {
     pub fn set(&mut self, _awake: bool) {}
 }
+/// HDR output is not offered here.
+pub fn display_hdr(_window: usize) -> Option<super::Display> {
+    None
+}
 /// Qt already waits for the display when it swaps buffers.
 pub fn flush_compositor() -> i32 {
     0

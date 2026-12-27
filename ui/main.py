@@ -5,8 +5,10 @@ from sharing import Sharing, new_path
 from workspace import SessionLog
 import tempfile
 import time
+import cli
 import hostos
 import portable
+from hdr import HdrWindows
 try:
     from PySide6.QtWebEngineQuick import QtWebEngineQuick
 except ImportError:
@@ -134,6 +136,7 @@ class Bridge(QObject):
     released = Signal()
     textScaleChanged = Signal(float)
     motionChanged = Signal(bool)
+    hdrChanged = Signal()
     topEdgeTouch = Signal(QObject)
 
     def __init__(self, view, args):
@@ -170,6 +173,9 @@ class Bridge(QObject):
         self.sharing = Sharing(self.call, lambda: int(self.view.winId()))
         self.share_open = False
         self.video_surfaces = {}
+        self.hdr = HdrWindows(self.call, self.hdrChanged.emit, self.unlock)
+        self.hdr.add(view)
+        self.next_hdr_check = 0
         view.frameSwapped.connect(self.rendered)
         self.defer_close = False
         self.bindings = {}
@@ -206,6 +212,11 @@ class Bridge(QObject):
             return
         win.installEventFilter(self)
         win.setIcon(self.icon)
+        self.hdr.add(win)
+
+    @Slot(QObject, result="QVariantMap")
+    def hdrState(self, win):
+        return self.hdr.state(win)
 
     @Slot(QObject)
     def useWindow(self, win):
@@ -261,14 +272,10 @@ class Bridge(QObject):
             if result.get("ok"):
                 self.timer.start(100)
                 if getattr(self.args, "stream", None):
-                    _, host, title = self.args.stream
-                    resolved = self.call(dict(op="resolve", address=host))
-                    if not resolved.get("ok"):
-                        self.completed.emit("init", json.dumps(resolved))
-                        return
-                    doc = result["doc"]
+                    address, title = self.args.stream
+                    doc = dict(result["doc"], **self.args.stream_doc)
                     pane = doc["panes"][0]
-                    pane.update(host=resolved["address"], app=title)
+                    pane.update(host=address, app=title)
                     result = self.call(dict(op="apply", doc=doc))
                     if result.get("ok"):
                         self.completed.emit("init", json.dumps(result))
@@ -277,8 +284,19 @@ class Bridge(QObject):
                             self.failed.emit(resp["error"])
                         self.poll()
                         return
+                if self.args.layout:
+                    loaded = self.call(dict(op="preset", id=result["doc"].get("activePane") or result["doc"]["panes"][0]["id"],
+                                            presetId=self.args.layout))
+                    if loaded.get("ok"):
+                        loaded = self.call(dict(op="save", doc=loaded["doc"]))
+                    if loaded.get("ok"):
+                        result = dict(ok=True, doc=loaded.get("doc", result["doc"]))
+                    else:
+                        self.args.message = loaded["error"]
                 self.poll()
             self.completed.emit("init", json.dumps(result))
+            if self.args.message:
+                self.failed.emit(self.args.message)
         except Exception as exc:
             self.completed.emit("init",json.dumps({"ok":False,"error":str(exc)}))
 
@@ -401,6 +419,9 @@ class Bridge(QObject):
             if self.log.error:
                 self.failed.emit(self.log.error)
                 self.log.error = None
+        if time.monotonic() >= self.next_hdr_check:
+            self.next_hdr_check = time.monotonic() + 1
+            self.hdr.poll(any(s.get("hdr") and s["ready"] and not s["finished"] for s in state.get("sessions", [])))
         raw = json.dumps(state)
         if raw == self.last and not self.trace:
             return
@@ -457,9 +478,11 @@ class Bridge(QObject):
                 if status == -1 and 0 < n <= 134217728:
                     data = self.buffers[key][2] = bytearray(n)
                     continue
-                if status == 1 and 0 < n <= len(data):
-                    self.provider.data[f"{key}/{s['generation']}"] = QImage(data, w.value, h.value, w.value*4, QImage.Format_RGB32).copy()
-                    self.frame.emit(s["id"], f"image://stream/{key}/{s['generation']}/{seq.value}", w.value, h.value)
+                if status in (1, 2) and 0 < n <= len(data):
+                    # 2: packed 10-bit words. This format reaches the GPU without any conversion.
+                    form = QImage.Format_RGBA8888_Premultiplied if status == 2 else QImage.Format_RGB32
+                    self.provider.data[f"{key}/{s['generation']}"] = QImage(data, w.value, h.value, w.value*4, form).copy()
+                    self.frame.emit(s["id"], f"image://stream/{key}/{s['generation']}/{seq.value}{'pq' if status == 2 else ''}", w.value, h.value)
                 break
         for k in self.buffers.keys() - keep:
             del self.buffers[k]
@@ -780,7 +803,10 @@ class PrivatePointerTrace:
 
 
 def run():
-    parser = argparse.ArgumentParser()
+    # Before argparse, which prints its own messages. A plain start stays silent.
+    readable = hostos.console() if len(sys.argv) > 1 else True
+    parser = argparse.ArgumentParser(prog="Selene", allow_abbrev=False, formatter_class=argparse.RawDescriptionHelpFormatter,
+                                     epilog=cli.parser().format_help())
     parser.add_argument("--profile")
     parser.add_argument("--identity-dir")
     parser.add_argument("--web-profile",action="store_true")
@@ -789,23 +815,31 @@ def run():
     parser.add_argument("--connect-visible",action="store_true")
     parser.add_argument("--import", dest="source")
     parser.add_argument("--qt-hosts")
-    parser.add_argument("stream", nargs="*")
+    parser.add_argument("command", nargs=argparse.REMAINDER, help="see below")
     args = parser.parse_args()
     args.portable = None if args.profile else portable.data_folder()
     if args.portable:
         portable.enter(args.portable)
     args.profile = args.profile or str(args.portable / "workspace.json" if args.portable
                                        else hostos.data_dir() / "Moonlight151/workspace.json")
-    if args.web_profile and (args.mode != "default" or args.source or args.stream
+    args.stream = args.stream_doc = args.layout = args.message = None
+    if args.web_profile and (args.mode != "default" or args.source or args.command
                              or not Path(args.profile + ".web-v2.json").is_file()):
         parser.error("--web-profile requires Default and an existing v2 sibling without import or stream")
     if args.qt_hosts and not args.source:
         parser.error("--qt-hosts requires --import")
-    if args.stream and args.source:
-        parser.error("stream and --import cannot share a profile")
+    if args.command and args.source:
+        parser.error("a command and --import cannot share a profile")
+    if args.command:
+        profile = Path(args.profile).resolve()
+        code, plan, error = cli.run(args.command, lambda: cli.Engine(
+            bin_dir, profile, Path(args.identity_dir or profile.parent / "identity").resolve(), args.mode))
+        if code is not None and (readable or not (plan or {}).get("window")):
+            return code
+        plan = plan or {}
+        args.stream, args.stream_doc, args.layout, args.message = plan.get("stream"), plan.get("doc"), plan.get("layout"), error
+        args.connect_visible = args.connect_visible or plan.get("connect", False)
     if args.stream:
-        if len(args.stream) != 3 or args.stream[0] != "stream":
-            parser.error("Expected stream HOST APP")
         temporary = tempfile.TemporaryDirectory(prefix="Moonlight151-")
         if not args.identity_dir:
             args.identity_dir = str(Path(args.profile).resolve().parent / "identity")

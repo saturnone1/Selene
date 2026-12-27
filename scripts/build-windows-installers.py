@@ -176,7 +176,8 @@ def stage_workspace(source, target):
         copytree(source / name, target / name)
     for name in ('Selene.exe', 'moon151.dll', 'moon151-cli.exe', 'build-id.txt',
                  f'libcrypto-3-{ARCH}.dll', f'libssl-3-{ARCH}.dll', 'libopus-0.dll', 'SDL3.dll',
-                 'Main.qml', 'Shell.qml', 'Web.qml', 'WebLink.qml', 'Default.cmd', 'Direct.cmd', 'Moonlight.cmd'):
+                 'Main.qml', 'Shell.qml', 'Web.qml', 'WebLink.qml', 'Default.cmd', 'Direct.cmd', 'Moonlight.cmd',
+                 'Selene-cli.cmd'):
         shutil.copy2(source / name, target / name)
     for file in source.glob('LICENSE-*.txt'):
         shutil.copy2(file, target / file.name)

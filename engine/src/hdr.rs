@@ -2,9 +2,9 @@
 // Copyright (C) 2026 saturnone1 and contributors. Modifications to moonlight-stream/moonlight-qt (GPL-3.0).
 //! HDR10 support shared by negotiation, control metadata and the decoded-picture path.
 //!
-//! The renderer is a 32-bit GDI DIB, so a 10-bit PQ/BT.2020 picture is converted to
-//! BGRA8 with a documented tone map. The decoder keeps 10-bit precision until
-//! `tone_map`; true HDR10 swap-chain output is a separate display-dependent stage.
+//! The 10-bit PQ/BT.2020 picture goes to the workspace window untouched (`pack_yuv10`). Its shader
+//! converts it for an scRGB swap chain on a monitor in HDR mode, and tone maps it on any other.
+//! `tone_map` is the same conversion on the CPU, for a window that has not got the shader.
 
 /// Mastering display metadata sent by Sunshine with the HDR mode control message.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -72,6 +72,55 @@ pub fn frame_bytes(width: usize, height: usize, full_chroma: bool) -> usize {
     }
 }
 
+/// Whether the workspace windows take packed pictures now. Set by the user interface, which owns the
+/// windows; its shader shows them in HDR or tone maps them. Otherwise `tone_map` does that here.
+pub static OUTPUT: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Run `line` for every row of `out`, on a few threads: one thread is too slow for 1080p60.
+fn rows(out: &mut [u8], stride: usize, line: impl Fn(usize, &mut [u8]) + Sync) {
+    if stride == 0 {
+        return;
+    }
+    let workers = std::thread::available_parallelism().map_or(2, |n| (n.get() / 2).clamp(1, 8));
+    let share = (out.len() / stride).div_ceil(workers).max(16);
+    let line = &line;
+    std::thread::scope(|scope| {
+        for (part, block) in out.chunks_mut(share * stride).enumerate() {
+            scope.spawn(move || {
+                for (i, row) in block.chunks_mut(stride).enumerate() {
+                    line(part * share + i, row);
+                }
+            });
+        }
+    });
+}
+
+/// Pack a 10-bit planar frame into one little-endian word per pixel: Y, Cb and Cr in bits 0, 10
+/// and 20, the top two bits set. Nothing is rounded; the window's shader does the colour maths.
+pub fn pack_yuv10(src: &[u8], width: usize, height: usize, full_chroma: bool) -> Option<Vec<u8>> {
+    if src.len() != frame_bytes(width, height, full_chroma) {
+        return None;
+    }
+    let (cw, ch, shift) = if full_chroma {
+        (width, height, 0)
+    } else {
+        (width.div_ceil(2), height.div_ceil(2), 1)
+    };
+    let (luma, rest) = src.split_at(width * height * 2);
+    let (cb, cr) = rest.split_at(cw * ch * 2);
+    let mut out = vec![0u8; width * height * 4];
+    let word = |row: &[u8], i: usize| u32::from(u16::from_le_bytes([row[i * 2], row[i * 2 + 1]]) & 0x3ff);
+    rows(&mut out, width * 4, |y, line| {
+        let c = (y >> shift) * cw * 2;
+        let (luma, cb, cr) = (&luma[y * width * 2..][..width * 2], &cb[c..][..cw * 2], &cr[c..][..cw * 2]);
+        for (x, pixel) in line.chunks_exact_mut(4).enumerate() {
+            let v = word(luma, x) | word(cb, x >> shift) << 10 | word(cr, x >> shift) << 20 | 3 << 30;
+            pixel.copy_from_slice(&v.to_le_bytes());
+        }
+    });
+    Some(out)
+}
+
 fn pq_to_nits(e: f32) -> f32 {
     const M1: f32 = 2610.0 / 16384.0;
     const M2: f32 = 2523.0 / 4096.0 * 128.0;
@@ -119,7 +168,7 @@ pub fn tone_map(
     let white = peak.max(203.0) / 203.0;
     let lut = |e: f32| pq[(e.clamp(0.0, 1.0) * 1023.0 + 0.5) as usize] / 203.0;
     let mut out = vec![255u8; width * height * 4];
-    for y in 0..height {
+    rows(&mut out, width * 4, |y, line| {
         for x in 0..width {
             let (cx, cy) = if full_chroma { (x, y) } else { (x / 2, y / 2) };
             let yy = (sample(y_plane, y * width + x) - 64.0) / 876.0;
@@ -141,12 +190,12 @@ pub fn tone_map(
             let lg = -0.1246 * r + 1.1329 * g - 0.0083 * b;
             let lb = -0.0182 * r - 0.1006 * g + 1.1187 * b;
             let at = |v: f32| oetf[(v.clamp(0.0, 1.0) * 4095.0 + 0.5) as usize];
-            let o = (y * width + x) * 4;
-            out[o] = at(lb);
-            out[o + 1] = at(lg);
-            out[o + 2] = at(lr);
+            let o = x * 4;
+            line[o] = at(lb);
+            line[o + 1] = at(lg);
+            line[o + 2] = at(lr);
         }
-    }
+    });
     Some(out)
 }
 
@@ -171,7 +220,7 @@ pub fn sdr_10bit_to_bgra(
     let (y_plane, rest) = src.split_at(width * height * 2);
     let (u_plane, v_plane) = rest.split_at(cw * ch * 2);
     let mut out = vec![255u8; width * height * 4];
-    for y in 0..height {
+    rows(&mut out, width * 4, |y, line| {
         for x in 0..width {
             let (cx, cy) = if full_chroma { (x, y) } else { (x / 2, y / 2) };
             let yy = (sample(y_plane, y * width + x) - 64.0) / 876.0;
@@ -180,12 +229,12 @@ pub fn sdr_10bit_to_bgra(
             let r = yy + 1.5748 * cr;
             let b = yy + 1.8556 * cb;
             let g = (yy - 0.2126 * r - 0.0722 * b) / 0.7152;
-            let o = (y * width + x) * 4;
-            out[o] = (b.clamp(0.0, 1.0) * 255.0 + 0.5) as u8;
-            out[o + 1] = (g.clamp(0.0, 1.0) * 255.0 + 0.5) as u8;
-            out[o + 2] = (r.clamp(0.0, 1.0) * 255.0 + 0.5) as u8;
+            let o = x * 4;
+            line[o] = (b.clamp(0.0, 1.0) * 255.0 + 0.5) as u8;
+            line[o + 1] = (g.clamp(0.0, 1.0) * 255.0 + 0.5) as u8;
+            line[o + 2] = (r.clamp(0.0, 1.0) * 255.0 + 0.5) as u8;
         }
-    }
+    });
     Some(out)
 }
 
@@ -304,6 +353,43 @@ mod tests {
             0
         );
         assert!(to_r10g10b10a2_pq(&[0; 3], 2, 2, false).is_none());
+    }
+
+    #[test]
+    fn gpu_pack_keeps_every_ten_bit_code_in_place() {
+        for (full, w, h) in [(false, 5, 35), (true, 4, 40)] {
+            let n = frame_bytes(w, h, full) / 2;
+            let src: Vec<u8> = (0..n).flat_map(|i| ((i * 7 % 1024) as u16).to_le_bytes()).collect();
+            let at = |i: usize| (i * 7 % 1024) as u32;
+            let (cw, ch, s) = if full { (w, h, 0) } else { (w.div_ceil(2), h.div_ceil(2), 1) };
+            let out = pack_yuv10(&src, w, h, full).unwrap();
+            for y in 0..h {
+                for x in 0..w {
+                    let word = u32::from_le_bytes(out[(y * w + x) * 4..][..4].try_into().unwrap());
+                    let c = w * h + (y >> s) * cw + (x >> s);
+                    let want = (at(y * w + x), at(c), at(c + cw * ch), 3);
+                    assert_eq!((word & 0x3ff, word >> 10 & 0x3ff, word >> 20 & 0x3ff, word >> 30), want);
+                }
+            }
+        }
+        assert!(pack_yuv10(&[0; 3], 2, 2, false).is_none());
+    }
+
+    /// `cargo test --release conversion_speed -- --ignored --nocapture`
+    #[test]
+    #[ignore = "timing only"]
+    fn conversion_speed() {
+        for (w, h) in [(1920, 1080), (3840, 2160)] {
+            let src = frame(w, h, 502, 512);
+            let ms = |f: &dyn Fn()| {
+                let start = std::time::Instant::now();
+                (0..10).for_each(|_| f());
+                start.elapsed().as_secs_f64() * 100.0
+            };
+            let pack = ms(&|| drop(pack_yuv10(&src, w, h, false).unwrap()));
+            let tone = ms(&|| drop(tone_map(&src, w, h, false, 1000.0).unwrap()));
+            eprintln!("{w}x{h}: pack {pack:.1} ms, tone map {tone:.1} ms");
+        }
     }
 
     #[test]

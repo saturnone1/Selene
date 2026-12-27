@@ -23,6 +23,10 @@ Each item below was checked against the source in this repository.
   pressure and contact size when the host reports touch support (Sunshine, Helios). Other hosts, and the trackpad choice, use the
   relative trackpad gestures. A tap on the top edge still shows Selene's own menu button.
 - **Portable version** (`ui/portable.py`), see [Portable version](#portable-version).
+- **Command line** (`ui/cli.py`). `pair`, `list`, `quit`, `stream` and `open`, see [Command line](#command-line).
+- **HDR output** (`ui/hdr.py`, `engine/src/hdr.rs`, Settings > Video > HDR output, off by default). 10-bit HEVC or AV1 from an HDR
+  host. On a Windows monitor in HDR mode the window switches to an scRGB swap chain, with the controls at the system's SDR brightness;
+  other monitors get a tone-mapped picture. A host without a 10-bit profile streams in SDR. Not yet seen on a real HDR monitor.
 - **Korean interface text**, and Pretendard and Noto Sans KR fonts (SIL OFL, `app/res/fonts/`) compiled into the engine.
 - **Windows packaging for offline machines.** `scripts/ffmpeg_runtime.py` checks the pinned FFmpeg 9.1 runtime files by
   SHA-256, `scripts/validate-windows-runtime.py` checks the deployment folder for missing runtime DLLs, and
@@ -42,6 +46,24 @@ Settings, registered PCs, pairings and caches are kept in the `data` folder next
 - To update, unpack the new version to a new folder and move `data` there. The installed version's pairings are not taken over; pair again.
 - The file `portable.dat` next to the program turns the mode on. An AppImage does the same when `portable.dat` is next to it. macOS is not covered.
 - The installer also adds Windows Firewall rules. The portable version does not, so Windows may ask at the first LAN scan.
+
+## Command line
+
+| Command | What it does |
+|---|---|
+| `Selene-cli pair HOST [--pin 1234]` | Pairs with a host. Shows the PIN to enter there and waits for the result |
+| `Selene-cli list HOST [--csv]` | Lists the apps |
+| `Selene-cli stream HOST APP [options]` | Streams one app in its own window. The saved settings apply, options win for this start only |
+| `Selene-cli quit HOST` | Quits the app that runs on the host, which ends its stream |
+| `Selene-cli open [LAYOUT] [--connect]` | Opens the workspace, with a layout saved under that name; `--connect` connects the visible panes |
+
+- `HOST` is an address, `address:port`, or the name of a registered PC. `Selene-cli stream --help` lists the options
+  (`--1080`, `--fps 60`, `--bitrate 20000`, `--video-codec HEVC`, `--display-mode fullscreen`, `--no-vsync` and more).
+- On Windows `Selene-cli.cmd` is next to `Selene.exe` and waits for the command. `Selene.exe` takes the same commands, for shortcuts;
+  a command prompt does not wait for it. On Linux and macOS give the commands to the program itself.
+- Exit codes: 0 done, 1 failed (the reason is on stderr), 2 wrong usage. When a `stream` or `open` shortcut fails, the workspace
+  opens and shows the reason.
+- Close Selene before `pair`. A running window can overwrite the device list with its own copy. The pairing itself is kept.
 
 ## Selene compared with Moonlight
 
@@ -71,7 +93,7 @@ If a release is added later, it is built from the matching source revision (see 
 2. Clone: `git clone https://github.com/saturnone1/Selene.git`. There are no submodules.
 3. Run `pwsh ./scripts/build-selene.ps1 -Version 6.2.0`. It downloads hash-checked dependencies, builds `engine/` and `ui/`, and writes
    the installer to `dist/windows/6.2.0/`. See the [packaging notes](moonlight-readme.md#windows-installer-packaging).
-4. Run the tests: `python -m unittest discover -s tests/runtime` (packaging), `python ui/sharing_checks.py` (transfer), `python ui/top_menu_checks.py` (top-edge menu button, off-screen), `python ui/touch_checks.py` (multi-touch, off-screen), `python ui/portable_checks.py` (portable copy, its first lines say how), and `cargo test`
+4. Run the tests: `python -m unittest discover -s tests/runtime` (packaging), `python ui/sharing_checks.py` (transfer), `python ui/top_menu_checks.py` (top-edge menu button, off-screen), `python ui/touch_checks.py` (multi-touch, off-screen), `python ui/portable_checks.py` (portable copy, its first lines say how), `python ui/cli_checks.py` (command line, its first lines say how), `python ui/hdr_checks.py` (HDR output, on a hidden desktop), and `cargo test`
    in `engine/`. `engine/tests/fake_session.py` runs the built DLL against a fake host on this PC (its first lines say how). The Rust tests need the `OPENSSL_*` variables that `build-selene.ps1` sets, and its `.build-tools/runtime-*` folder on `PATH`.
 5. Pair with a host through the PC list, then start a stream.
 
