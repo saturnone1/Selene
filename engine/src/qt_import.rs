@@ -337,6 +337,7 @@ pub fn load_hosts(src: &Path) -> Result<V> {
         ("quitAppAfter", "quitAppAfter"),
         ("muteonfocusloss", "muteInBackground"),
         ("mdns", "discoverOnLan"),
+        ("clipboardsync", "clipboardSync"),
     ] {
         if let Some(&v @ ("true" | "false")) = general.get(key) {
             doc[target] = (v == "true").into();
@@ -392,6 +393,7 @@ pub fn resolve_hosts(document: &mut V, ini: &Path) -> Result<()> {
         "gamepadMouse",
         "backgroundGamepad",
         "swapGamepadButtons",
+        "clipboardSync",
         "quitAppAfter",
         "connectionWarnings",
         "configurationWarnings",

@@ -157,6 +157,8 @@ pub struct Surface {
     pub timeout_seconds: u64,
     pub(crate) default_timeout: bool,
     pub endpoint: Mutex<Option<crate::control::TransferEndpoint>>,
+    /// The host answered that it has no automatic clipboard exchange.
+    pub clipboard_unsupported: AtomicBool,
     pub input: Mutex<VecDeque<crate::input::Input>>,
     /// Pad requests of this host, read only while its pane has the pads.
     pub feedback: Mutex<Vec<(u16, crate::gamepad::Feedback)>>,
