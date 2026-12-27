@@ -26,3 +26,35 @@ count
 """)
 assert not result.isError(),result.toString()
 print('local pixel assertions',result.toInt(),sys.argv[1])
+
+edge=js.evaluate(source+"""
+function same(a,b){return JSON.stringify(a)===JSON.stringify(b)}
+let bad=[]
+// A fractional slot must still be covered to its last physical pixel in cover and auto.
+for(let fit of ['cover','auto']){
+    let r=bounds(0.4,0.4,959.2,539.2,1920,1080,fit)
+    if(r.w<r.vw||r.h<r.vh||!pixel(r,r.vl+r.vw-1,r.vt+10)||!pixel(r,r.vl+10,r.vt+r.vh-1))bad.push(['gap',fit,r])
+}
+// Zero, negative and non-finite slots produce an empty rectangle for every fit.
+for(let fit of ['auto','contain','cover','stretch',true,false])
+    for(let a of [[0,0,0,500],[0,0,500,-10],[0,0,500,0],[0,0,NaN,10],[0,0,10,Infinity],[NaN,0,10,10]]){
+        let r=bounds(a[0],a[1],a[2],a[3],1920,1080,fit)
+        if(r.w!==0||r.h!==0||r.vw!==0||r.vh!==0||pixel(r,r.l,r.t))bad.push(['empty',fit,a,r])
+    }
+// Exactly 20 % crop picks cover, like the engine's integer test; just beyond it keeps the picture.
+let edgeAuto=bounds(0,0,1600,1125,1920,1080,'auto')
+if(edgeAuto.h!==1125||edgeAuto.w!==2000)bad.push(['auto-edge',edgeAuto])
+let beyond=bounds(0,0,1600,1126,1920,1080,'auto')
+if(beyond.w!==1600)bad.push(['auto-beyond',beyond])
+// Unknown fit text means auto, as in stream_settings.rs.
+if(!same(bounds(0,0,1200,675,1920,1080,'bogus'),bounds(0,0,1200,675,1920,1080,'auto'))||!same(bounds(0,0,1202,482,1920,1080,'bogus'),bounds(0,0,1202,482,1920,1080,'auto')))bad.push(['unknown-fit'])
+// Contain never exceeds the slot; cover never falls short of it.
+for(let sw=1;sw<40;sw++)for(let sh=1;sh<40;sh++)for(let f of [[16,9],[4,3],[1,1],[9,16]]){
+    let c=bounds(0.3,0.7,sw-0.3,sh-0.7,f[0],f[1],'contain'),v=bounds(0.3,0.7,sw-0.3,sh-0.7,f[0],f[1],'cover')
+    if(c.w>c.vw||c.h>c.vh||v.w<v.vw||v.h<v.vh)bad.push(['slot',sw,sh,f,c,v])
+}
+JSON.stringify(bad.slice(0,3))
+""")
+assert not edge.isError(),edge.toString()
+assert edge.toString()=='[]','VideoBounds regressions: '+edge.toString()
+print('edge cases ok')

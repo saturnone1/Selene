@@ -72,6 +72,8 @@ pub fn template(
         .collect()
 }
 
+// `parent` is an opaque window handle that is only passed to the OS, never dereferenced.
+#[allow(clippy::not_unsafe_ptr_arg_deref)]
 pub fn select(
     parent: HWND,
     labels: &[&str],
@@ -167,6 +169,8 @@ unsafe extern "system" fn action_proc(h: HWND, msg: u32, w: usize, l: isize) -> 
     }
 }
 
+// `parent` is an opaque window handle that is only passed to the OS, never dereferenced.
+#[allow(clippy::not_unsafe_ptr_arg_deref)]
 pub fn search_commands(parent:HWND, labels:&[&str], ko:bool, rtl:bool)->Result<i32,String>{
     use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
     let title=if ko {"명령 검색"} else {"Find a command"};
