@@ -333,7 +333,7 @@ fn negotiated_stream_settings_honor_typed_and_qt_options() {
     );
     assert_eq!(
         (invalid.width, invalid.height, invalid.packet, invalid.fps),
-        (1280, 720, 1024, 30)
+        (1920, 1080, 1024, 60)
     );
 }
 
