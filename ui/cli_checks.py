@@ -34,6 +34,14 @@ if sys.platform == "win32":  # The Store build of Python does not look for these
             pass
 import main
 main.bin_dir = Path(runtime)
+if sys.argv[-1] == "FROM-SHORTCUT":  # Nobody can read the output. Report what the window is told to show.
+    sys.argv.pop()
+    main.hostos.console = lambda: False
+    start = main.Bridge.start
+    def begin(bridge):
+        bridge.failed.connect(lambda text: Path(sys.argv[2] + ".shown").write_text(text, "utf8"))
+        start(bridge)
+    main.Bridge.start = begin
 sys.exit(main.run())"""
 START = program or [sys.executable, "-B", "-c", SOURCE, str(UI), runtime]
 HIDDEN = dict(creationflags=0x08000000) if sys.platform == "win32" else {}
@@ -141,6 +149,12 @@ def main():
         out = run("quit", "Studio PC")[0]
         assert "Test & Game was quit" in out and host.of("cancel"), out
         print("stream, quit ok", flush=True)
+
+        if not program:
+            shown = Path(f"{profile}.shown")
+            windowed(shown.is_file, "message in the window", "stream", "studio pc", "Missing", "FROM-SHORTCUT")
+            assert "no app named Missing" in shown.read_text("utf8")
+            print("shortcut failure ok", flush=True)
 
         assert "Side by side" in run("open", "other", code=1)[1]
         shown = lambda: json.loads(profile.read_text("utf8"))["layout"].get("children")
