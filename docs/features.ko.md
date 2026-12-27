@@ -21,6 +21,7 @@ README에서 옮겨 온 긴 설명입니다. 구형 Qt 클라이언트(`Moonligh
 - **멀티터치 직접 전달.** 설정 > 입력 장치 > 터치 입력 방식(`engine/src/touchpad.rs`). 터치를 지원하는 호스트(Sunshine, Helios)에는 손가락마다
   위치·압력·접촉 크기를 보냅니다. 지원하지 않는 호스트이거나 터치패드 모드를 고르면 상대 이동 터치패드로 동작합니다. 화면 맨 위를 누르면
   Selene 메뉴 버튼은 그대로 나타납니다.
+- **포터블 버전**(`ui/portable.py`). [포터블 버전](#포터블-버전) 절을 참고하세요.
 - **명령줄 실행**(`ui/cli.py`). `pair`, `list`, `quit`, `stream`, `open` 명령입니다. [명령줄](#명령줄) 절을 참고하세요.
 - **HDR 출력.** 설정 > 영상 > HDR 출력(기본 끄기, `ui/hdr.py`, `engine/src/hdr.rs`). HDR 호스트의 10비트 HEVC·AV1을 받습니다. HDR이 켜진
   Windows 모니터에서는 창이 scRGB 스왑체인으로 바뀌고 버튼과 글자는 시스템의 SDR 밝기를 따릅니다. 다른 모니터에는 SDR로 톤 매핑해 보입니다.
@@ -31,6 +32,18 @@ README에서 옮겨 온 긴 설명입니다. 구형 Qt 클라이언트(`Moonligh
   검사합니다. 네트워크가 완전히 없는 환경에서 동작하는지는 시험하지 않았습니다.
 - **`engine/`의 Rust 크레이트**(`moonlight-workspace`, 라이브러리 `moon151`과 명령줄 도구). `ui/` 작업 공간 뒤에서 동작하며 `Build.ps1`이
   `moon151.dll`을 요구합니다. 영상은 고정된 `ffmpeg.exe`로 디코딩합니다.
+
+## 포터블 버전
+
+`Selene-<버전>-windows-<아키텍처>-portable.zip`은 설치 없이 쓰기가 되는 폴더 어디서나 실행됩니다. 압축을 풀고 `Selene.exe`를 실행하세요.
+설정, 등록한 PC, 페어링 정보, 캐시를 옆의 `data` 폴더에 저장하므로 폴더째 다른 PC로 옮길 수 있습니다.
+
+- **`data` 폴더를 가진 사람은 페어링한 PC에 그대로 접속할 수 있습니다.** 설치판은 인증 키를 Windows 계정으로 암호화하지만, 포터블 버전은
+  다른 PC에서도 열려야 하므로 암호화하지 않고 저장합니다(`data/identity/identity.pem`). 첫 실행 때 알려 주고, 이후에는 설정 > 포터블 버전 안내에서 볼 수 있습니다.
+- 다른 사람에게 줄 때는 `data`를 먼저 지우세요. 폴더를 잃어버렸다면 각 호스트에서 이 기기의 페어링을 해제하세요.
+- 업데이트할 때는 새 버전을 새 폴더에 풀고 `data`를 옮기세요. 설치판의 페어링은 가져오지 않으므로 다시 페어링해야 합니다.
+- 프로그램 옆의 `portable.dat` 파일이 이 방식을 켭니다. AppImage도 옆에 `portable.dat`를 두면 같습니다. macOS는 지원하지 않습니다.
+- 설치판과 달리 Windows 방화벽 규칙을 추가하지 않으므로, 처음 LAN을 검색할 때 Windows가 물어볼 수 있습니다.
 
 ## 명령줄
 
@@ -78,7 +91,7 @@ Selene은 소스에서 빌드합니다. 이 저장소에는 아직 릴리스가 
 2. 복제: `git clone https://github.com/saturnone1/Selene.git`. 서브모듈은 없습니다.
 3. `pwsh ./scripts/build-selene.ps1 -Version 6.2.0`을 실행합니다. 해시를 확인한 의존성을 내려받아 `engine/`과 `ui/`를 빌드하고
    설치 파일을 `dist/windows/6.2.0/`에 만듭니다. [패키징 안내](moonlight-readme.md#windows-installer-packaging)를 참고하세요.
-4. 테스트: `python -m unittest discover -s tests/runtime`(패키징), `python ui/sharing_checks.py`(전송), `python ui/top_menu_checks.py`(상단 메뉴 버튼, 화면 밖 실행), `python ui/cli_checks.py`(명령줄, 실행 방법은 파일 첫머리), `engine/`에서 `cargo test`.
+4. 테스트: `python -m unittest discover -s tests/runtime`(패키징), `python ui/sharing_checks.py`(전송), `python ui/top_menu_checks.py`(상단 메뉴 버튼, 화면 밖 실행), `python ui/portable_checks.py`(포터블 버전, 실행 방법은 파일 첫머리), `python ui/cli_checks.py`(명령줄, 실행 방법은 파일 첫머리), `engine/`에서 `cargo test`.
    Rust 테스트에는 `build-selene.ps1`이 설정하는 `OPENSSL_*` 변수와 `PATH`에 넣은 `.build-tools/runtime-*` 폴더가 필요합니다.
 5. PC 목록에서 호스트와 페어링한 뒤 스트림을 시작합니다.
 

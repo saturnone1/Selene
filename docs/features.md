@@ -22,6 +22,7 @@ Each item below was checked against the source in this repository.
 - **Native multi-touch** (`engine/src/touchpad.rs`, Settings > Input > Touch input mode). Every finger goes to the PC with its place,
   pressure and contact size when the host reports touch support (Sunshine, Helios). Other hosts, and the trackpad choice, use the
   relative trackpad gestures. A tap on the top edge still shows Selene's own menu button.
+- **Portable version** (`ui/portable.py`), see [Portable version](#portable-version).
 - **Command line** (`ui/cli.py`). `pair`, `list`, `quit`, `stream` and `open`, see [Command line](#command-line).
 - **HDR output** (`ui/hdr.py`, `engine/src/hdr.rs`, Settings > Video > HDR output, off by default). 10-bit HEVC or AV1 from an HDR
   host. On a Windows monitor in HDR mode the window switches to an scRGB swap chain, with the controls at the system's SDR brightness;
@@ -32,6 +33,19 @@ Each item below was checked against the source in this repository.
   `scripts/Test-MoonlightMsi.ps1` checks the built MSI. Whether the result works with no network at all has not been tested.
 - **A Rust crate in `engine/`** (`moonlight-workspace`, library `moon151` and a command-line tool) behind the `ui/` workspace.
   `Build.ps1` requires `moon151.dll`. Video is decoded by the pinned `ffmpeg.exe`.
+
+## Portable version
+
+`Selene-<version>-windows-<arch>-portable.zip` runs from any folder you can write to, without installing. Unpack it and start `Selene.exe`.
+Settings, registered PCs, pairings and caches are kept in the `data` folder next to it, so the folder can move to another PC.
+
+- **Anyone who has the `data` folder can connect to your paired PCs.** The installed version seals its key with the Windows account.
+  The portable version stores it without encryption (`data/identity/identity.pem`), because it has to open on other PCs.
+  Selene says so at the first start, and later under Settings > About this portable version.
+- Delete `data` before you give the folder to someone. If you lose the folder, unpair the device on each host.
+- To update, unpack the new version to a new folder and move `data` there. The installed version's pairings are not taken over; pair again.
+- The file `portable.dat` next to the program turns the mode on. An AppImage does the same when `portable.dat` is next to it. macOS is not covered.
+- The installer also adds Windows Firewall rules. The portable version does not, so Windows may ask at the first LAN scan.
 
 ## Command line
 
@@ -79,7 +93,7 @@ If a release is added later, it is built from the matching source revision (see 
 2. Clone: `git clone https://github.com/saturnone1/Selene.git`. There are no submodules.
 3. Run `pwsh ./scripts/build-selene.ps1 -Version 6.2.0`. It downloads hash-checked dependencies, builds `engine/` and `ui/`, and writes
    the installer to `dist/windows/6.2.0/`. See the [packaging notes](moonlight-readme.md#windows-installer-packaging).
-4. Run the tests: `python -m unittest discover -s tests/runtime` (packaging), `python ui/sharing_checks.py` (transfer), `python ui/top_menu_checks.py` (top-edge menu button, off-screen), `python ui/touch_checks.py` (multi-touch, off-screen), `python ui/cli_checks.py` (command line, its first lines say how), `python ui/hdr_checks.py` (HDR output, on a hidden desktop), and `cargo test`
+4. Run the tests: `python -m unittest discover -s tests/runtime` (packaging), `python ui/sharing_checks.py` (transfer), `python ui/top_menu_checks.py` (top-edge menu button, off-screen), `python ui/touch_checks.py` (multi-touch, off-screen), `python ui/portable_checks.py` (portable copy, its first lines say how), `python ui/cli_checks.py` (command line, its first lines say how), `python ui/hdr_checks.py` (HDR output, on a hidden desktop), and `cargo test`
    in `engine/`. `engine/tests/fake_session.py` runs the built DLL against a fake host on this PC (its first lines say how). The Rust tests need the `OPENSSL_*` variables that `build-selene.ps1` sets, and its `.build-tools/runtime-*` folder on `PATH`.
 5. Pair with a host through the PC list, then start a stream.
 

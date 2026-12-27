@@ -51,9 +51,16 @@ fn publish(path: &Path, data: &[u8]) -> Result<()> {
     temp.persist_noclobber(path)?;
     Ok(())
 }
+/// The key of a portable folder. It has to open under another account and on another PC, so the
+/// system does not seal it: whoever has the file has the pairings.
+const PORTABLE_IDENTITY: &str = "identity.pem";
 impl Identity {
     fn load(dir: &Path, create: bool) -> Result<Self> {
-        let path = dir.join(IDENTITY_FILE);
+        let sealed = dir.join(IDENTITY_FILE);
+        let portable = dir.join(PORTABLE_IDENTITY);
+        let plain = std::env::var_os("SELENE_PORTABLE").is_some()
+            || portable.try_exists()? && !sealed.try_exists()?;
+        let path = if plain { portable } else { sealed };
         if create && !path.try_exists()? {
             fs::create_dir_all(dir)?;
             let key = PKey::from_rsa(Rsa::generate(2048)?)?;
@@ -71,9 +78,10 @@ impl Identity {
             cert.set_not_after(Asn1Time::days_from_now(7300)?.as_ref())?;
             cert.sign(&key, MessageDigest::sha256())?;
             let bundle = [key.private_key_to_pem_pkcs8()?, cert.build().to_pem()?].concat();
-            publish(&path, &protect(&bundle, true)?)?;
+            publish(&path, &if plain { bundle } else { protect(&bundle, true)? })?;
         }
-        let pem = protect(&fs::read(path)?, false)?;
+        let stored = fs::read(path)?;
+        let pem = if plain { stored } else { protect(&stored, false)? };
         let key = PKey::private_key_from_pem(&pem)?;
         let cert = X509::from_pem(&pem)?;
         if !cert.public_key()?.public_eq(&key) {

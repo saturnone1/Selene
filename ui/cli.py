@@ -9,6 +9,7 @@ import argparse
 import csv
 import ctypes
 import json
+import os
 import re
 import sys
 import time
@@ -183,6 +184,8 @@ def pair(engine, options):
     literal = re.fullmatch(r"[\d.]+(:\d+)?|\[?[0-9A-Fa-f:]+\]?(:\d+)?", options.host)
     engine.register(address, "" if literal else options.host)
     print(f"Paired with {options.host}.")
+    if os.environ.get("SELENE_PORTABLE"):  # See portable.py. The window shows this at its first start.
+        print("This is a portable copy: anyone who has its data folder can connect to this host.")
 
 
 def listing(engine, options):
