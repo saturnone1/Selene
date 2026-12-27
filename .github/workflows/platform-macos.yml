@@ -1,0 +1,70 @@
+name: macOS App Bundle
+
+on:
+  pull_request:
+    paths:
+      - 'engine/**'
+      - 'ui/**'
+      - 'scripts/**'
+      - 'tests/**'
+      - '.github/workflows/platform-macos.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: macos-bundle-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: macOS bundle (${{ matrix.arch }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: macos-26
+            arch: arm64
+          - os: macos-15-intel
+            arch: x86_64
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - name: Install build tools for FFmpeg and dav1d
+        run: |
+          brew install meson ninja pkg-config
+          if [ "${{ matrix.arch }}" = "x86_64" ]; then
+            brew install nasm
+          fi
+      - name: Run Python branding and keymap tests
+        run: python -m unittest tests/runtime/test_portable_keymap.py tests/runtime/test_branding.py -v
+      - name: Build FFmpeg, engine, tests, and unsigned Selene.app
+        run: python scripts/build_macos_bundle.py --version "$(head -n 1 app/version.txt)" --out build/macos --test
+      - name: Test engine loopback stream and VideoToolbox probe
+        run: python tests/platform/stream_check.py --engine build/macos/runtime --host build/macos/tests/test_host
+      - name: Unpack Selene.app and stream through packaged app (offscreen)
+        env:
+          QT_QPA_PLATFORM: offscreen
+          QT_QUICK_BACKEND: software
+        run: |
+          ARCHIVE="$(ls dist/macos/*/Selene-*-macos-${{ matrix.arch }}.zip)"
+          rm -rf build/unpacked && mkdir -p build/unpacked
+          ditto -x -k "$ARCHIVE" build/unpacked
+          APP="build/unpacked/Selene.app/Contents/MacOS/Selene"
+          CLI="build/unpacked/Selene.app/Contents/MacOS/moon151-cli"
+          test -x "$APP"
+          test -x "$CLI"
+          python tests/platform/stream_check.py --app "$APP" --cli "$CLI" --host build/macos/tests/test_host
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Selene-macOS-${{ matrix.arch }}-${{ github.event.pull_request.number || 'manual' }}
+          path: dist/macos/*/Selene-*-macos-${{ matrix.arch }}.zip
+          compression-level: 0
+          if-no-files-found: error
