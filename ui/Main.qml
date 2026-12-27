@@ -133,6 +133,8 @@ Rectangle {
     readonly property int unit:4
     readonly property int gutter:width<1100?6*unit:8*unit
     readonly property int motion:reduced?0:140
+    readonly property int motionFast:reduced?0:110
+    readonly property int motionPanel:reduced?0:200
     readonly property int targetSize:11*unit
     readonly property color outline:bright?"#536159":"#828b91"
     readonly property color focusColor:bright?"#283226":"#ffffff"
@@ -273,6 +275,13 @@ Rectangle {
     property bool resizeMode:false
     readonly property color muted: bright?"#48544d":"#afb5bc"
     readonly property color panel: bright?"#ffffff":"#242729"
+    readonly property color dockSurface:bright?"#f8faf6":"#1b1e21"
+    readonly property color dockSection:bright?"#eef2eb":"#23272b"
+    readonly property color dockHighlight:bright?"#ffffff":"#18ffffff"
+    readonly property color dockBorder:bright?"#cfd8ca":"#16ffffff"
+    readonly property color studioSurface:bright?"#e9ede6":"#111417"
+    readonly property color studioSurfaceHover:bright?"#e1e7dd":"#161a1e"
+    readonly property color studioBorder:bright?"#c6d0c2":"#16ffffff"
     readonly property color ink: "#111411"
     function dividers(n,path,x,y,w,h){
         if(!n||n.pane)return []
@@ -465,6 +474,7 @@ Rectangle {
     readonly property bool modalOpen:dialog.visible||keysDialog.visible||ratio.visible||picker.visible||pathPicker.visible||shareOpen.visible||saveTarget.visible||presetEditor.visible||closeDraft.visible||help.visible||assignDialog.visible||technical.visible||commands.visible
     property string zoomId:""
     property string menuKind:""
+    property string menuTab:"layout"
     property bool hoverMenu:false
     property var menuOrigin:null
     property var keepSet:({})
@@ -1406,11 +1416,15 @@ Rectangle {
         Accessible.pressed:pressed
         Accessible.onPressAction:if(enabled&&visible)clicked(null)
         property bool pressOverlay:true
-        Rectangle{anchors.fill:parent;color:app.pressedFill;visible:parent.pressOverlay&&parent.pressed;radius:8}
+        Rectangle{anchors.fill:parent;color:app.pressedFill;opacity:parent.pressOverlay&&parent.pressed?1:0;visible:opacity>0.01;radius:8
+            Behavior on opacity { NumberAnimation { duration: app.motionFast } }
+        }
         property bool repeatKeys:true
         Keys.onReturnPressed:event=>{if(enabled&&visible&&(repeatKeys||!event.isAutoRepeat))clicked(null)}
         Keys.onSpacePressed:event=>{if(enabled&&visible&&(repeatKeys||!event.isAutoRepeat))clicked(null)}
-        Rectangle { anchors.fill: parent; color: "transparent"; radius: 7; border.color:app.focusColor; visible: parent.activeFocus ;border.width:2 }
+        Rectangle { anchors.fill: parent; color: "transparent"; radius: 7; border.color:app.focusColor; opacity: parent.activeFocus?1:0; visible: opacity>0.01; border.width:2
+            Behavior on opacity { NumberAnimation { duration: app.motionFast } }
+        }
     }
     function seek(list,index){
         if(index<0||index>=list.count||capturedId)return
@@ -1499,8 +1513,10 @@ Rectangle {
         color: primary ? (hit.containsMouse?primaryHover:lime) : hit.containsMouse?hoverFill:active?chosenFill:"transparent"
         border.color:app.outline; border.width: outlined?1:0
         opacity: enabled?1:0.39
-        scale:1
-        Behavior on color { ColorAnimation { duration: app.motion } }
+        transformOrigin: Item.Center
+        scale: enabled&&hit.pressed?0.97:(enabled&&hit.containsMouse?1.01:1.0)
+        Behavior on scale { NumberAnimation { duration: app.motionFast; easing.type: Easing.OutCubic } }
+        Behavior on color { ColorAnimation { duration: app.motionFast } }
         Row {
             id: content; anchors.centerIn: parent; spacing:2*unit
             LayoutGlyph { kind: btn.shape; preset:btn.preset;filled:!!preset&&btn.active;width:preset?30:24;height:preset?24:16;visible: !!btn.shape||!!preset; ink: primary?app.ink:active?accent:buttonInk; anchors.verticalCenter: parent.verticalCenter }
@@ -1646,8 +1662,8 @@ Rectangle {
         Accessible.role:Accessible.StaticText
         Accessible.name:t1.text+" · "+t2.text
         width:Math.min(parent.width-16,(compact?t1.implicitWidth:Math.max(t1.implicitWidth,t2.implicitWidth))+20)
-        T{id:t1;x:10;y:3;width:parent.width-20;elide:Text.ElideRight;font.pixelSize:14;color:"white";text:(parent.parent.width<280?"":(streamInfo.width||"–")+"×"+(streamInfo.height||"–"))+(compact?"   "+tx("디코딩")+" "+(streamInfo.decodedFps??"–")+" FPS · "+tx("목표")+" "+(streamInfo.fps??"–"):"   "+tx("목표")+" "+(streamInfo.fps??"–")+" FPS   "+tx("디코딩")+" "+(streamInfo.decodedFps??"–")+" FPS")}
-        T{id:t2;visible:!compact;x:10;y:t1.implicitHeight+8;width:parent.width-20;elide:Text.ElideRight;font.pixelSize:14;color:"white";text:(streamInfo.frames??"–")+tx(" 프레임")+"    "+tx("복구 요청")+" "+(streamInfo.recoveries??"–")+"    #"+(streamInfo.generation??"–")}
+        T{id:t1;x:10;y:3;font.pixelSize:14;color:"white";text:(parent.parent.width<280?"":(streamInfo.width||"–")+"×"+(streamInfo.height||"–"))+(compact?"   "+tx("디코딩")+" "+(streamInfo.decodedFps??"–")+" FPS · "+tx("목표")+" "+(streamInfo.fps??"–"):"   "+tx("목표")+" "+(streamInfo.fps??"–")+" FPS   "+tx("디코딩")+" "+(streamInfo.decodedFps??"–")+" FPS")}
+        T{id:t2;visible:!compact;x:10;y:t1.implicitHeight+8;font.pixelSize:14;color:"white";text:(streamInfo.frames??"–")+tx(" 프레임")+"    "+tx("복구 요청")+" "+(streamInfo.recoveries??"–")+"    #"+(streamInfo.generation??"–")}
     }
     // Register a drawn generation once per visible image, including duplicate thumbnails.
     property int surfaceSerial:0
@@ -1670,6 +1686,45 @@ Rectangle {
         property bool captured: app.active===pid&&playing&&enabled
         clip:!playing
         Rectangle{anchors.fill:parent;color:videoCanvas}
+        Rectangle{
+            id:studioIdleCard
+            anchors.fill:parent;anchors.margins:video.layoutPreview?0:6
+            visible:!video.playing&&!video.web&&!video.layoutPreview
+            radius:10
+            color:idleHover.hovered?studioSurfaceHover:studioSurface
+            border.width:1
+            border.color:chosen===video.pid&&stage?"#55bcfa52":idleHover.hovered?"#2cffffff":studioBorder
+            Behavior on color { ColorAnimation { duration: app.motionFast } }
+            Behavior on border.color { ColorAnimation { duration: app.motionFast } }
+            HoverHandler{id:idleHover;blocking:false}
+            Rectangle{
+                visible:studioIdleCard.width>=160&&studioIdleCard.height>=96
+                x:12;y:12;height:28;radius:14
+                width:Math.min(studioIdleCard.width-24,slotTagRow.implicitWidth+20)
+                color:bright?"#12000000":"#14ffffff"
+                border.width:1;border.color:bright?"#18000000":"#18ffffff"
+                Row{
+                    id:slotTagRow;anchors.centerIn:parent;spacing:7
+                    Rectangle{
+                        width:7;height:7;radius:3.5;anchors.verticalCenter:parent.verticalCenter
+                        color:video.s.finished?videoError:(video.s.ready?lime:(video.s.id?"#f5b942":"#6b737b"))
+                    }
+                    T{
+                        anchors.verticalCenter:parent.verticalCenter
+                        font.pixelSize:13;font.weight:700
+                        color:chosen===video.pid?accent:buttonInk
+                        text:numberAt(video.pid)
+                    }
+                    T{
+                        anchors.verticalCenter:parent.verticalCenter
+                        width:Math.min(implicitWidth,Math.max(0,studioIdleCard.width-96))
+                        elide:Text.ElideMiddle
+                        font.pixelSize:13;font.weight:500;color:muted
+                        text:name(video.pid)
+                    }
+                }
+            }
+        }
         readonly property real density: Screen.devicePixelRatio
         readonly property real pixels: density*app.scale
         readonly property point origin: {
@@ -1687,10 +1742,10 @@ Rectangle {
             width:video.rectPx.w/video.pixels;height:video.rectPx.h/video.pixels
         }
         Column{
-            id:notice;anchors.centerIn:parent;width:parent.width-32;spacing:10;visible:!video.layoutPreview&&!video.playing&&!video.web&&parent.width>=110
-            T{width:parent.width;horizontalAlignment:Text.AlignHCenter;wrapMode:Text.Wrap;maximumLineCount:2;elide:Text.ElideRight;font.pixelSize:video.s.finished?18:16;font.weight:video.s.finished?700:500;color:video.s.finished?videoError:videoHint
+            id:notice;anchors.centerIn:parent;width:Math.min(420,parent.width-48);spacing:8;visible:!video.layoutPreview&&!video.playing&&!video.web&&parent.width>=110
+            T{width:parent.width;horizontalAlignment:Text.AlignHCenter;wrapMode:Text.Wrap;maximumLineCount:2;elide:Text.ElideRight;font.pixelSize:video.s.finished?17:16;font.weight:video.s.finished?700:600;color:video.s.finished?videoError:buttonInk
                 text:video.s.finished?(video.s.retry?tx("자동 재연결 대기"):tx("연결 종료")):video.s.status||(host(pane(video.pid))?tx("연결 대기"):tx("기기 미지정"))}
-            T{visible:!!video.s.finished&&!!video.s.status&&notice.parent.height>=170;width:parent.width;horizontalAlignment:Text.AlignHCenter;wrapMode:Text.Wrap;maximumLineCount:4;elide:Text.ElideRight;font.pixelSize:14;color:videoHint;text:video.s.status||""}
+            T{visible:!!video.s.finished&&!!video.s.status&&notice.parent.height>=170;width:parent.width;horizontalAlignment:Text.AlignHCenter;wrapMode:Text.Wrap;maximumLineCount:4;elide:Text.ElideRight;font.pixelSize:13;color:muted;text:video.s.status||""}
             Btn{visible:!!video.s.finished&&!video.s.retry&&notice.parent.width>=200&&notice.parent.height>=120&&!!host(pane(video.pid));anchors.horizontalCenter:parent.horizontalCenter;primary:true;label:tx("다시 연결");accessibilityLabel:tx("다시 연결")+" "+numberAt(video.pid);onTap:{select(video.pid);call("connect",{id:video.pid})}}
         }
                 MultiPointTouchArea{
@@ -2754,11 +2809,30 @@ Rectangle {
                     objectName:"emptyChoice"
                     visible:!directMode&&isEmptyPane(st.pid)&&st.width>=216&&st.height>=128
                     anchors.fill:parent;color:videoCanvas
-                    Column{anchors.centerIn:parent;spacing:8
-                        T{anchors.horizontalCenter:parent.horizontalCenter;text:tx("빈 칸 ")+numberAt(st.pid);color:videoHint}
-                        Row{anchors.horizontalCenter:parent.horizontalCenter;spacing:8
-                            Btn{glyph:"network";label:tx("웹 연결");accessibilityLabel:tx("웹 연결")+" "+numberAt(st.pid);primary:true;onTap:openAssign(st.pid,"web")}
-                            Btn{glyph:"devices";label:tx("PC 연결");accessibilityLabel:tx("PC 연결")+" "+numberAt(st.pid);outlined:true;onTap:openAssign(st.pid,"pc")}
+                    Rectangle{
+                        anchors.fill:parent;anchors.margins:6;radius:10
+                        color:emptyHover.hovered?studioSurfaceHover:studioSurface
+                        border.width:1;border.color:chosen===st.pid?"#55bcfa52":emptyHover.hovered?"#2cffffff":studioBorder
+                        Behavior on color { ColorAnimation { duration: app.motionFast } }
+                        Behavior on border.color { ColorAnimation { duration: app.motionFast } }
+                        HoverHandler{id:emptyHover;blocking:false}
+                        Rectangle{
+                            x:12;y:12;height:28;radius:14;width:emptyBadgeRow.implicitWidth+20
+                            color:bright?"#12000000":"#14ffffff";border.width:1;border.color:bright?"#18000000":"#18ffffff"
+                            Row{
+                                id:emptyBadgeRow;anchors.centerIn:parent;spacing:7
+                                Rectangle{width:7;height:7;radius:3.5;color:"#6b737b";anchors.verticalCenter:parent.verticalCenter}
+                                T{text:numberAt(st.pid);font.pixelSize:13;font.weight:700;color:chosen===st.pid?accent:buttonInk;anchors.verticalCenter:parent.verticalCenter}
+                                T{text:tx("빈 칸");font.pixelSize:13;font.weight:500;color:muted;anchors.verticalCenter:parent.verticalCenter}
+                            }
+                        }
+                        Column{anchors.centerIn:parent;spacing:10;width:parent.width-32
+                            T{anchors.horizontalCenter:parent.horizontalCenter;text:tx("빈 칸 ")+numberAt(st.pid);font.pixelSize:17;font.weight:700;color:buttonInk}
+                            T{anchors.horizontalCenter:parent.horizontalCenter;text:tx("PC 또는 웹 소스를 연결하세요");font.pixelSize:13;color:muted}
+                            Row{anchors.horizontalCenter:parent.horizontalCenter;spacing:8
+                                Btn{glyph:"network";label:tx("웹 연결");accessibilityLabel:tx("웹 연결")+" "+numberAt(st.pid);primary:true;onTap:openAssign(st.pid,"web")}
+                                Btn{glyph:"devices";label:tx("PC 연결");accessibilityLabel:tx("PC 연결")+" "+numberAt(st.pid);outlined:true;onTap:openAssign(st.pid,"pc")}
+                            }
                         }
                     }
                 }
@@ -2885,18 +2959,23 @@ Rectangle {
             }
         }
         Item{
-            visible:app.dropActive;anchors.fill:parent;enabled:false
+            opacity:app.dropActive?1:0;visible:opacity>0.01;anchors.fill:parent;enabled:false
+            scale:app.dropActive?1.0:0.985;transformOrigin:Item.Center
+            Behavior on opacity { NumberAnimation { duration: app.motionFast; easing.type: Easing.OutCubic } }
+            Behavior on scale { NumberAnimation { duration: app.motionFast; easing.type: Easing.OutCubic } }
             Repeater{model:app.dropActive?stageCells:[]
                 Rectangle{
                     x:modelData.l/dpr+2;y:modelData.t/dpr+2;width:(modelData.r-modelData.l)/dpr-4;height:(modelData.b-modelData.t)/dpr-4
-                    radius:8;color:app.dropCell===modelData.id?"#42bcfa52":"#22212729";border.width:3
+                    radius:10;color:app.dropCell===modelData.id?"#42bcfa52":"#22212729";border.width:2
                     border.color:shareRef(modelData.id)?lime:"#80ffffff"
+                    Behavior on color { ColorAnimation { duration: app.motionFast } }
                     T{anchors.centerIn:parent;width:parent.width-20;horizontalAlignment:Text.AlignHCenter;elide:Text.ElideMiddle;font.pixelSize:18;font.weight:700;color:"white"
                         text:numberAt(modelData.id)+" "+name(modelData.id)+(shareRef(modelData.id)?"":" · "+tx("연결 필요"))}
                 }
             }
             Rectangle{
-                x:12;y:6;width:parent.width-24;height:44;radius:8;color:app.dropCell==="*"?lime:"#ee153846";border.width:2;border.color:lime
+                x:12;y:6;width:parent.width-24;height:44;radius:10;color:app.dropCell==="*"?lime:"#ee153846";border.width:2;border.color:lime
+                Behavior on color { ColorAnimation { duration: app.motionFast } }
                 T{anchors.centerIn:parent;font.pixelSize:17;font.weight:700;color:app.dropCell==="*"?ink:"white";text:tx("전체 연결 칸에 보내기")}
             }
         }
@@ -2909,10 +2988,15 @@ Rectangle {
             Keys.onSpacePressed:openMenu("layout")
             onClicked:toggleMenu()
             readonly property bool hot:containsMouse||activeFocus||pressed
-            Rectangle{width:parent.width;height:3;color:lime;visible:topGrab.hot}
+            Rectangle{width:parent.width;height:3;color:lime;opacity:topGrab.hot?1:0;visible:opacity>0.01
+                Behavior on opacity { NumberAnimation { duration: app.motionFast } }
+            }
             Rectangle{
-                visible:topGrab.hot;anchors.horizontalCenter:parent.horizontalCenter
+                opacity:topGrab.hot?1:0;visible:opacity>0.01;anchors.horizontalCenter:parent.horizontalCenter
+                y:topGrab.hot?0:-6
                 width:hintText.implicitWidth+32;height:parent.height;radius:6;color:lime
+                Behavior on opacity { NumberAnimation { duration: app.motionFast; easing.type: Easing.OutCubic } }
+                Behavior on y { NumberAnimation { duration: app.motionFast; easing.type: Easing.OutCubic } }
                 T{id:hintText;anchors.centerIn:parent;text:tx("메뉴 열기")+"  ▾";font.pixelSize:13;font.weight:700;color:ink}
             }
         }
@@ -2946,12 +3030,18 @@ Rectangle {
                     ToolTip.delay:650
                     ToolTip.visible:containsMouse&&!edgeZones.origin
                     Rectangle{
-                        anchors.centerIn:parent;opacity:grip.hot?1:0.32
+                        anchors.centerIn:parent;opacity:grip.hot?1:0.36
+                        scale:grip.hot?1.08:1.0
+                        Behavior on opacity { NumberAnimation { duration: app.motionFast } }
+                        Behavior on scale { NumberAnimation { duration: app.motionFast; easing.type: Easing.OutCubic } }
                         width:Math.min(24,parent.width);height:Math.min(24,parent.height)
                         color:"#dc153846";radius:6
+                        border.width:grip.hot?1:0;border.color:"#66bcfa52"
                         Grid{
                             anchors.centerIn:parent;columns:2;spacing:2
-                            Repeater{model:6;Rectangle{width:3;height:3;radius:1.5;color:"#c7efff"}}
+                            Repeater{model:6;Rectangle{width:3;height:3;radius:1.5;color:grip.hot?lime:"#c7efff"
+                                Behavior on color { ColorAnimation { duration: app.motionFast } }
+                            }}
                         }
                     }
                     cursorShape:pressed?Qt.ClosedHandCursor:Qt.OpenHandCursor
@@ -3122,141 +3212,242 @@ Rectangle {
         Rectangle{
             id:layoutPanel;objectName:"layoutPanel";visible:menuKind==="layout"||menuKind==="keep"
             HoverHandler{id:panelHover}
-            x:(parent.width-width)/2;y:10;width:Math.min(parent.width-20,888);height:Math.min(parent.height-20,layoutCol.height+36)
-            radius:14;color:panel;border.color:app.lineColor
-            onVisibleChanged:if(visible&&app.motion>0)panelIn.restart()
-            NumberAnimation{id:panelIn;target:layoutPanel;property:"opacity";from:0;to:1;duration:app.motion;easing.type:Easing.OutCubic}
+            x:(parent.width-width)/2;y:10;width:Math.min(parent.width-24,920);height:Math.min(parent.height-20,layoutCol.height+28)
+            radius:16;color:dockSurface;border.color:dockBorder;border.width:1
+            transformOrigin:Item.Top
+            Rectangle{
+                anchors.top:parent.top;anchors.left:parent.left;anchors.right:parent.right
+                anchors.leftMargin:16;anchors.rightMargin:16;height:1;color:dockHighlight
+            }
+            onVisibleChanged:{
+                if(visible){
+                    if(app.motionPanel>0)panelIn.restart()
+                    else{opacity=1;y=10;scale=1}
+                }
+            }
+            ParallelAnimation{
+                id:panelIn
+                NumberAnimation{target:layoutPanel;property:"opacity";from:0;to:1;duration:app.motionPanel;easing.type:Easing.OutCubic}
+                NumberAnimation{target:layoutPanel;property:"y";from:-4;to:10;duration:app.motionPanel;easing.type:Easing.OutCubic}
+                NumberAnimation{target:layoutPanel;property:"scale";from:0.985;to:1.0;duration:app.motionPanel;easing.type:Easing.OutCubic}
+            }
             MouseArea{anchors.fill:parent;acceptedButtons:Qt.AllButtons;onWheel:w=>w.accepted=true}
             Flickable{
                 id:panelScroll;anchors.fill:parent;anchors.margins:12;clip:true
-                contentHeight:layoutCol.height+12;boundsBehavior:Flickable.StopAtBounds
+                contentHeight:layoutCol.height+8;boundsBehavior:Flickable.StopAtBounds
                 ScrollBar.vertical:ScrollBar{id:panelRail;policy:ScrollBar.AsNeeded}
                 onVisibleChanged:if(visible)contentY=0
                 Column{
-                id:layoutCol;x:6;y:6;width:panelScroll.width-12-(panelScroll.contentHeight>panelScroll.height?panelRail.width:0);spacing:12
+                id:layoutCol;x:4;y:4;width:panelScroll.width-8-(panelScroll.contentHeight>panelScroll.height?panelRail.width:0);spacing:12
                 Item{width:parent.width;height:targetSize
-                    Icon{id:menuMoon;glyph:"moon";tone:1;width:28;anchors.verticalCenter:parent.verticalCenter}
-                    T{id:menuTitle;anchors.left:menuMoon.right;anchors.leftMargin:10;anchors.verticalCenter:parent.verticalCenter;font.weight:700;font.pixelSize:20;text:menuKind==="keep"?tx("남길 칸 선택"):tx("빠른 배치")}
-                    T{objectName:"inputLine";anchors.left:menuTitle.right;anchors.leftMargin:16;anchors.right:menuClose.left;anchors.rightMargin:10;anchors.verticalCenter:parent.verticalCenter;horizontalAlignment:Text.AlignRight;elide:Text.ElideMiddle;color:muted;font.pixelSize:15;text:menuKind==="keep"?inputLine():tx("숫자 키로 칸 선택")}
+                    Icon{id:menuMoon;glyph:"moon";tone:1;width:26;anchors.verticalCenter:parent.verticalCenter}
+                    T{id:menuTitle;anchors.left:menuMoon.right;anchors.leftMargin:10;anchors.verticalCenter:parent.verticalCenter;font.weight:700;font.pixelSize:19;text:menuKind==="keep"?tx("남길 칸 선택"):tx("빠른 제어")}
+                    Rectangle{
+                        anchors.right:menuClose.left;anchors.rightMargin:10;anchors.verticalCenter:parent.verticalCenter
+                        height:30;radius:15;width:Math.min(Math.max(120,menuTitle.parent.width-menuTitle.x-menuTitle.width-menuClose.width-32),inputLineText.implicitWidth+24)
+                        color:dockSection;border.width:1;border.color:dockBorder
+                        T{id:inputLineText;objectName:"inputLine";anchors.centerIn:parent;width:parent.width-18;horizontalAlignment:Text.AlignHCenter;elide:Text.ElideMiddle;color:app.active?accent:muted;font.pixelSize:13;font.weight:600;text:menuKind==="keep"?inputLine():(tx("선택")+" "+numberAt(chosen)+" · "+tx("입력")+" "+(app.active?numberAt(app.active):"-")+" · "+tx("전송")+" "+shareSummary())}
+                    }
                     Btn{id:menuClose;anchors.right:parent.right;glyph:"close";accessibilityLabel:tx("닫기");onTap:closeMenu()}
                 }
-                Rectangle{width:parent.width;height:1;color:app.lineColor;visible:menuKind==="layout"}
+                Rectangle{
+                    id:dockTabs;visible:menuKind==="layout";width:parent.width;height:42;radius:10;color:dockSection;border.width:1;border.color:dockBorder
+                    readonly property var activeTabItem:menuTab==="share"?tabShareBtn:(menuTab==="session"?tabSessionBtn:tabLayoutBtn)
+                    Rectangle{
+                        id:tabIndicator
+                        y:4;height:parent.height-8;radius:7
+                        x:dockTabs.activeTabItem.x;width:dockTabs.activeTabItem.width
+                        color:bright?"#ffffff":panel;border.width:1;border.color:chosenFill
+                        Behavior on x { NumberAnimation { duration: app.motionPanel; easing.type: Easing.OutCubic } }
+                        Behavior on width { NumberAnimation { duration: app.motionPanel; easing.type: Easing.OutCubic } }
+                    }
+                    Row{
+                        anchors.fill:parent;anchors.margins:4;spacing:4
+                        readonly property real tabW:(width-8)/3
+                        Item{
+                            id:tabLayoutBtn;width:parent.tabW;height:parent.height
+                            T{anchors.centerIn:parent;text:tx("배치");font.pixelSize:14;font.weight:700;color:menuTab==="layout"?accent:buttonInk
+                                Behavior on color { ColorAnimation { duration: app.motionFast } }
+                            }
+                            Hit{objectName:"tabLayout";onClicked:{hoverMenu=false;menuTab="layout"}}
+                        }
+                        Item{
+                            id:tabSessionBtn;width:parent.tabW;height:parent.height
+                            T{anchors.centerIn:parent;text:tx("세션");font.pixelSize:14;font.weight:700;color:menuTab==="session"?accent:buttonInk
+                                Behavior on color { ColorAnimation { duration: app.motionFast } }
+                            }
+                            Hit{objectName:"tabSession";onClicked:{hoverMenu=false;menuTab="session"}}
+                        }
+                        Item{
+                            id:tabShareBtn;width:parent.tabW;height:parent.height
+                            Row{anchors.centerIn:parent;spacing:6
+                                T{text:tx("공유");font.pixelSize:14;font.weight:700;color:menuTab==="share"?accent:buttonInk
+                                    Behavior on color { ColorAnimation { duration: app.motionFast } }
+                                }
+                                Rectangle{
+                                    width:7;height:7;radius:3.5;anchors.verticalCenter:parent.verticalCenter
+                                    visible:(engineState.inbox||[]).some(i=>i.unread)||(engineState.sharing||[]).some(j=>j.status==="running"||j.status==="queued")
+                                    color:lime
+                                }
+                            }
+                            Hit{objectName:"tabShare";onClicked:{hoverMenu=false;menuTab="share"}}
+                        }
+                    }
+                }
                 component Tool:Btn{
-                    radius:7;fitLabel:true
+                    radius:8;fitLabel:true
                     ToolTip.text:accessibilityLabel||label
                     ToolTip.visible:visible&&hitItem.containsMouse&&(labelClipped||!!accessibilityLabel)
                 }
                 component Strip:Grid{
-                    width:parent.width;spacing:6;columns:4;visible:menuKind==="layout"
+                    width:parent.width;spacing:8;columns:4
                     readonly property real cellWidth:(width-spacing*(columns-1))/columns
                 }
                 component CellTool:Tool{width:parent.cellWidth}
-                Strip{columns:5
-                    Repeater{model:[["single","단일"],["lr","좌우"],["tb","상하"],["big","큰 칸 + 2"],["four","4칸"]]
-                        Rectangle{
-                            id:thumb
-                            readonly property bool selected:!zoomId&&layoutKind()===modelData[0]
-                            width:parent.cellWidth;height:96;radius:10
-                            color:selected?chosenFill:thumbHit.containsMouse?hoverFill:app.well
-                            border.width:selected?2:0;border.color:accent
-                            LayoutGlyph{anchors.horizontalCenter:parent.horizontalCenter;y:13;width:76;height:44
-                                kind:modelData[0];filled:true;ink:thumb.selected?accent:muted}
-                            T{anchors.horizontalCenter:parent.horizontalCenter;y:64;text:tx(modelData[1]);font.weight:650;color:thumb.selected?accent:buttonInk}
-                            Icon{visible:thumb.selected;glyph:"check";tone:1;x:parent.width-26;y:8;width:16}
-                            Hit{id:thumbHit;objectName:tx("배치")+" "+tx(modelData[1]);Accessible.selected:thumb.selected;onClicked:applyPreset(modelData[0])}
-                        }
-                    }
-                }
-                Strip{columns:4
-                    CellTool{label:tx("이전 배치");glyph:"reset";enabled:!!undo;onTap:{undoLayout();closeMenu()}}
-                    CellTool{label:isFull?tx("창 모드"):tx("전체화면");glyph:"screen";active:isFull;onTap:{closeMenu();isFull=!isFull;bridge.window(isFull?"fullscreen":"windowed")}}
-                    CellTool{label:contentOnly?tx("조작 표시"):tx("화면만 보기");glyph:"grid";active:contentOnly;onTap:{contentOnly=!contentOnly;closeMenu()}}
-                    CellTool{label:tx("편집");glyph:"plan";onTap:{closeMenu(false);page=3}}
-                }
-                Rectangle{
-                    visible:menuKind==="layout";width:parent.width;height:sourceStack.height+24;radius:10;color:app.well
-                    Column{
-                        id:sourceStack;x:14;y:12;width:parent.width-28;spacing:10
-                        Row{width:parent.width;spacing:12
-                            T{id:currentNumber;text:tx("현재 칸 ")+numberAt(chosen);color:accent;font.weight:700;font.pixelSize:20}
-                            T{width:parent.width-currentNumber.width-inputState.width-24;text:name(chosen);elide:Text.ElideMiddle;font.weight:700;font.pixelSize:20}
-                            T{id:inputState;width:Math.min(implicitWidth,parent.width*.42);elide:Text.ElideMiddle;anchors.verticalCenter:parent.verticalCenter
-                                color:app.active?accent:muted;text:app.active?tx("입력")+"  "+commandName(app.active,true):tx("입력 대상 없음")}
-                        }
-                        Strip{columns:5
-                            CellTool{glyph:"network";label:tx("웹으로 교체");primary:isWeb(chosen)||!host(pane(chosen));enabled:!!chosen;onTap:{closeMenu(false);openAssign(chosen,"web")}}
-                            CellTool{glyph:"devices";label:tx("PC로 교체");primary:!isWeb(chosen)&&!!host(pane(chosen));enabled:!!chosen;onTap:{closeMenu(false);openAssign(chosen,"pc")}}
-                            CellTool{glyph:"swap";label:tx("창 분리");enabled:!!chosen&&!detachItems[chosen];onTap:detachPane(chosen)}
-                            CellTool{glyph:"mouse";label:active?tx("입력 중"):tx("입력 대상 지정");active:!!chosen&&app.active===chosen
-                                enabled:!!session(chosen).ready&&!isWeb(chosen);onTap:if(!active){closeMenu();activate({id:chosen,generation:session(chosen).generation})}}
-                            CellTool{label:tx("입력 해제");enabled:!!app.active;onTap:{requestedInput=null;bridge.unlock()}}
-                        }
-                        Rectangle{visible:cells.length>1;width:parent.width;height:1;color:app.lineColor}
-                        Row{visible:cells.length>1;width:parent.width;spacing:6
-                            T{width:90;height:targetSize;verticalAlignment:Text.AlignVCenter;text:tx("한 칸 크게");elide:Text.ElideRight;color:muted;font.pixelSize:14}
-                            Strip{width:parent.width-96-(zoomId?124:0);columns:Math.min(4,Math.max(1,cells.length))
-                                Repeater{id:zoomChips;model:menuKind==="layout"?cells:[]
-                                    CellTool{label:chipName(modelData.id);accessibilityLabel:(zoomId===modelData.id?tx("분할 복귀 ")+" ":tx("확대 "))+commandName(modelData.id,true)
-                                        active:zoomId===modelData.id||(!zoomId&&chosen===modelData.id);glyph:isWeb(modelData.id)?"network":"devices";onTap:toggleZoom(modelData.id)}
-                                }
+                // ---- Tab 1: Layout ----
+                Column{
+                    width:parent.width;spacing:12;visible:menuKind==="layout"&&menuTab==="layout"
+                    Strip{columns:5
+                        Repeater{model:[["single","단일"],["lr","좌우"],["tb","상하"],["big","큰 칸 + 2"],["four","4칸"]]
+                            Rectangle{
+                                id:thumb
+                                readonly property bool selected:!zoomId&&layoutKind()===modelData[0]
+                                width:parent.cellWidth;height:96;radius:10
+                                color:selected?chosenFill:thumbHit.containsMouse?hoverFill:dockSection
+                                border.width:selected?2:1;border.color:selected?accent:dockBorder
+                                transformOrigin:Item.Center
+                                scale:thumbHit.pressed?0.97:(thumbHit.containsMouse?1.01:1.0)
+                                Behavior on scale { NumberAnimation { duration: app.motionFast; easing.type: Easing.OutCubic } }
+                                Behavior on color { ColorAnimation { duration: app.motionFast } }
+                                Behavior on border.color { ColorAnimation { duration: app.motionFast } }
+                                LayoutGlyph{anchors.horizontalCenter:parent.horizontalCenter;y:13;width:76;height:44
+                                    kind:modelData[0];filled:true;ink:thumb.selected?accent:muted}
+                                T{anchors.horizontalCenter:parent.horizontalCenter;y:64;text:tx(modelData[1]);font.pixelSize:14;font.weight:650;color:thumb.selected?accent:buttonInk}
+                                Icon{visible:thumb.selected;glyph:"check";tone:1;x:parent.width-26;y:8;width:16}
+                                Hit{id:thumbHit;objectName:tx("배치")+" "+tx(modelData[1]);Accessible.selected:thumb.selected;onClicked:applyPreset(modelData[0])}
                             }
-                            Tool{visible:!!zoomId;width:118;label:tx("분할 복귀");primary:true;onTap:toggleZoom(zoomId)}
+                        }
+                    }
+                    Strip{columns:4
+                        CellTool{label:tx("이전 배치");glyph:"reset";outlined:true;enabled:!!undo;onTap:{undoLayout();closeMenu()}}
+                        CellTool{label:isFull?tx("창 모드"):tx("전체화면");glyph:"screen";outlined:true;active:isFull;onTap:{closeMenu();isFull=!isFull;bridge.window(isFull?"fullscreen":"windowed")}}
+                        CellTool{label:contentOnly?tx("조작 표시"):tx("화면만 보기");glyph:"grid";outlined:true;active:contentOnly;onTap:{contentOnly=!contentOnly;closeMenu()}}
+                        CellTool{label:tx("편집");glyph:"plan";outlined:true;onTap:{closeMenu(false);page=3}}
+                    }
+                    Rectangle{width:parent.width;height:1;color:dockBorder}
+                    Strip{columns:6
+                        CellTool{label:tx("스튜디오");glyph:"screen";onTap:{closeMenu(false);page=0}}
+                        CellTool{label:tx("기기");glyph:"devices";onTap:{closeMenu(false);page=2}}
+                        CellTool{label:tx("배치");glyph:"plan";onTap:{closeMenu(false);page=3}}
+                        CellTool{label:tx("설정");glyph:"settings";onTap:{closeMenu(false);settings.local=false;page=4}}
+                        CellTool{label:tx("관리");glyph:"mouse";onTap:{closeMenu(false);page=7}}
+                        CellTool{label:tx("도움말");glyph:"search";onTap:{closeMenu(false);showHelp()}}
+                    }
+                }
+                // ---- Tab 2: Session ----
+                Column{
+                    width:parent.width;spacing:12;visible:menuKind==="layout"&&menuTab==="session"
+                    Rectangle{
+                        width:parent.width;height:sourceStack.height+24;radius:12;color:dockSection;border.width:1;border.color:dockBorder
+                        Column{
+                            id:sourceStack;x:14;y:12;width:parent.width-28;spacing:10
+                            Row{width:parent.width;spacing:12
+                                T{id:currentNumber;text:tx("현재 칸 ")+numberAt(chosen);color:accent;font.weight:700;font.pixelSize:18}
+                                T{width:parent.width-currentNumber.width-inputState.width-24;text:name(chosen);elide:Text.ElideMiddle;font.weight:700;font.pixelSize:18}
+                                T{id:inputState;width:Math.min(implicitWidth,parent.width*.42);elide:Text.ElideMiddle;anchors.verticalCenter:parent.verticalCenter
+                                    color:app.active?accent:muted;font.pixelSize:14;text:app.active?tx("입력")+"  "+commandName(app.active,true):tx("입력 대상 없음")}
+                            }
+                            Strip{columns:3
+                                CellTool{glyph:"network";label:tx("웹으로 교체");primary:isWeb(chosen)||!host(pane(chosen));enabled:!!chosen;onTap:{closeMenu(false);openAssign(chosen,"web")}}
+                                CellTool{glyph:"devices";label:tx("PC로 교체");primary:!isWeb(chosen)&&!!host(pane(chosen));enabled:!!chosen;onTap:{closeMenu(false);openAssign(chosen,"pc")}}
+                                CellTool{glyph:"swap";label:tx("창 분리");outlined:true;enabled:!!chosen&&!detachItems[chosen];onTap:detachPane(chosen)}
+                                CellTool{glyph:"mouse";label:active?tx("입력 중"):tx("입력 대상 지정");outlined:true;active:!!chosen&&app.active===chosen
+                                    enabled:!!session(chosen).ready&&!isWeb(chosen);onTap:if(!active){closeMenu();activate({id:chosen,generation:session(chosen).generation})}}
+                                CellTool{label:tx("입력 해제");outlined:true;enabled:!!app.active;onTap:{requestedInput=null;bridge.unlock()}}
+                            }
+                            Rectangle{visible:cells.length>1;width:parent.width;height:1;color:dockBorder}
+                            Row{visible:cells.length>1;width:parent.width;spacing:8
+                                T{width:110;height:targetSize;verticalAlignment:Text.AlignVCenter;text:tx("한 칸 크게");elide:Text.ElideRight;color:muted;font.pixelSize:14}
+                                Strip{width:parent.width-118-(zoomId?128:0);columns:Math.min(3,Math.max(1,cells.length))
+                                    Repeater{id:zoomChips;model:menuKind==="layout"?cells:[]
+                                        CellTool{label:chipName(modelData.id);accessibilityLabel:(zoomId===modelData.id?tx("분할 복귀 ")+" ":tx("확대 "))+commandName(modelData.id,true)
+                                            active:zoomId===modelData.id||(!zoomId&&chosen===modelData.id);glyph:isWeb(modelData.id)?"network":"devices";onTap:toggleZoom(modelData.id)}
+                                    }
+                                }
+                                Tool{visible:!!zoomId;width:120;label:tx("분할 복귀");primary:true;onTap:toggleZoom(zoomId)}
+                            }
+                        }
+                    }
+                    Strip{columns:4
+                        CellTool{glyph:"network";label:tx("웹 추가");outlined:true;onTap:{closeMenu(false);addScreen("web")}}
+                        CellTool{glyph:"devices";label:tx("PC 추가");outlined:true;onTap:{closeMenu(false);addScreen("pc")}}
+                        CellTool{label:tx("전체 연결");outlined:true;onTap:connectAll(true)}
+                        CellTool{label:tx("전체 연결 해제");outlined:true;onTap:connectAll(false)}
+                    }
+                    Row{id:hiddenRow;width:parent.width;spacing:8;visible:usedHidden.length>0
+                        readonly property var usedHidden:hiddenPanes.filter(p=>host(p)||p.target?.url||session(p.id).id)
+                        T{width:96;height:36;verticalAlignment:Text.AlignVCenter;text:tx("숨긴 세션");color:muted;font.pixelSize:14;elide:Text.ElideRight}
+                        Strip{width:parent.width-104;columns:3
+                            Repeater{model:hiddenRow.usedHidden
+                                CellTool{height:36;label:name(modelData.id);accessibilityLabel:tx("선택 칸에 표시 ")+hiddenLabel(modelData);onTap:showHidden(modelData.id)}
+                            }
+                        }
+                    }
+                    Strip{
+                        visible:detached.count>0;columns:3
+                        Repeater{id:detached;model:{void detachRev;return Object.keys(detachItems)}
+                            CellTool{label:tx("합치기")+" "+name(modelData);onTap:mergePane(modelData)}
                         }
                     }
                 }
-                Strip{
-                    CellTool{glyph:"network";label:tx("웹 추가");onTap:{closeMenu(false);addScreen("web")}}
-                    CellTool{glyph:"devices";label:tx("PC 추가");onTap:{closeMenu(false);addScreen("pc")}}
-                    CellTool{label:tx("전체 연결");onTap:connectAll(true)}
-                    CellTool{label:tx("전체 연결 해제");onTap:connectAll(false)}
-                }
+                // ---- Tab 3: Share ----
                 Rectangle{
-                    id:sharePanel;objectName:"sharePanel";visible:menuKind==="layout"&&cells.length>0
-                    width:parent.width;height:shareCol.height+24;radius:10;color:app.well
+                    id:sharePanel;objectName:"sharePanel";visible:menuKind==="layout"&&menuTab==="share"&&cells.length>0
+                    width:parent.width;height:shareCol.height+24;radius:12;color:dockSection;border.width:1;border.color:dockBorder
                     Column{
-                        id:shareCol;x:14;y:12;width:parent.width-28;spacing:8
+                        id:shareCol;x:14;y:12;width:parent.width-28;spacing:10
                         T{objectName:"shareStatus";width:parent.width;elide:Text.ElideMiddle;color:muted;font.pixelSize:14;font.weight:650
                             text:tx("선택")+" "+numberAt(chosen)+" · "+tx("입력")+" "+(app.active?numberAt(app.active):"-")+" · "+tx("공유")+" "+
                                  (shareFrom?numberAt(shareFrom):tx("로컬"))+" → "+(shareTo==="local"?tx("로컬"):shareTo?numberAt(shareTo):"-")+" · "+tx("전송")+" "+shareSummary()}
-                        Row{width:parent.width;spacing:6
+                        Row{width:parent.width;spacing:8
                             T{width:56;height:targetSize;verticalAlignment:Text.AlignVCenter;text:tx("출발");color:muted;font.pixelSize:14}
-                            Strip{width:parent.width-62;columns:Math.min(5,cells.length+1)
-                                CellTool{label:tx("로컬");active:!shareFrom;onTap:{hoverMenu=false;shareFrom="";if(shareTo==="local")shareTo=""}}
+                            Strip{width:parent.width-64;columns:Math.min(3,cells.length+1)
+                                CellTool{label:tx("로컬");outlined:true;active:!shareFrom;onTap:{hoverMenu=false;shareFrom="";if(shareTo==="local")shareTo=""}}
                                 Repeater{model:menuKind==="layout"?cells:[]
-                                    CellTool{label:chipName(modelData.id);accessibilityLabel:tx("공유 출발")+" "+commandName(modelData.id,true)
+                                    CellTool{label:chipName(modelData.id);outlined:true;accessibilityLabel:tx("공유 출발")+" "+commandName(modelData.id,true)
                                         active:shareFrom===modelData.id;enabled:!!shareRef(modelData.id)
                                         onTap:{hoverMenu=false;shareFrom=modelData.id;if(shareTo===modelData.id)shareTo=""}}
                                 }
                             }
                         }
-                        Row{width:parent.width;spacing:6
+                        Row{width:parent.width;spacing:8
                             T{width:56;height:targetSize;verticalAlignment:Text.AlignVCenter;text:tx("대상");color:muted;font.pixelSize:14}
-                            Strip{width:parent.width-62;columns:Math.min(5,cells.length+1)
-                                CellTool{visible:!!shareFrom;label:tx("로컬");active:shareTo==="local";onTap:{hoverMenu=false;shareTo="local"}}
+                            Strip{width:parent.width-64;columns:Math.min(3,cells.length+1)
+                                CellTool{visible:!!shareFrom;label:tx("로컬");outlined:true;active:shareTo==="local";onTap:{hoverMenu=false;shareTo="local"}}
                                 Repeater{model:menuKind==="layout"?cells:[]
-                                    CellTool{label:chipName(modelData.id);accessibilityLabel:tx("공유 대상")+" "+commandName(modelData.id,true)
+                                    CellTool{label:chipName(modelData.id);outlined:true;accessibilityLabel:tx("공유 대상")+" "+commandName(modelData.id,true)
                                         active:shareTo===modelData.id;enabled:!!shareRef(modelData.id)&&shareFrom!==modelData.id
                                         onTap:{hoverMenu=false;shareTo=modelData.id}}
                                 }
                             }
                         }
-                        Search{id:shareText;width:parent.width;radius:7;color:app.well;identifier:true;hint:tx("보낼 텍스트")
-                            border.width:activeEditor?2:1;border.color:activeEditor?accent:app.lineColor
+                        Search{id:shareText;width:parent.width;radius:8;color:dockSurface;identifier:true;hint:tx("보낼 텍스트")
+                            border.width:activeEditor?2:1;border.color:activeEditor?accent:dockBorder
                             onActiveEditorChanged:bridge.sharingPanel(activeEditor||shareRemote.activeEditor)}
-                        Search{id:shareRemote;width:parent.width;radius:7;color:app.well;identifier:true;hint:tx("출발 칸의 파일 이름 (받기)")
-                            border.width:activeEditor?2:1;border.color:activeEditor?accent:app.lineColor
+                        Search{id:shareRemote;width:parent.width;radius:8;color:dockSurface;identifier:true;hint:tx("출발 칸의 파일 이름 (받기)")
+                            border.width:activeEditor?2:1;border.color:activeEditor?accent:dockBorder
                             onActiveEditorChanged:bridge.sharingPanel(activeEditor||shareText.activeEditor)}
                         Strip{columns:3
                             CellTool{label:tx("텍스트 보내기");primary:enabled;enabled:!!shareTo&&!shareFrom&&shareTo!=="local"&&!!shareText.query
                                 onTap:{hoverMenu=false;if(share("sendText",{text:shareText.query}))shareText.query=""}}
-                            CellTool{label:tx("클립보드 보내기");enabled:!!shareTo&&!shareFrom&&shareTo!=="local";onTap:{hoverMenu=false;share("sendText",{clipboard:true})}}
-                            CellTool{label:shareFrom&&shareTo&&shareTo!=="local"?tx("텍스트 중계"):tx("텍스트 받기");enabled:!!shareFrom&&!!shareTo
+                            CellTool{label:tx("클립보드 보내기");outlined:true;enabled:!!shareTo&&!shareFrom&&shareTo!=="local";onTap:{hoverMenu=false;share("sendText",{clipboard:true})}}
+                            CellTool{label:shareFrom&&shareTo&&shareTo!=="local"?tx("텍스트 중계"):tx("텍스트 받기");outlined:true;enabled:!!shareFrom&&!!shareTo
                                 onTap:{hoverMenu=false;share("receiveText",{})}}
-                            CellTool{label:tx("파일 보내기");enabled:!!shareTo&&!shareFrom&&shareTo!=="local";onTap:{hoverMenu=false;shareOpen.open()}}
-                            CellTool{label:shareTo==="local"?tx("파일 받기"):tx("파일 중계");enabled:!!shareFrom&&!!shareTo&&!!shareRemote.query.trim()
+                            CellTool{label:tx("파일 보내기");outlined:true;enabled:!!shareTo&&!shareFrom&&shareTo!=="local";onTap:{hoverMenu=false;shareOpen.open()}}
+                            CellTool{label:shareTo==="local"?tx("파일 받기"):tx("파일 중계");outlined:true;enabled:!!shareFrom&&!!shareTo&&!!shareRemote.query.trim()
                                 onTap:{hoverMenu=false;if(shareTo==="local"){saveTarget.mode="share";saveTarget.currentFile=bridge.suggestFile(shareRemote.query.trim());saveTarget.open()}
                                        else share("receive",{paths:[""],remote:shareRemote.query.trim()})}}
-                            CellTool{label:tx("전체 전송 취소");enabled:(engineState.sharing||[]).some(j=>j.status==="running"||j.status==="queued")
+                            CellTool{label:tx("전체 전송 취소");outlined:true;enabled:(engineState.sharing||[]).some(j=>j.status==="running"||j.status==="queued")
                                 onTap:{for(let j of (engineState.sharing||[]))if(j.status==="running"||j.status==="queued")call("cancelTransfer",{jobId:j.jobId})}}
                         }
                         T{visible:(engineState.inbox||[]).length>0;text:tx("수신함");color:muted;font.pixelSize:14;font.weight:650}
@@ -3282,30 +3473,6 @@ Rectangle {
                             }
                         }
                     }
-                }
-                Row{id:hiddenRow;width:parent.width;spacing:8;visible:menuKind==="layout"&&usedHidden.length>0
-                    readonly property var usedHidden:hiddenPanes.filter(p=>host(p)||p.target?.url||session(p.id).id)
-                    T{width:96;height:36;verticalAlignment:Text.AlignVCenter;text:tx("숨긴 세션");color:muted;font.pixelSize:14;elide:Text.ElideRight}
-                    Strip{width:parent.width-104
-                        Repeater{model:hiddenRow.usedHidden
-                            CellTool{height:36;label:name(modelData.id);accessibilityLabel:tx("선택 칸에 표시 ")+hiddenLabel(modelData);onTap:showHidden(modelData.id)}
-                        }
-                    }
-                }
-                Strip{
-                    visible:menuKind==="layout"&&detached.count>0
-                    Repeater{id:detached;model:{void detachRev;return Object.keys(detachItems)}
-                        CellTool{label:tx("합치기")+" "+name(modelData);onTap:mergePane(modelData)}
-                    }
-                }
-                Rectangle{width:parent.width;height:1;color:app.lineColor;visible:menuKind==="layout"}
-                Strip{columns:6
-                    CellTool{label:tx("스튜디오");glyph:"screen";onTap:{closeMenu(false);page=0}}
-                    CellTool{label:tx("기기");glyph:"devices";onTap:{closeMenu(false);page=2}}
-                    CellTool{label:tx("배치");glyph:"plan";onTap:{closeMenu(false);page=3}}
-                    CellTool{label:tx("설정");glyph:"settings";onTap:{closeMenu(false);settings.local=false;page=4}}
-                    CellTool{label:tx("관리");glyph:"mouse";onTap:{closeMenu(false);page=7}}
-                    CellTool{label:tx("도움말");glyph:"search";onTap:{closeMenu(false);showHelp()}}
                 }
                 T{visible:menuKind==="keep";width:parent.width;wrapMode:Text.Wrap;color:muted;text:tx("남길 ")+keepTarget+tx("칸을 고르세요. 나머지는 숨김 목록으로 이동하며 연결은 유지됩니다.")}
                 Flow{
@@ -3409,9 +3576,14 @@ Rectangle {
         T{id:decoderText;objectName:"decoderNotice";x:16;y:12;width:parent.width-32;color:"white";wrapMode:Text.Wrap
             text:decoderNotice;Accessible.role:Accessible.StaticText;Accessible.name:text}
     }
-    Rectangle{z:8;visible:!!message;enabled:false;color:errorSurface;radius:10;x:app.width-width-20;width:Math.min(460,notice.implicitWidth+36);height:notice.height+20;y:8
+    Rectangle{
+        z:8;opacity:!!message?1:0;visible:opacity>0.01;enabled:false;color:errorSurface;radius:10
+        x:app.width-width-20;width:Math.min(460,notice.implicitWidth+36);height:notice.height+20
+        y:!!message?12:-44
+        border.width:1;border.color:"#33ffffff"
+        Behavior on opacity { NumberAnimation { duration: app.motionPanel; easing.type: Easing.OutCubic } }
+        Behavior on y { NumberAnimation { duration: app.motionPanel; easing.type: Easing.OutCubic } }
         T{id:notice;color:"white";x:15;y:13;width:parent.width-32;text:message;wrapMode:Text.WrapAnywhere;maximumLineCount:5;elide:Text.ElideRight}
-
     }
     Row{visible:!doc.layout&&!!lastError;anchors.horizontalCenter:parent.horizontalCenter;y:parent.height/2+95;spacing:12
         Btn{outlined:true;label:tx("다시 시도");onTap:bridge.recover(false)}
