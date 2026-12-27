@@ -1169,6 +1169,7 @@ fn dispatch(r: V) -> R<V> {
                 name,
                 bindings,
                 extra: vec![],
+                platform: ml::mappings::PLATFORM,
             };
             return Ok(json!({"guid": guid, "mapping": m.to_sdl_string()}));
         }
