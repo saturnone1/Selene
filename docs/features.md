@@ -50,7 +50,7 @@ If a release is added later, it is built from the matching source revision (see 
 2. Clone: `git clone https://github.com/saturnone1/Selene.git`. There are no submodules.
 3. Run `pwsh ./scripts/build-selene.ps1 -Version 6.2.0`. It downloads hash-checked dependencies, builds `engine/` and `ui/`, and writes
    the installer to `dist/windows/6.2.0/`. See the [packaging notes](moonlight-readme.md#windows-installer-packaging).
-4. Run the tests: `python -m unittest discover -s tests/runtime` (packaging), `python ui/sharing_checks.py` (transfer), and `cargo test`
+4. Run the tests: `python -m unittest discover -s tests/runtime` (packaging), `python ui/sharing_checks.py` (transfer), `python ui/top_menu_checks.py` (top-edge menu button, off-screen), and `cargo test`
    in `engine/`. The Rust tests need the `OPENSSL_*` variables that `build-selene.ps1` sets, and its `.build-tools/runtime-*` folder on `PATH`.
 5. Pair with a host through the PC list, then start a stream.
 
@@ -71,7 +71,7 @@ Layout, menus, buttons and texts are the real ones. No real host, address or dev
 |---|---|
 | ![Studio](images/selene-studio-en.png) | ![Split](images/selene-split-en.png) |
 
-| Quick layout menu, opened from the top edge | Add a screen: connect a web UI or a PC |
+| Quick layout menu, opened with the button at the top edge | Add a screen: connect a web UI or a PC |
 |---|---|
 | ![Quick layout menu](images/selene-menu-en.png) | ![Add a screen](images/selene-add-web-en.png) |
 
