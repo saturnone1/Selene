@@ -4,7 +4,10 @@ from workspace import SessionLog
 import tempfile
 import time
 import hostos
-from PySide6.QtWebEngineQuick import QtWebEngineQuick
+try:
+    from PySide6.QtWebEngineQuick import QtWebEngineQuick
+except ImportError:
+    QtWebEngineQuick = None  # Qt publishes no WebEngine for Windows on ARM.
 import ctypes as c
 import json
 import os
@@ -682,7 +685,8 @@ def run():
         if not args.identity_dir:
             args.identity_dir = str(Path(args.profile).resolve().parent / "identity")
         args.profile = str(Path(temporary.name) / "stream.json")
-    QtWebEngineQuick.initialize()
+    if QtWebEngineQuick:
+        QtWebEngineQuick.initialize()
     app = QGuiApplication([sys.argv[0]])
     app.setApplicationName("Moonlight")
     QFontDatabase.addApplicationFont(str(root / "assets/font.ttf"))
@@ -707,6 +711,7 @@ def run():
     ctx.setContextProperty("offline", args.offline_start and not args.connect_visible)
     ctx.setContextProperty("connectVisible", args.connect_visible)
     ctx.setContextProperty("buildId",version)
+    ctx.setContextProperty("webView", "Web.qml" if QtWebEngineQuick else "WebLink.qml")
     view.setSource(QUrl.fromLocalFile(str(root / "Shell.qml")))
     if not view.rootObject():
         return 1

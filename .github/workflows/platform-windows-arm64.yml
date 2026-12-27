@@ -1,0 +1,81 @@
+name: Windows ARM64
+
+on:
+  pull_request:
+    paths:
+      - 'engine/**'
+      - 'ui/**'
+      - 'scripts/**'
+      - 'tests/**'
+      - 'Build.ps1'
+      - '.github/workflows/platform-windows-arm64.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: windows-arm64-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: Build, package and stream
+    runs-on: windows-11-arm
+    timeout-minutes: 60
+    env:
+      SELENE_ARCH: arm64
+      # The runner has no sound card.
+      MOONLIGHT_TEST_NO_AUDIO: '1'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+          architecture: arm64
+      - name: Build the installer
+        shell: pwsh
+        run: ./scripts/build-selene.ps1 -Version (Get-Content app/version.txt -First 1) -Arch arm64
+      - name: Test the engine and build the test host
+        shell: pwsh
+        run: |
+          $tools = "$PWD/.build-tools"
+          $runtime = (Get-ChildItem $tools -Directory -Filter 'runtime-*' | Select-Object -First 1).FullName
+          $env:OPENSSL_INCLUDE_DIR = "$tools/deps/include/arm64"
+          $env:OPENSSL_LIB_DIR = "$tools/deps/lib/arm64"
+          $env:OPENSSL_LIBS = 'libssl:libcrypto'
+          $env:OPENSSL_STATIC = '0'
+          $env:CARGO_TARGET_DIR = "$tools/target"
+          $env:PATH = "$runtime;$env:PATH"
+          $env:MOONLIGHT_FFMPEG = "$runtime/ffmpeg.exe"
+          cargo test --manifest-path engine/Cargo.toml --release --locked --lib --tests --example moon151
+          if ($LASTEXITCODE) { exit 1 }
+          cargo test --manifest-path engine/Cargo.toml --release --locked --lib -- --ignored
+          if ($LASTEXITCODE) { exit 1 }
+          cargo build --manifest-path engine/Cargo.toml --release --locked --example test_host
+          if ($LASTEXITCODE) { exit 1 }
+          Copy-Item "$tools/target/release/examples/test_host.exe" $runtime
+          python tests/platform/stream_check.py --engine $runtime --host "$runtime/test_host.exe"
+          exit $LASTEXITCODE
+      - name: Unpack the installer and stream through the packaged app
+        shell: pwsh
+        env:
+          QT_QPA_PLATFORM: offscreen
+          QT_QUICK_BACKEND: software
+        run: |
+          $msi = (Get-ChildItem dist/windows/*/Selene-*-windows-arm64.msi).FullName
+          $target = "$PWD/build/unpacked"
+          Start-Process msiexec.exe -Wait -ArgumentList '/a', "`"$msi`"", '/qn', "TARGETDIR=`"$target`""
+          $app = (Get-ChildItem $target -Recurse -Filter Selene.exe | Select-Object -First 1).DirectoryName
+          $runtime = (Get-ChildItem .build-tools -Directory -Filter 'runtime-*' | Select-Object -First 1).FullName
+          $env:PATH = "$app;$env:PATH"
+          python tests/platform/stream_check.py --app "$app/Selene.exe" --cli "$app/moon151-cli.exe" --host "$runtime/test_host.exe"
+          exit $LASTEXITCODE
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Selene-Windows-arm64-${{ github.event.pull_request.number || 'manual' }}
+          path: dist/windows/*/Selene-*-windows-arm64.exe
+          compression-level: 0
+          if-no-files-found: error
