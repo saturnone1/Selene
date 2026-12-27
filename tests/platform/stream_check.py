@@ -2,10 +2,11 @@
 # Copyright (C) 2026 saturnone1 and contributors. Modifications to moonlight-stream/moonlight-qt (GPL-3.0).
 """Stream from the local test host through a built engine or a packaged app.
 
-engine: stream_check.py --engine DIR --host TEST_HOST
+engine: stream_check.py --engine DIR --host TEST_HOST [--gamepad]
 app:    stream_check.py --app EXECUTABLE --cli MOON151_CLI --host TEST_HOST [--shot PNG]
 
-DIR holds the engine library and its runtime files. Everything stays on 127.0.0.1
+DIR holds the engine library and its runtime files. --gamepad also plays through a
+virtual controller and needs Linux uinput. Everything stays on 127.0.0.1
 and in a temporary profile.
 """
 import argparse
@@ -50,9 +51,11 @@ class Host:
     def seen(self, name):
         return [e for e in list(self.events) if e["event"] == name]
 
-    def pin(self, value):
+    def tell(self, value):
         self.process.stdin.write(value + "\n")
         self.process.stdin.flush()
+
+    pin = tell
 
     def inputs(self):
         return [(e["magic"], e["body"]) for e in self.seen("input")]
@@ -87,7 +90,44 @@ def load(folder):
     return dll
 
 
-def engine(folder, host, decoder):
+def gamepad(call, host, doc, pad):
+    """Buttons, a changed mapping and rumble through SDL3 and the kernel."""
+    from virtual_pad import EAST, SOUTH
+
+    def listed():
+        call("gamepad")
+        return next((g for g in call("state")["gamepads"] if g["slot"] is not None), None)
+
+    def pressed(key, bit):
+        """Whether the host sees exactly this button after a press."""
+        before = len(host.inputs())
+        pad.key(key, True)
+        held = lambda: [b for m, b in host.inputs()[before:] if m == 12 and int(b[18:20] + b[16:18], 16) == bit]
+        wait(f"button {bit:#x} at the host", held, 5)
+        pad.key(key, False)
+
+    found = wait("controller in use", listed)
+    assert found["guid"] != "xinput" and found["mapped"], ("SDL3 is not in use", found)
+    pressed(SOUTH, 0x1000)
+    swapped = dict(found["bindings"], a=found["bindings"]["b"], b=found["bindings"]["a"])
+    mapping = call("gamepadMappingFormat", guid=found["guid"], name=found["name"], bindings=swapped)["mapping"]
+    call("apply", doc=dict(doc, gamepadMappings={found["guid"]: mapping}))
+    wait("changed mapping", lambda: (g := listed()) and g["custom"])
+    pressed(SOUTH, 0x2000)
+    pressed(EAST, 0x1000)
+    host.tell("rumble 16384 32768")
+    wait("rumble at the controller", lambda: (16384, 32768) in pad.rumbles, 5)
+    return found["name"]
+
+
+def loaded(pid, name):
+    """Whether a running process has mapped a library."""
+    if sys.platform == "linux":
+        return name in Path(f"/proc/{pid}/maps").read_text()
+    return name in subprocess.run(["lsof", "-p", str(pid)], capture_output=True, text=True).stdout
+
+
+def engine(folder, host, decoder, pad):
     dll = load(folder)
 
     def call(op, **fields):
@@ -125,12 +165,17 @@ def engine(folder, host, decoder):
         wait("release", lambda: len(host.inputs()) >= 5, 5)
         assert host.inputs() == [(5, "02800168000004ff02cf"), (8, "01"), (9, "01"),
                                  (3, "004100000000"), (4, "004100000000")], host.inputs()
+        controller = None
+        if pad:
+            call("activate", id="A", generation=state["generation"])
+            controller = gamepad(call, host, doc, pad)
+            call("release")
         state = session()
         call("disconnect", id="A")
         wait("disconnect", lambda: host.seen("disconnect"))
         call("shutdown")
     print(json.dumps(dict(result="ok", decoder=state["decoder"], probe=probe["status"],
-                          frames=state["frames"], audio=state["audio"])))
+                          frames=state["frames"], audio=state["audio"], controller=controller)))
 
 
 def app(program, cli, host, shot):
@@ -156,6 +201,8 @@ def app(program, cli, host, shot):
             wait("frames drawn by the app", drawn, 60)
             if shot:
                 shot(host, tmp)
+            if not WINDOWS:
+                wait("SDL3 in the app", lambda: loaded(process.pid, "libSDL3"))
             last = json.loads(trace.read_text(encoding="utf8").splitlines()[-1])
             assert last["sessions"][0][2] and not last["sessions"][0][3], last
             print(json.dumps(dict(result="ok", decoder=last.get("decoders"), probe=last["probeStatus"])))
@@ -171,12 +218,19 @@ if __name__ == "__main__":
     parser.add_argument("--app", type=Path)
     parser.add_argument("--cli", type=Path)
     parser.add_argument("--decoder", default="auto")
+    parser.add_argument("--gamepad", action="store_true")
     args = parser.parse_args()
+    pad = None
+    if args.gamepad:
+        from virtual_pad import VirtualPad
+        pad = VirtualPad()
     server = Host(args.host.resolve())
     try:
         if args.engine:
-            engine(args.engine.resolve(), server, args.decoder)
+            engine(args.engine.resolve(), server, args.decoder, pad)
         else:
             app(args.app.resolve(), args.cli.resolve(), server, None)
     finally:
         server.close()
+        if pad:
+            pad.close()
