@@ -1,14 +1,13 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // Copyright (C) 2026 saturnone1 and contributors. Modifications to moonlight-stream/moonlight-qt (GPL-3.0).
-//! The few SDL3 gamepad calls Selene uses, loaded at run time from the SDL3.dll beside the engine.
+//! The few SDL3 gamepad calls Selene uses, loaded at run time from the SDL3 library beside the engine.
 #![allow(non_snake_case)]
 use std::ffi::{c_char, c_int, c_void};
-use windows_sys::Win32::{
-    Foundation::HMODULE,
-    System::LibraryLoader::{
-        GetModuleFileNameW, GetModuleHandleExW, GetProcAddress, LoadLibraryExW,
-    },
-};
+
+#[cfg(windows)]
+type Handle = windows_sys::Win32::Foundation::HMODULE;
+#[cfg(unix)]
+type Handle = *mut c_void;
 
 #[repr(C)]
 #[derive(Clone, Copy)]
@@ -24,14 +23,30 @@ pub struct Binding {
 pub enum Gamepad {}
 pub enum Joystick {}
 
+#[cfg(windows)]
+pub(crate) unsafe fn symbol(library: Handle, name: &'static [u8]) -> Option<*const c_void> {
+    use windows_sys::Win32::System::LibraryLoader::GetProcAddress;
+    let ptr = unsafe { GetProcAddress(library, name.as_ptr()) }?;
+    Some(ptr as *const c_void)
+}
+
+#[cfg(unix)]
+pub(crate) unsafe fn symbol(library: Handle, name: &'static [u8]) -> Option<*const c_void> {
+    unsafe extern "C" {
+        fn dlsym(handle: *mut c_void, symbol: *const c_char) -> *mut c_void;
+    }
+    let ptr = unsafe { dlsym(library, name.as_ptr().cast()) };
+    (!ptr.is_null()).then_some(ptr.cast_const())
+}
+
 macro_rules! api {
     ($($name:ident($($arg:ty),*) $(-> $ret:ty)?;)*) => {
         pub struct Api { $(pub $name: unsafe extern "C" fn($($arg),*) $(-> $ret)?,)* }
         impl Api {
-            unsafe fn bind(library: HMODULE) -> Option<Self> {
+            unsafe fn bind(library: Handle) -> Option<Self> {
                 Some(Self { $($name: unsafe {
-                    std::mem::transmute::<unsafe extern "system" fn() -> isize, unsafe extern "C" fn($($arg),*) $(-> $ret)?>(
-                        GetProcAddress(library, concat!(stringify!($name), "\0").as_ptr())?)
+                    std::mem::transmute::<*const c_void, unsafe extern "C" fn($($arg),*) $(-> $ret)?>(
+                        symbol(library, concat!(stringify!($name), "\0").as_bytes())?)
                 },)* })
             }
         }
@@ -93,30 +108,38 @@ api! {
     SDL_SetGamepadLED(*mut Gamepad, u8, u8, u8) -> bool;
     SDL_SendGamepadEffect(*mut Gamepad, *const c_void, c_int) -> bool;
 }
+
 impl Api {
-    /// Only an absolute path is ever loaded: `MOONLIGHT_SDL`, or SDL3.dll in the folder of this module.
+    /// Only an absolute path is ever loaded: `MOONLIGHT_SDL`, or the SDL3 library beside this module.
     pub fn load() -> Option<Self> {
-        let path = match std::env::var_os("MOONLIGHT_SDL") {
-            Some(path) => path.into(),
-            None => module_path()?.with_file_name("SDL3.dll"),
-        };
-        if !path.is_absolute() {
-            return None;
-        }
-        use std::os::windows::ffi::OsStrExt;
-        let wide: Vec<u16> = path.as_os_str().encode_wide().chain([0]).collect();
-        // LOAD_LIBRARY_SEARCH_SYSTEM32: its own imports come from Windows only.
-        let library = unsafe { LoadLibraryExW(wide.as_ptr(), std::ptr::null_mut(), 0x800) };
-        if library.is_null() {
-            return None;
-        }
+        let library = open_library()?;
         let api = unsafe { Self::bind(library) }?;
         (unsafe { (api.SDL_GetVersion)() } >= 3_002_000).then_some(api)
     }
 }
+
+#[cfg(windows)]
+pub(crate) fn open_library() -> Option<Handle> {
+    use std::os::windows::ffi::OsStrExt;
+    use windows_sys::Win32::System::LibraryLoader::LoadLibraryExW;
+    let path: std::path::PathBuf = match std::env::var_os("MOONLIGHT_SDL") {
+        Some(path) => path.into(),
+        None => module_path()?.with_file_name("SDL3.dll"),
+    };
+    if !path.is_absolute() {
+        return None;
+    }
+    let wide: Vec<u16> = path.as_os_str().encode_wide().chain([0]).collect();
+    // LOAD_LIBRARY_SEARCH_SYSTEM32: its own imports come from Windows only.
+    let library = unsafe { LoadLibraryExW(wide.as_ptr(), std::ptr::null_mut(), 0x800) };
+    (!library.is_null()).then_some(library)
+}
+
+#[cfg(windows)]
 fn module_path() -> Option<std::path::PathBuf> {
     use std::os::windows::ffi::OsStringExt;
-    let mut module: HMODULE = std::ptr::null_mut();
+    use windows_sys::Win32::System::LibraryLoader::{GetModuleFileNameW, GetModuleHandleExW};
+    let mut module: Handle = std::ptr::null_mut();
     let mut name = [0u16; 1024];
     let n = unsafe {
         // FROM_ADDRESS | UNCHANGED_REFCOUNT
@@ -126,4 +149,54 @@ fn module_path() -> Option<std::path::PathBuf> {
         GetModuleFileNameW(module, name.as_mut_ptr(), name.len() as u32) as usize
     };
     (n > 0 && n < name.len()).then(|| std::ffi::OsString::from_wide(&name[..n]).into())
+}
+
+#[cfg(unix)]
+pub(crate) fn open_library() -> Option<Handle> {
+    use std::{ffi::CString, os::unix::ffi::OsStrExt};
+    unsafe extern "C" {
+        fn dlopen(filename: *const c_char, flags: c_int) -> *mut c_void;
+    }
+    const RTLD_LAZY: c_int = 1;
+    let file_name = if cfg!(target_os = "macos") {
+        "libSDL3.dylib"
+    } else {
+        "libSDL3.so.0"
+    };
+    let path: std::path::PathBuf = match std::env::var_os("MOONLIGHT_SDL") {
+        Some(path) => path.into(),
+        None => module_path()?.with_file_name(file_name),
+    };
+    if !path.is_absolute() || !path.is_file() {
+        return None;
+    }
+    let cpath = CString::new(path.as_os_str().as_bytes()).ok()?;
+    let library = unsafe { dlopen(cpath.as_ptr(), RTLD_LAZY) };
+    (!library.is_null()).then_some(library)
+}
+
+#[cfg(unix)]
+fn module_path() -> Option<std::path::PathBuf> {
+    use std::{ffi::CStr, os::unix::ffi::OsStrExt};
+    #[repr(C)]
+    struct DlInfo {
+        dli_fname: *const c_char,
+        dli_fbase: *mut c_void,
+        dli_sname: *const c_char,
+        dli_saddr: *mut c_void,
+    }
+    unsafe extern "C" {
+        fn dladdr(addr: *const c_void, info: *mut DlInfo) -> c_int;
+    }
+    let mut info = DlInfo {
+        dli_fname: std::ptr::null(),
+        dli_fbase: std::ptr::null_mut(),
+        dli_sname: std::ptr::null(),
+        dli_saddr: std::ptr::null_mut(),
+    };
+    if unsafe { dladdr(module_path as *const c_void, &mut info) } == 0 || info.dli_fname.is_null() {
+        return None;
+    }
+    let bytes = unsafe { CStr::from_ptr(info.dli_fname) }.to_bytes();
+    Some(std::ffi::OsStr::from_bytes(bytes).into())
 }

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // Copyright (C) 2026 saturnone1 and contributors. Modifications to moonlight-stream/moonlight-qt (GPL-3.0).
 //! The pad thread. SDL3 reads every pad, including XInput ones, so no pad is ever seen twice. Without
-//! SDL3.dll the thread reads XInput itself. Pads are opened only while a pane receives them.
+//! the SDL3 library the thread reads XInput (evdev on Linux) itself. Pads are opened only while a pane receives them.
 use crate::{
     gamepad::*,
     mappings,
@@ -24,7 +24,12 @@ use windows_sys::Win32::UI::{
 };
 
 /// Mappings for pads SDL does not know by itself. See `scripts/update-gamepad-mappings.py`.
+#[cfg(windows)]
 static MAPPINGS: &[u8] = include_bytes!("../assets/gamecontrollerdb.txt");
+#[cfg(target_os = "macos")]
+static MAPPINGS: &[u8] = include_bytes!("../assets/gamecontrollerdb-macos.txt");
+#[cfg(not(any(windows, target_os = "macos")))]
+static MAPPINGS: &[u8] = include_bytes!("../assets/gamecontrollerdb-linux.txt");
 /// Pads present at launch: a bit mask, or one of these.
 static PRESENT: AtomicU32 = AtomicU32::new(NOT_RUNNING);
 const NOT_RUNNING: u32 = u32::MAX;
