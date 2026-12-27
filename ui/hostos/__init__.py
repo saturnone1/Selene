@@ -4,7 +4,7 @@
 
 Each target module supplies the same names:
 data_dir, load_engine, text_scale, motion_off, ui_language, capture_target,
-foreground, virtual_key, lock_file, clipboard.
+foreground, virtual_key, lock_file, clipboard, console.
 """
 import sys
 

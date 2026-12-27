@@ -6,6 +6,7 @@ import msvcrt
 import os
 from pathlib import Path
 import platform
+import sys
 import winreg
 
 from PySide6.QtGui import QGuiApplication
@@ -14,7 +15,7 @@ from PySide6.QtQuick import QQuickView
 import plain_clipboard as clipboard
 
 __all__ = ["data_dir", "load_engine", "text_scale", "motion_off", "ui_language", "capture_target",
-           "foreground", "virtual_key", "lock_file", "clipboard"]
+           "foreground", "virtual_key", "lock_file", "clipboard", "console"]
 
 
 def data_dir():
@@ -29,6 +30,27 @@ def load_engine(folder):
     crypto = c.WinDLL(str(folder / f"libcrypto-3-{arch}.dll"), winmode=0x900)
     ssl = c.WinDLL(str(folder / f"libssl-3-{arch}.dll"), winmode=0x900)
     return c.CDLL(str(folder / "moon151.dll"), winmode=0x900), (search, crypto, ssl)
+
+
+def console():
+    """Selene.exe is a windowed program and starts without output. Take the file or pipe the caller
+    gave it, or else the console it was started from. False: nobody can read it."""
+    kernel = c.WinDLL("kernel32", use_last_error=True)
+    kernel.GetStdHandle.restype = c.c_void_p
+    kernel.GetFileType.argtypes = [c.c_void_p]
+    attached, seen = False, True
+    for name, number in (("stdout", -11), ("stderr", -12)):
+        if getattr(sys, name) is not None:
+            continue
+        handle = kernel.GetStdHandle(number)
+        if handle and kernel.GetFileType(handle) in (1, 3):  # disk, pipe
+            stream = open(msvcrt.open_osfhandle(handle, os.O_TEXT), "w", errors="replace", buffering=1)
+        else:
+            attached = attached or bool(kernel.AttachConsole(-1))
+            seen = seen and attached
+            stream = open("CONOUT$" if attached else os.devnull, "w", errors="replace", buffering=1)
+        setattr(sys, name, stream)
+    return seen
 
 
 def text_scale():

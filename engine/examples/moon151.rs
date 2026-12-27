@@ -1223,7 +1223,11 @@ fn dispatch(r: V) -> R<V> {
                 return Err("Pairing in progress".into());
             }
             let a = address()?;
-            let pin = control::fresh_pin().map_err(|x| x.to_string())?;
+            let pin = match r["pin"].as_str() {
+                Some(pin) if pin.len() == 4 && pin.bytes().all(|b| b.is_ascii_digit()) => pin.into(),
+                Some(_) => return Err("The PIN needs four digits".into()),
+                None => control::fresh_pin().map_err(|x| x.to_string())?,
+            };
             e.job = Some(control::PairJob::start(a, e.identity.clone(), pin.clone()));
             e.pair = json!({"address":a.to_string(),"status":"pending","error":""});
             return Ok(json!({"pin":pin}));
