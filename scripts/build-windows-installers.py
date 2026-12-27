@@ -313,7 +313,8 @@ def build(product):
                     '-cc', str(ROOT / '.build-tools/installer-cab-cache' / product),
                     '-ext', str(extensions / 'wixtoolset.ui.wixext/wixext4/WixToolset.UI.wixext.dll'),
                     '-ext', str(extensions / 'wixtoolset.firewall.wixext/wixext4/WixToolset.Firewall.wixext.dll'),
-                    '-o', str(msi)], check=True)
+                    # The setup file shares this base name, so keep its debug file from replacing the MSI one.
+                    '-pdb', str(OUT / f'{label}-{VERSION}-windows-x64-msi.wixpdb'), '-o', str(msi)], check=True)
     if not sunshine:
         subprocess.run(['powershell.exe', '-NoProfile', '-File', str(REPO / 'scripts/Test-MoonlightMsi.ps1'),
                         str(msi)], check=True)
