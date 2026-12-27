@@ -2,13 +2,11 @@
 // Copyright (C) 2026 saturnone1 and contributors. Modifications to moonlight-stream/moonlight-qt (GPL-3.0).
 use serde_json::{Value, json};
 use std::{
-    fs::{File, OpenOptions},
-    io::{self, Read, Write},
-    os::windows::io::AsRawHandle,
+    io,
     sync::mpsc,
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
-use windows_sys::Win32::System::Pipes::{PIPE_NOWAIT, SetNamedPipeHandleState};
+use moonlight_workspace::platform::discord::Channel;
 
 #[derive(Default)]
 pub struct Presence {
@@ -39,7 +37,7 @@ impl Drop for Presence {
     }
 }
 struct Pipe {
-    file: File,
+    channel: Channel,
     incoming: Vec<u8>,
     ready: bool,
 }
@@ -57,27 +55,9 @@ impl Pipe {
             (0..10).map(|i| format!("discord-ipc-{i}")).collect()
         };
         for name in names {
-            use std::os::windows::fs::OpenOptionsExt;
-            // The desktop IPC server needs no impersonation rights on the client.
-            if let Ok(file) = OpenOptions::new()
-                .read(true)
-                .write(true)
-                .security_qos_flags(windows_sys::Win32::Storage::FileSystem::SECURITY_SQOS_PRESENT)
-                .open(format!(r"\\.\pipe\{name}"))
-            {
-                if unsafe {
-                    SetNamedPipeHandleState(
-                        file.as_raw_handle(),
-                        &PIPE_NOWAIT,
-                        std::ptr::null(),
-                        std::ptr::null(),
-                    )
-                } == 0
-                {
-                    continue;
-                }
+            if let Some(channel) = Channel::open(&name) {
                 let mut pipe = Self {
-                    file,
+                    channel,
                     incoming: vec![],
                     ready: false,
                 };
@@ -93,37 +73,15 @@ impl Pipe {
         frame.extend(opcode.to_le_bytes());
         frame.extend((body.len() as u32).to_le_bytes());
         frame.extend(body);
-        if self.file.write(&frame)? != frame.len() {
+        if self.channel.write(&frame)? != frame.len() {
             return Err(io::ErrorKind::WriteZero.into());
         }
         Ok(())
     }
     fn pump(&mut self) -> io::Result<()> {
         let mut buf = [0; 4096];
-        // A nonblocking Windows pipe can report a successful zero-byte read when idle.
-        // Peek distinguishes an idle connection from a closed server without blocking shutdown.
-        let mut available = 0;
-        if unsafe {
-            windows_sys::Win32::System::Pipes::PeekNamedPipe(
-                self.file.as_raw_handle(),
-                std::ptr::null_mut(),
-                0,
-                std::ptr::null_mut(),
-                &mut available,
-                std::ptr::null_mut(),
-            )
-        } == 0
-        {
-            return Err(io::Error::last_os_error());
-        }
-        if available > 0 {
-            let size = buf.len().min(available as usize);
-            let n = self.file.read(&mut buf[..size])?;
-            if n == 0 {
-                return Err(io::ErrorKind::UnexpectedEof.into());
-            }
-            self.incoming.extend(&buf[..n]);
-        }
+        let n = self.channel.read(&mut buf)?;
+        self.incoming.extend(&buf[..n]);
         while self.incoming.len() >= 8 {
             let tag = u32::from_le_bytes(self.incoming[..4].try_into().unwrap());
             let n = u32::from_le_bytes(self.incoming[4..8].try_into().unwrap()) as usize;

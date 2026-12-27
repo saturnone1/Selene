@@ -83,6 +83,7 @@ flowchart TB
 | `app/` | Only the shared files that the current build uses: `version.txt`, `moonlight.ico` (installer icon) and `res/fonts/` (compiled into the engine). |
 | `ui/` | The fork's Qt Quick workspace: five pages (Studio, Split, Devices, Layout, Settings), the embedded web panes, and the bridge to the Rust DLL in `ui/main.py`. Many `*.py` files beside it are verification and QA scripts. |
 | `engine/` | The fork's Rust crate. `lib.rs` holds the workspace document (panes, split-layout tree, presets) and its validation. The protocol modules implement pairing, RTSP, UDP media, decoding through FFmpeg, ENet input and file/text transfer. `examples/moon151.rs` exports it as `moon151.dll` with a JSON command entry `ml_call` and a frame getter `ml_frame` (`handoff/engine/ABI.md`). |
+| `engine/src/platform/`, `ui/hostos/` | Everything that depends on the operating system: decoder choice, key storage, controllers, file publication, clipboard, locks, window capture. Windows and Unix modules supply the same names. `tests/platform/stream_check.py` streams from a local test host to check them. |
 | `Build.ps1`, `scripts/` | Packaging: PyInstaller build of `ui/main.py` named `Selene`, pinned FFmpeg runtime checks, runtime DLL validation, MSI scripts. |
 | `tests/`, `engine/tests` | Python tests for branding and installer staging, Rust tests. |
 

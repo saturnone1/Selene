@@ -2,11 +2,10 @@
 """Serial share jobs. Only metadata crosses the state/trace boundary."""
 from pathlib import Path
 from uuid import uuid4
-import msvcrt
 import shutil
 import tempfile
 
-import plain_clipboard as clipboard
+from hostos import clipboard, lock_file
 
 
 def new_path(path):
@@ -33,7 +32,7 @@ class RelayStore:
                 continue
             try:
                 with (folder / ".lock").open("r+b") as guard:
-                    msvcrt.locking(guard.fileno(), msvcrt.LK_NBLCK, 1)
+                    lock_file(guard)
                     (folder / "payload").unlink(missing_ok=True)
                 shutil.rmtree(folder)
             except OSError:
@@ -43,7 +42,7 @@ class RelayStore:
     def allocate(self):
         self.folder = Path(tempfile.mkdtemp(prefix="job-", dir=self.base))
         self.guard = (self.folder / ".lock").open("x+b")
-        msvcrt.locking(self.guard.fileno(), msvcrt.LK_NBLCK, 1)
+        lock_file(self.guard)
         return str(self.folder / "payload")
 
     def clear(self):

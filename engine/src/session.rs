@@ -3,7 +3,6 @@
 use std::{
     collections::HashMap,
     io::{self, BufRead, BufReader, Write},
-    os::windows::process::CommandExt,
     path::{Path, PathBuf},
     process::{Child, Command, Stdio},
     sync::mpsc::{self, Receiver},
@@ -54,12 +53,11 @@ pub struct Supervisor {
 }
 impl Supervisor {
     fn spawn(&mut self, id: &str, exe: &Path) -> io::Result<u64> {
-        let mut child = Command::new(exe)
+        let mut child = crate::platform::quiet(&mut Command::new(exe))
             .arg("--fixture-worker")
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::null())
-            .creation_flags(0x08000000)
             .spawn()?;
         let output = child.stdout.take().unwrap();
         let (tx, rx) = mpsc::channel();

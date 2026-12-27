@@ -12,7 +12,8 @@ use std::{
 };
 type Result<T> = std::result::Result<T, Box<dyn Error>>;
 type Stream = (UdpSocket, [u8; 16]);
-#[link(name = "libopus-0", kind = "raw-dylib")]
+#[cfg_attr(windows, link(name = "libopus-0", kind = "raw-dylib"))]
+#[cfg_attr(unix, link(name = "opus", kind = "static"))]
 unsafe extern "C" {
     fn opus_multistream_decoder_create(
         rate: i32,
@@ -358,7 +359,8 @@ pub fn capture(
 #[cfg(test)]
 mod surround_tests {
     use super::*;
-    #[link(name = "libopus-0", kind = "raw-dylib")]
+    #[cfg_attr(windows, link(name = "libopus-0", kind = "raw-dylib"))]
+    #[cfg_attr(unix, link(name = "opus", kind = "static"))]
     unsafe extern "C" {
         fn opus_multistream_encoder_create(
             rate: i32,
