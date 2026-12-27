@@ -22,6 +22,7 @@ marked "not verified" was not read, and **you must check it before you distribut
 | Pretendard and Noto Sans KR fonts (`app/res/fonts/`, also `ui/assets/font.ttf`, which is Pretendard Variable) | Korean UI fonts | SIL Open Font License 1.1 as stated in their license files | [Pretendard](app/res/fonts/LICENSE-Pretendard.txt), [Noto Sans KR](app/res/fonts/LICENSE-NotoSansKR.txt). Bundled unmodified |
 | Desktop and Steam cover images in `engine/src/workbench-art/` | Fallback application art | GPL-3.0 (copies of LizardByte Sunshine assets) | Origin as stated in `engine/src/workbench-art/README.md`; not independently re-checked |
 | Rust crates of the `engine` crate | Workspace engine | 169 crates, each permissive or with a permissive option | [engine/THIRD_PARTY_LICENSES.md](engine/THIRD_PARTY_LICENSES.md). License texts are in each crate's source, not copied here |
+| `engine/assets/gamecontrollerdb.txt` | Windows gamepad mappings (from [SDL_GameControllerDB](https://github.com/mdqinc/SDL_GameControllerDB)) | Zlib | [SDL_GameControllerDB license](licenses/third-party/SDL_GameControllerDB-3fcd764_LICENSE) |
 | `ui/assets/intro.jpg`, `ui/assets/VideoBounds.js` | Prototype UI assets | Not stated in the repository | **Not verified.** Origin and license unknown |
 
 The old Qt client and the components only it used (moonlight-common-c, qmdnsengine, SDL_GameControllerDB, mini-sps-patcher, AntiHooking,
@@ -41,7 +42,8 @@ is what each project itself declares, not what a given binary was checked to con
 | Opus | Audio codec | BSD-3-Clause | [engine/bin/LICENSE-Opus.txt](engine/bin/LICENSE-Opus.txt) |
 | mDNS crate `mdns-sd` | Host discovery | Its own license | [engine/bin/LICENSE-mdns-sd.txt](engine/bin/LICENSE-mdns-sd.txt) |
 | PySide6, Qt WebEngine, PyInstaller (used by `Build.ps1` for the Python-based `ui/` launcher on Windows) | Prototype UI runtime | PySide6 and Qt WebEngine are LGPL-3.0 or GPL based; PyInstaller is GPL-2.0 with a bootloader exception | **Not verified** for the packaged output. Qt WebEngine also contains Chromium and its own third-party licenses |
-| moonlight-qt-deps v27 `Windows-x64.zip`, from `scripts/build-selene.ps1` | FFmpeg, dav1d, OpenSSL and Opus DLLs | Mixed | **Not verified** what the downloaded archive contains or its license files |
+| SDL3 (`SDL3.dll`, from moonlight-qt-deps v27) | Gamepad input, rumble, sensors and LEDs | Zlib | Loaded at run time beside `moon151.dll`; bundled by `scripts/build-selene.ps1` |
+| moonlight-qt-deps v27 `Windows-x64.zip`, from `scripts/build-selene.ps1` | FFmpeg, dav1d, OpenSSL, Opus and SDL3 DLLs | Mixed | **Not verified** what the downloaded archive contains or its license files |
 | Microsoft Visual C++ Redistributable (DLLs copied into the package) | C++ runtime | Microsoft redistribution terms | Not verified |
 
 ## What this means for a binary you distribute
