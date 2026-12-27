@@ -4,7 +4,7 @@
 use super::Hardware;
 pub use super::unix::{
     AUDIO_REQUIRED, FFMPEG, IDENTITY_FILE, animations_enabled, discord, files, flush_compositor,
-    notify_window, protect, quiet, read_gamepad,
+    notify_window, protect, pump_pad_messages, quiet, read_gamepad, rumble_gamepad,
 };
 use std::process::{Child, Command, Stdio};
 

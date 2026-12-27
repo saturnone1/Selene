@@ -38,10 +38,15 @@ jobs:
         with:
           python-version: '3.13'
       - name: Install build tools for FFmpeg and dav1d
+        env:
+          HOMEBREW_NO_AUTO_UPDATE: '1'
+          HOMEBREW_NO_INSTALL_CLEANUP: '1'
+          HOMEBREW_NO_INSTALLED_DEPENDENTS_CHECK: '1'
         run: |
-          brew install meson ninja pkg-config
+          python -m pip install --index-url https://pypi.org/simple meson ninja
+          command -v pkg-config >/dev/null || brew install pkg-config
           if [ "${{ matrix.arch }}" = "x86_64" ]; then
-            brew install nasm
+            command -v nasm >/dev/null || brew install nasm
           fi
       - name: Run Python branding and keymap tests
         run: python -m unittest tests/runtime/test_portable_keymap.py tests/runtime/test_branding.py -v
