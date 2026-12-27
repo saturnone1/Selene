@@ -4,6 +4,22 @@
 use serde_json::Value as V;
 use std::collections::BTreeMap;
 
+/// The `platform` field of SDL mappings made here. Button numbers and GUIDs differ between systems.
+pub const PLATFORM: &str = if cfg!(target_os = "macos") {
+    "Mac OS X"
+} else if cfg!(windows) {
+    "Windows"
+} else {
+    "Linux"
+};
+/// SDL3 calls macOS `macOS`, and mapping files still call it `Mac OS X`.
+fn known_platform(name: &str) -> Option<&'static str> {
+    [("Windows", "Windows"), ("Linux", "Linux"), ("Mac OS X", "Mac OS X"), ("macOS", "Mac OS X")]
+        .into_iter()
+        .find(|(alias, _)| alias.eq_ignore_ascii_case(name))
+        .map(|(_, platform)| platform)
+}
+
 /// Standard SDL3 gamepad controls shown in the mapping editor: `(sdl_name, is_axis)`.
 pub const CONTROLS: &[(&str, bool)] = &[
     ("a", false),
@@ -90,6 +106,8 @@ pub struct Mapping {
     pub name: String,
     pub bindings: BTreeMap<String, String>,
     pub extra: Vec<(String, String)>,
+    /// The system this mapping is for. A profile can hold mappings from another one.
+    pub platform: &'static str,
 }
 
 impl Mapping {
@@ -113,6 +131,7 @@ impl Mapping {
         }
         let mut bindings = BTreeMap::new();
         let mut extra = Vec::new();
+        let mut platform = PLATFORM;
         for item in parts {
             let item = item.trim();
             if item.is_empty() {
@@ -127,9 +146,7 @@ impl Mapping {
                 return Err(format!("Empty mapping field: {item}"));
             }
             if k.eq_ignore_ascii_case("platform") {
-                if !v.eq_ignore_ascii_case("Windows") {
-                    return Err(format!("Unsupported platform: {v}"));
-                }
+                platform = known_platform(v).ok_or_else(|| format!("Unsupported platform: {v}"))?;
                 continue;
             }
             if is_known_control(k) {
@@ -155,6 +172,7 @@ impl Mapping {
             name: sanitize_name(raw_name),
             bindings,
             extra,
+            platform,
         })
     }
 
@@ -176,13 +194,15 @@ impl Mapping {
                 out.push(',');
             }
         }
-        out.push_str("platform:Windows,");
+        out.push_str("platform:");
+        out.push_str(self.platform);
+        out.push(',');
         out
     }
 }
 
 /// Parse one or more SDL mapping lines (for import from text or `gamecontrollerdb.txt`).
-/// Lines explicitly targeting another OS (`platform:Linux`, etc.) are skipped; malformed Windows lines fail.
+/// Lines explicitly targeting another OS are skipped; malformed lines for this one fail.
 pub fn parse_database(text: &str) -> Result<BTreeMap<String, String>, String> {
     if text.len() > 4 * 1024 * 1024 {
         return Err("Mapping text exceeds 4 MiB limit".into());
@@ -196,7 +216,7 @@ pub fn parse_database(text: &str) -> Result<BTreeMap<String, String>, String> {
         if let Some(pos) = line.to_ascii_lowercase().find("platform:") {
             let rest = &line[pos + "platform:".len()..];
             let plat = rest.split(',').next().unwrap_or("").trim();
-            if !plat.eq_ignore_ascii_case("Windows") {
+            if known_platform(plat) != Some(PLATFORM) {
                 continue;
             }
         }
@@ -204,7 +224,7 @@ pub fn parse_database(text: &str) -> Result<BTreeMap<String, String>, String> {
         out.insert(parsed.guid.clone(), parsed.to_sdl_string());
     }
     if out.is_empty() {
-        return Err("No valid Windows gamepad mappings found".into());
+        return Err(format!("No valid {PLATFORM} gamepad mappings found"));
     }
     Ok(out)
 }
@@ -220,7 +240,7 @@ pub fn format_database(mappings: &BTreeMap<String, String>) -> String {
     lines.join("\n") + "\n"
 }
 
-/// Extract validated `gamepadMappings` from a workspace profile document.
+/// Extract validated `gamepadMappings` for this system from a workspace profile document.
 pub fn doc_mappings(doc: &V) -> BTreeMap<String, String> {
     let mut out = BTreeMap::new();
     let Some(obj) = doc.get("gamepadMappings").and_then(V::as_object) else {
@@ -229,6 +249,7 @@ pub fn doc_mappings(doc: &V) -> BTreeMap<String, String> {
     for (guid, val) in obj {
         if let Some(line) = val.as_str()
             && let Ok(parsed) = Mapping::parse(line)
+            && parsed.platform == PLATFORM
             && parsed.guid == guid.to_ascii_lowercase()
         {
             out.insert(parsed.guid.clone(), parsed.to_sdl_string());
@@ -263,11 +284,14 @@ pub fn validate_doc(doc: &V) -> Result<(), String> {
 mod tests {
     use super::*;
 
-    const SAMPLE: &str = "030000004c050000e60c000000006800,PS5 Controller,a:b1,b:b2,x:b0,y:b3,leftx:a0,lefty:a1,lefttrigger:a3,righttrigger:a4,dpup:h0.1,platform:Windows,";
+    const SAMPLE: &str = "030000004c050000e60c000000006800,PS5 Controller,a:b1,b:b2,x:b0,y:b3,leftx:a0,lefty:a1,lefttrigger:a3,righttrigger:a4,dpup:h0.1,";
+    fn sample() -> String {
+        format!("{SAMPLE}platform:{PLATFORM},")
+    }
 
     #[test]
     fn parse_edit_and_format_round_trip() {
-        let mut m = Mapping::parse(SAMPLE).unwrap();
+        let mut m = Mapping::parse(&sample()).unwrap();
         assert_eq!(m.guid, "030000004c050000e60c000000006800");
         assert_eq!(m.name, "PS5 Controller");
         assert_eq!(m.bindings.get("a").map(String::as_str), Some("b1"));
@@ -276,27 +300,29 @@ mod tests {
         let formatted = m.to_sdl_string();
         assert!(formatted.contains("a:b9,"));
         assert!(formatted.contains("paddle1:b15,"));
-        assert!(formatted.ends_with("platform:Windows,"));
+        assert!(formatted.ends_with(&format!("platform:{PLATFORM},")));
         assert_eq!(Mapping::parse(&formatted).unwrap(), m);
     }
 
     #[test]
     fn database_import_filters_other_platforms_and_rejects_bad_lines() {
+        let other = if PLATFORM == "Linux" { "Windows" } else { "Linux" };
+        let sample = sample();
         let text = format!(
             "# comment\n\
-             030000004c050000e60c000000006800,Linux Pad,a:b0,platform:Linux,\n\
-             {SAMPLE}\n\
+             030000004c050000e60c000000006800,Other Pad,a:b0,platform:{other},\n\
+             {sample}\n\
              030000007e0500000920000000006800,Switch Pro,a:b0,b:b1,\n"
         );
         let db = parse_database(&text).unwrap();
         assert_eq!(db.len(), 2);
-        assert!(db["030000007e0500000920000000006800"].ends_with("platform:Windows,"));
+        assert!(db["030000007e0500000920000000006800"].ends_with(&format!("platform:{PLATFORM},")));
 
         let exported = format_database(&db);
         assert_eq!(parse_database(&exported).unwrap(), db);
 
-        assert!(parse_database("not-a-guid,Pad,a:b0,platform:Windows,").is_err());
-        assert!(parse_database("030000007e0500000920000000006800,Pad,a:badtoken,platform:Windows,").is_err());
+        assert!(parse_database("not-a-guid,Pad,a:b0,").is_err());
+        assert!(parse_database("030000007e0500000920000000006800,Pad,a:badtoken,").is_err());
         assert!(parse_database("# only comments").is_err());
     }
 
@@ -305,6 +331,14 @@ mod tests {
         let good = serde_json::json!({"gamepadMappings": {"030000004c050000e60c000000006800": SAMPLE}});
         assert!(validate_doc(&good).is_ok());
         assert_eq!(doc_mappings(&good).len(), 1);
+
+        // A profile from another system stays valid, but its mappings are not used here.
+        let other = if PLATFORM == "Linux" { "Windows" } else { "Linux" };
+        let foreign = serde_json::json!({"gamepadMappings": {"030000004c050000e60c000000006800": format!("{SAMPLE}platform:{other},")}});
+        assert!(validate_doc(&foreign).is_ok());
+        assert!(doc_mappings(&foreign).is_empty());
+        assert!(Mapping::parse(&format!("{SAMPLE}platform:Android,")).is_err());
+        assert_eq!(Mapping::parse(&format!("{SAMPLE}platform:macOS,")).unwrap().platform, "Mac OS X");
 
         let mismatch = serde_json::json!({"gamepadMappings": {"00000000000000000000000000000000": SAMPLE}});
         assert!(validate_doc(&mismatch).is_err());
