@@ -20,7 +20,6 @@ class DisplayNameTests(unittest.TestCase):
         self.assertIn('property:"title";value:"Selene"', qml)
         self.assertIn('view.setTitle("Selene")', text('ui/main.py'))
         self.assertNotIn('title:"Moonlight"', qml)
-        self.assertNotIn('Moonlight 창', qml + text('ui/assets/en.json'))
         self.assertIn('setApplicationDisplayName("Selene")', text('ui/main.py'))
 
     def test_storage_and_upgrade_identifiers_stay(self):

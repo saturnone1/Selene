@@ -3509,7 +3509,7 @@ Rectangle {
         MouseArea{anchors.fill:parent;acceptedButtons:Qt.AllButtons;onWheel:wheel=>wheel.accepted=true}
         T{id:focusAdvice;anchors.left:parent.left;anchors.leftMargin:16;anchors.verticalCenter:parent.verticalCenter
             width:parent.width-focusDetails.width-44;wrapMode:Text.Wrap
-            text:tx("상대 입력을 시작하지 못했습니다. Selene 창을 클릭해 앞으로 가져온 뒤 입력 시작을 다시 누르세요.")
+            text:tx("상대 입력을 시작하지 못했습니다. Moonlight 창을 클릭해 앞으로 가져온 뒤 입력 시작을 다시 누르세요.")
             Accessible.role:Accessible.StaticText;Accessible.name:text
         }
         Btn{id:focusDetails;anchors.right:parent.right;anchors.rightMargin:12;anchors.verticalCenter:parent.verticalCenter
