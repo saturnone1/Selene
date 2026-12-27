@@ -16,6 +16,9 @@ Each item below was checked against the source in this repository.
   apply and undo) and **Settings**. Panes can be detached into their own window, and input is directed to one chosen pane.
   Needs the Rust `engine/` library (`moon151.dll`); `Build.ps1` packages it as the Windows `Selene.exe`.
 - **File and text transfer** with the selected session, after confirmation (`ui/sharing.py`, `engine/src/transfer.rs`).
+- **Automatic text clipboard** (`engine/src/clipboard.rs`, Settings > Input > Share text clipboard automatically, on by default).
+  Plain text up to 1 MiB travels both ways with the one session that has the input, through Helios' `/clipboard`. Text that came
+  from one host is never sent to another. Sunshine has no such route, so there only the confirmed transfer is available.
 - **Korean interface text**, and Pretendard and Noto Sans KR fonts (SIL OFL, `app/res/fonts/`) compiled into the engine.
 - **Windows packaging for offline machines.** `scripts/ffmpeg_runtime.py` checks the pinned FFmpeg 9.1 runtime files by
   SHA-256, `scripts/validate-windows-runtime.py` checks the deployment folder for missing runtime DLLs, and
@@ -30,6 +33,7 @@ Each item below was checked against the source in this repository.
 | Name, icon | Moonlight | Selene (window titles, workspace UI, Windows file properties, installer product name, Korean strings, icon) |
 | Several hosts at once | One stream per client window | Multi-session workspace UI (studio, split, devices, layout pages) |
 | File and text transfer | Not in the upstream client | Confirmed transfer with the selected session |
+| Text clipboard | Not in the upstream client | Automatic with the active session on Helios hosts, can be switched off |
 | Interface language | Translations through Weblate | Bundled tables (`ui/assets/legacy_locales.json`) plus Korean text and fonts |
 | Windows packaging | Upstream scripts | Plus FFmpeg runtime SHA-256 checks, runtime validation, MSI check script |
 | Rust code | None | `engine/` crate, built by `Build.ps1` |
@@ -51,7 +55,7 @@ If a release is added later, it is built from the matching source revision (see 
 3. Run `pwsh ./scripts/build-selene.ps1 -Version 6.2.0`. It downloads hash-checked dependencies, builds `engine/` and `ui/`, and writes
    the installer to `dist/windows/6.2.0/`. See the [packaging notes](moonlight-readme.md#windows-installer-packaging).
 4. Run the tests: `python -m unittest discover -s tests/runtime` (packaging), `python ui/sharing_checks.py` (transfer), `python ui/top_menu_checks.py` (top-edge menu button, off-screen), and `cargo test`
-   in `engine/`. The Rust tests need the `OPENSSL_*` variables that `build-selene.ps1` sets, and its `.build-tools/runtime-*` folder on `PATH`.
+   in `engine/`. `engine/tests/fake_session.py` runs the built DLL against a fake host on this PC (its first lines say how). The Rust tests need the `OPENSSL_*` variables that `build-selene.ps1` sets, and its `.build-tools/runtime-*` folder on `PATH`.
 5. Pair with a host through the PC list, then start a stream.
 
 ## Screenshots
