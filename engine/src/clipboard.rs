@@ -452,7 +452,9 @@ fn run<L: Local>(shared: &Shared, local: L) {
     }
 }
 
+#[cfg(windows)]
 pub use windows_clipboard::{Desktop, sequence};
+#[cfg(windows)]
 mod windows_clipboard {
     use super::{MAX_TEXT, Sample, valid_text};
     use std::ptr::null_mut;
@@ -596,6 +598,30 @@ mod windows_clipboard {
                 }
             }
             Some(())
+        }
+    }
+}
+
+#[cfg(unix)]
+pub use unix_clipboard::{Desktop, sequence};
+#[cfg(unix)]
+mod unix_clipboard {
+    use super::Sample;
+
+    pub fn sequence() -> u32 {
+        0
+    }
+    /// Background engine clipboard sync is Windows-only for now; explicit transfers use Qt clipboard.
+    pub struct Desktop;
+    impl super::Local for Desktop {
+        fn sequence(&mut self) -> u32 {
+            0
+        }
+        fn read(&mut self) -> Option<Sample> {
+            Some(Sample { sequence: 0, text: None })
+        }
+        fn replace(&mut self, _expected: u32, _text: &str) -> bool {
+            false
         }
     }
 }
