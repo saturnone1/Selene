@@ -116,7 +116,7 @@ def validate_payload(product, payload):
     validator = runtime_validator()
     if product == 'Moonlight':
         ffmpeg.verify(payload)
-        required = ['Selene.exe', 'moon151.dll', 'moon151-cli.exe', 'Main.qml', 'Shell.qml', 'Web.qml',
+        required = ['Selene.exe', 'moon151.dll', 'moon151-cli.exe', 'SDL3.dll', 'Main.qml', 'Shell.qml', 'Web.qml',
                     '_internal/PySide6/QtQuick.pyd', '_internal/PySide6/plugins/platforms/qwindows.dll']
         # Qt publishes no WebEngine for Windows on ARM.
         required.append('WebLink.qml' if ARCH == 'arm64' else '_internal/PySide6/QtWebEngineProcess.exe')
@@ -160,7 +160,7 @@ def stage_workspace(source, target):
     for name in ('_internal', 'assets'):
         copytree(source / name, target / name)
     for name in ('Selene.exe', 'moon151.dll', 'moon151-cli.exe', 'build-id.txt',
-                 f'libcrypto-3-{ARCH}.dll', f'libssl-3-{ARCH}.dll', 'libopus-0.dll',
+                 f'libcrypto-3-{ARCH}.dll', f'libssl-3-{ARCH}.dll', 'libopus-0.dll', 'SDL3.dll',
                  'Main.qml', 'Shell.qml', 'Web.qml', 'WebLink.qml', 'Default.cmd', 'Direct.cmd', 'Moonlight.cmd'):
         shutil.copy2(source / name, target / name)
     for file in source.glob('LICENSE-*.txt'):

@@ -2415,11 +2415,16 @@ Rectangle {
             property int category:0
             property bool local:false
             property var effects:[tx("화면의 가로와 세로 픽셀 수"),tx("초당 표시할 영상 수"),tx("영상에 할당할 전송 대역폭"),tx("호스트에 요청할 압축 방식"),tx("영상 복호화에 사용할 장치"),tx("원본 비율 유지 또는 화면 채우기"),tx("SDR 출력 전용 · HDR 미지원"),tx("작은 글자와 색상 경계 선명도"),tx("화면 주사율과 표시 시점 맞추기"),tx("영상 표시 간격을 일정하게 유지"),tx("연결 중 원격 디스플레이 전환"),tx("스트리밍 중 절전 방지"),tx("실시간 영상 정보 표시"),tx("재생할 오디오 채널 구성"),tx("원격 PC 스피커로 함께 듣기"),tx("마우스 기본 버튼 변경"),tx("휠 입력 방향 바꾸기"),tx("한 번에 전송할 데이터 크기")]
-            property var initial:["1280x720",30,4000,"auto","auto","contain",false,false,false,false,false,false,false,"stereo",false,false,false,1024,"all",false,true,true,false,false,"local","F1",false,false,false,false,false,false,false,2,false,false,30,3,true,true,2000,10,5000,5000,"windowed",false,"system",true,false,false,false]
+            property var initial:["1280x720",30,4000,"auto","auto","contain",false,false,false,false,false,false,false,"stereo",false,false,false,1024,"all",false,true,true,false,false,"local","F1",true,false,false,false,false,false,false,2,false,false,30,3,true,true,2000,10,5000,5000,"windowed",false,"system",true,false,false,false]
             function effect(row){
                 if(row[1]==="configurationWarnings"){
                     let states={checking:tx("H.264 디코더 검사 중"),verified:tx("H.264 디코더 검사 통과"),failed:tx("H.264 디코더 검사 실패"),timeout:tx("H.264 디코더 검사 시간 초과"),error:tx("H.264 디코더 검사 불가")}
                     return doc.configurationWarnings!==false&&states[hardwareCheck.status]||tx("시작할 때 하드웨어 디코더 확인")
+                }
+                if(row[1]==="controllerInput"){
+                    let pads=engineState.gamepads||[]
+                    if(pads.length)return pads.map(p=>(p.name||tx("게임패드"))+(p.battery!=null?" ("+p.battery+"%)":"")).join(", ")
+                    return tx("Xbox·PlayStation·Switch 및 일반 게임패드 입력·진동 지원")
                 }
                 if(row[1]==="connectionWarnings")return tx("영상 복구 요청 시 해당 화면에 표시")
                 if(row[1]==="detectBlockedConnections")return tx("연결 실패 시 포트 차단 여부 확인")

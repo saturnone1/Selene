@@ -35,8 +35,8 @@ $runtime = "$tools/runtime-$([guid]::NewGuid())"
 New-Item -ItemType Directory $runtime | Out-Null
 Copy-Item engine/bin/LICENSE-*.txt $runtime
 $lib = "$tools/deps/lib/$Arch"
-$libraries = if ($Arch -eq 'arm64') { 'libssl-3-arm64.dll','libcrypto-3-arm64.dll' }
-    else { 'avcodec-63.dll','avformat-63.dll','avutil-61.dll','swscale-10.dll','dav1d.dll','libssl-3-x64.dll','libcrypto-3-x64.dll' }
+$libraries = if ($Arch -eq 'arm64') { 'libssl-3-arm64.dll','libcrypto-3-arm64.dll','SDL3.dll' }
+    else { 'avcodec-63.dll','avformat-63.dll','avutil-61.dll','swscale-10.dll','dav1d.dll','libssl-3-x64.dll','libcrypto-3-x64.dll','SDL3.dll' }
 foreach ($file in $libraries) {
     Copy-Item "$lib/$file" $runtime
 }
