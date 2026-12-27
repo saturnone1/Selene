@@ -1,0 +1,96 @@
+name: Linux AppImage
+
+on:
+  pull_request:
+    paths:
+      - 'engine/**'
+      - 'ui/**'
+      - 'scripts/**'
+      - 'tests/**'
+      - '.github/workflows/platform-linux.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: linux-appimage-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: AppImage (${{ matrix.arch }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-22.04
+            arch: x86_64
+          - os: ubuntu-24.04-arm
+            arch: aarch64
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - name: Install Linux build and Qt runtime libraries
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            libasound2-dev libegl1 libgl1 libopengl0 libgbm1 libdrm2 \
+            libxkbcommon0 libxkbcommon-x11-0 libxcb-cursor0 libxcb-icccm4 \
+            libxcb-image0 libxcb-keysyms1 libxcb-randr0 libxcb-render-util0 \
+            libxcb-shape0 libxcb-xfixes0 libxcb-xinerama0 libxcb-xkb1 \
+            libwayland-client0 libwayland-cursor0 libwayland-egl1 \
+            libnss3 libnspr4 libxcomposite1 libxdamage1 libxrandr2 libxtst6 \
+            libdbus-1-3 libfontconfig1 libxi6 libsnappy1v5 liblcms2-2 \
+            libxml2 libxslt1.1 libwebp7 libwebpmux3 libwebpdemux2 \
+            libopenjp2-7 libpci3 file xvfb
+          for pkg in libminizip1t64 libminizip1 libevent-2.1-7t64 libevent-2.1-7 libre2-10 libre2-9 libvpx9 libvpx7 libtiff6 libtiff5; do
+            sudo apt-get install -y "$pkg" 2>/dev/null || true
+          done
+      - name: Run Python branding and keymap tests
+        run: python -m unittest tests/runtime/test_portable_keymap.py tests/runtime/test_branding.py -v
+      - name: Build engine, run engine tests, and package AppImage
+        run: python scripts/build_linux_appimage.py --version "$(head -n 1 app/version.txt)" --out build/linux --test
+      - name: Test engine streaming and hardware-to-software fallback
+        run: python tests/platform/stream_check.py --engine build/linux/engine/runtime --host build/linux/engine/tests/test_host
+      - name: Extract AppImage and stream through packaged app (offscreen)
+        env:
+          QT_QPA_PLATFORM: offscreen
+          QT_QUICK_BACKEND: software
+          QTWEBENGINE_DISABLE_SANDBOX: '1'
+        run: |
+          IMAGE="$(ls dist/linux/*/Selene-*-${{ matrix.arch }}.AppImage)"
+          mkdir -p build/unpacked
+          (cd build/unpacked && "$GITHUB_WORKSPACE/$IMAGE" --appimage-extract)
+          ROOT="$PWD/build/unpacked/squashfs-root"
+          test -f "$ROOT/AppRun"
+          ls "$ROOT/usr/lib/selene/_internal/PySide6/Qt/plugins/platforms"/libqxcb*.so*
+          ls "$ROOT/usr/lib/selene/_internal/PySide6/Qt/plugins/platforms"/libqwayland*.so*
+          python tests/platform/stream_check.py \
+            --app "$ROOT/AppRun" \
+            --cli "$ROOT/usr/lib/selene/moon151-cli" \
+            --host build/linux/engine/tests/test_host
+      - name: Smoke-test packaged app under X11 (Xvfb)
+        env:
+          QT_QPA_PLATFORM: xcb
+          QT_QUICK_BACKEND: software
+          QTWEBENGINE_DISABLE_SANDBOX: '1'
+          LIBGL_ALWAYS_SOFTWARE: '1'
+        run: |
+          ROOT="$PWD/build/unpacked/squashfs-root"
+          xvfb-run -a -s "-screen 0 1280x800x24" python tests/platform/stream_check.py \
+            --app "$ROOT/AppRun" \
+            --cli "$ROOT/usr/lib/selene/moon151-cli" \
+            --host build/linux/engine/tests/test_host
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Selene-Linux-${{ matrix.arch }}-${{ github.event.pull_request.number || 'manual' }}
+          path: dist/linux/*/Selene-*-${{ matrix.arch }}.AppImage
+          compression-level: 0
+          if-no-files-found: error
