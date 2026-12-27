@@ -1690,7 +1690,7 @@ Rectangle {
             id:notice;anchors.centerIn:parent;width:parent.width-32;spacing:10;visible:!video.layoutPreview&&!video.playing&&!video.web&&parent.width>=110
             T{width:parent.width;horizontalAlignment:Text.AlignHCenter;wrapMode:Text.Wrap;maximumLineCount:2;elide:Text.ElideRight;font.pixelSize:video.s.finished?18:16;font.weight:video.s.finished?700:500;color:video.s.finished?videoError:videoHint
                 text:video.s.finished?(video.s.retry?tx("자동 재연결 대기"):tx("연결 종료")):video.s.status||(host(pane(video.pid))?tx("연결 대기"):tx("기기 미지정"))}
-            T{visible:!!video.s.finished&&!!video.s.status&&notice.parent.height>=170;width:parent.width;horizontalAlignment:Text.AlignHCenter;wrapMode:Text.Wrap;maximumLineCount:4;elide:Text.ElideRight;font.pixelSize:14;color:videoHint;text:video.s.status}
+            T{visible:!!video.s.finished&&!!video.s.status&&notice.parent.height>=170;width:parent.width;horizontalAlignment:Text.AlignHCenter;wrapMode:Text.Wrap;maximumLineCount:4;elide:Text.ElideRight;font.pixelSize:14;color:videoHint;text:video.s.status||""}
             Btn{visible:!!video.s.finished&&!video.s.retry&&notice.parent.width>=200&&notice.parent.height>=120&&!!host(pane(video.pid));anchors.horizontalCenter:parent.horizontalCenter;primary:true;label:tx("다시 연결");accessibilityLabel:tx("다시 연결")+" "+numberAt(video.pid);onTap:{select(video.pid);call("connect",{id:video.pid})}}
         }
                 MultiPointTouchArea{
@@ -2454,7 +2454,7 @@ Rectangle {
                 }
                 T{visible:!options.count;text:tx("일치하는 설정이 없습니다");color:muted;y:16}
             }
-            Dialog{id:picker;title:picker.row[2]+tx(" 선택");Accessible.name:picker.title;header:Item{implicitHeight:28;T{x:16;y:7;font.pixelSize:15;color:buttonInk;text:picker.title}}modal:true;focus:true;anchors.centerIn:parent;width:320;height:Math.min(settings.height,choices.contentHeight+56);padding:12
+            Dialog{id:picker;title:picker.row[2]+tx(" 선택");header:Item{implicitHeight:28;T{x:16;y:7;font.pixelSize:15;color:buttonInk;text:picker.title}}modal:true;focus:true;anchors.centerIn:parent;width:320;height:Math.min(settings.height,choices.contentHeight+56);padding:12
                 property var row:[0,"","",[],false]
                 property var owner:null
                 background:Rectangle{color:menuSurface;border.color:menuEdge;radius:12}
@@ -2483,7 +2483,6 @@ Rectangle {
         property bool previous:false
         readonly property string heading:tx("새 페어링 요청을 시작할까요?")
         readonly property string explanation:tx("이전 페어링 요청이 호스트에 남아 있을 수 있습니다. 호스트에서 이전 요청을 취소하거나 만료된 것을 확인한 뒤 새 요청을 시작하세요.")
-        Accessible.name:heading
         implicitWidth:Math.min(552,app.width-48);width:implicitWidth
         height:Math.max(280,retryBody.implicitHeight+136);padding:24
         closePolicy:Popup.CloseOnEscape
