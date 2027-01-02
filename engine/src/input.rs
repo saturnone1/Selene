@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-3.0-only
+// Copyright (C) 2026 saturnone1 and contributors. Modifications to moonlight-stream/moonlight-qt (GPL-3.0).
 //! Reliable encrypted input for one approved Sunshine session.
 use openssl::symm::{Cipher, encrypt_aead};
 use rusty_enet::{Event, Host, HostSettings, Packet, PeerID};
@@ -223,6 +225,17 @@ impl Control {
                 (magic, channel, body)
             }
             Input::Touch(point) => {
+                // A finger that was cancelled on focus loss may still be on the screen: the host
+                // would take its later moves for a new contact, so drop them until it goes down again.
+                if matches!(
+                    point.event,
+                    crate::touchpad::TOUCH_EVENT_MOVE
+                        | crate::touchpad::TOUCH_EVENT_UP
+                        | crate::touchpad::TOUCH_EVENT_CANCEL
+                ) && !self.touches.contains(&point.pointer_id)
+                {
+                    return Ok(());
+                }
                 match point.event {
                     crate::touchpad::TOUCH_EVENT_DOWN => {
                         self.touches.insert(point.pointer_id);
@@ -447,7 +460,7 @@ mod hdr_control_tests {
         let server_thread = std::thread::spawn(move || {
             let mut got = Vec::new();
             let deadline = Instant::now() + Duration::from_secs(5);
-            while Instant::now() < deadline && got.len() < 4 {
+            while Instant::now() < deadline && got.len() < 5 {
                 if let Ok(Some(Event::Receive { packet, channel_id, .. })) = server.service()
                     && let Some((0x0206, body)) = decrypt_client_packet(&key, packet.data())
                     && body.len() >= 16
@@ -479,6 +492,10 @@ mod hdr_control_tests {
         control.event(Input::Touch(move1)).unwrap();
         // Focus loss while both fingers are still down must emit CANCEL_ALL.
         control.event(Input::Release).unwrap();
+        // The finger is still on the glass after coming back: nothing until it goes down again.
+        control.event(Input::Touch(move1)).unwrap();
+        control.event(Input::Touch(crate::touchpad::TouchPoint { event: crate::touchpad::TOUCH_EVENT_UP, ..down1 })).unwrap();
+        control.event(Input::Touch(crate::touchpad::TouchPoint { pointer_id: 3, ..down1 })).unwrap();
         let got = server_thread.join().unwrap();
         assert_eq!(
             got,
@@ -487,6 +504,7 @@ mod hdr_control_tests {
                 (5, crate::touchpad::TOUCH_MAGIC, crate::touchpad::TOUCH_EVENT_DOWN, 2),
                 (5, crate::touchpad::TOUCH_MAGIC, crate::touchpad::TOUCH_EVENT_MOVE, 1),
                 (5, crate::touchpad::TOUCH_MAGIC, crate::touchpad::TOUCH_EVENT_CANCEL_ALL, 0),
+                (5, crate::touchpad::TOUCH_MAGIC, crate::touchpad::TOUCH_EVENT_DOWN, 3),
             ]
         );
     }

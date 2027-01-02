@@ -1,8 +1,10 @@
+// SPDX-License-Identifier: GPL-3.0-only
+// Copyright (C) 2026 saturnone1 and contributors. Modifications to moonlight-stream/moonlight-qt (GPL-3.0).
 //! HDR10 support shared by negotiation, control metadata and the decoded-picture path.
 //!
-//! On a monitor in HDR mode the 10-bit PQ/BT.2020 picture goes to the workspace window
-//! untouched (`pack_yuv10`), and its shader converts it for the scRGB swap chain. On any
-//! other monitor `tone_map` converts it to BGRA8. The decoder keeps 10-bit precision for both.
+//! The 10-bit PQ/BT.2020 picture goes to the workspace window untouched (`pack_yuv10`). Its shader
+//! converts it for an scRGB swap chain on a monitor in HDR mode, and tone maps it on any other.
+//! `tone_map` is the same conversion on the CPU, for a window that has not got the shader.
 
 /// Mastering display metadata sent by Sunshine with the HDR mode control message.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -70,8 +72,8 @@ pub fn frame_bytes(width: usize, height: usize, full_chroma: bool) -> usize {
     }
 }
 
-/// Whether a workspace window can show PQ pictures now. Set by the user interface, which owns the
-/// windows; pictures decoded from then on are packed for it instead of tone mapped.
+/// Whether the workspace windows take packed pictures now. Set by the user interface, which owns the
+/// windows; its shader shows them in HDR or tone maps them. Otherwise `tone_map` does that here.
 pub static OUTPUT: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 /// Run `line` for every row of `out`, on a few threads: one thread is too slow for 1080p60.
@@ -371,6 +373,23 @@ mod tests {
             }
         }
         assert!(pack_yuv10(&[0; 3], 2, 2, false).is_none());
+    }
+
+    /// `cargo test --release conversion_speed -- --ignored --nocapture`
+    #[test]
+    #[ignore = "timing only"]
+    fn conversion_speed() {
+        for (w, h) in [(1920, 1080), (3840, 2160)] {
+            let src = frame(w, h, 502, 512);
+            let ms = |f: &dyn Fn()| {
+                let start = std::time::Instant::now();
+                (0..10).for_each(|_| f());
+                start.elapsed().as_secs_f64() * 100.0
+            };
+            let pack = ms(&|| drop(pack_yuv10(&src, w, h, false).unwrap()));
+            let tone = ms(&|| drop(tone_map(&src, w, h, false, 1000.0).unwrap()));
+            eprintln!("{w}x{h}: pack {pack:.1} ms, tone map {tone:.1} ms");
+        }
     }
 
     #[test]
