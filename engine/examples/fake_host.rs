@@ -251,8 +251,9 @@ impl Host {
             let (method, target) = (words.next().unwrap_or(""), words.next().unwrap_or(""));
             let port = |i: usize| format!("Session: 1;timeout=90\r\nTransport: server_port={}\r\nX-SS-Ping-Payload: {TOKEN}\r\nX-SS-Connect-Data: 7\r\n", self.ports[i]);
             let describe_body = format!(
-                "v=0\r\na=x-ss-general.featureFlags:{}\r\na=x-ss-general.encryptionSupported:7\r\na=fmtp:97 surround-params=21101\r\n",
-                if self.touch { 3 } else { 2 }
+                "v=0\r\na=x-ss-general.featureFlags:{}\r\na=x-ss-general.encryptionSupported:7\r\na=fmtp:97 surround-params=21101\r\n{}",
+                if self.touch { 3 } else { 2 },
+                if self.hdr { "a=rtpmap:98 AV1/90000\r\n" } else { "" }
             );
             let (extra, body) = match (method, target) {
                 ("DESCRIBE", _) => (String::new(), describe_body.as_str()),
